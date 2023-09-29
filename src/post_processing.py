@@ -1,0 +1,197 @@
+# from datetime import datetime
+# import math
+import json
+import numpy as np
+import os, sys
+# import pandas as pd
+# import pickle
+# import re
+# import sys
+# import time
+# from tqdm import tqdm
+import sklearn.metrics as metrics
+import matplotlib.pyplot as plt
+
+sys.path.insert(0, 'src')
+from utils.utils import read_file, write_file, list_to_dict
+
+def patch_dirty_outputs(outputs_path,
+                        class_list_path,
+                        patches_path,
+                        gpt_response_type='prediction'):
+    '''
+    Given the outputs from GPT, flag any predictions that are not clean in the patches dict for manual correction
+    
+    '''
+    outputs = read_file(outputs_path)
+    class_idx_dict = list_to_dict(read_file(class_list_path))
+    
+    if os.path.exists(patches_path):
+        patches = read_file(patches_path)
+    else:
+        patches = {}
+    
+    if gpt_response_type == 'prediction':
+        for description, gpt_output in outputs.items():
+            prediction = gpt_output['prediction']
+            if prediction not in class_idx_dict and prediction not in patches:
+                patches[prediction] = ""
+    elif gpt_response_type == 'probability_array':
+        n_classes = len(class_idx_dict)
+        for description, gpt_output in outputs.items():
+            logits_string = gpt_output['logits']
+            if logits_string in patches:
+                continue
+
+            need_patch = False
+            # Try to convert logits_string into np.array
+            if logits_string[0] != "[" or logits_string[-1] != "]":
+                need_patch = True
+            else:
+                # Try to convert string -> np.array of floats
+                try:
+                    logits = json.loads(logits_string)
+                    logits = np.array(logits, dtype=float)
+                    if len(logits) != n_classes:
+                        need_patch = True
+                except:
+                    need_patch = True
+
+            if need_patch:
+                patches[logits_string] = []
+    else:
+        raise ValueError("Prompt mode '{}' not supported".format(gpt_response_type))
+    # Write patches to file
+    write_file(patches, patches_path)
+
+def get_output_arrays(outputs_path, 
+                      class_list_path, 
+                      patches_path,
+                      gpt_response_type='prediction',
+                      allow_none=False):
+    '''
+    Given the outputs and patches needed, create arrays of labels and predictions from GPT
+    
+    Arg(s):
+        outputs_path : str
+            path to GPT outputs (can be .pickle or .json)
+        class_list_path : str
+            list to text file where classes are listed
+        patches_path : str
+            list to where patches are stored. Assumes `patch_dirty_outputs()` was called and corrections made manually
+        gpt_response_type : str
+            how GPT was prompted (single_class (not yet supported) or prediction)
+    
+    Returns:
+        (descriptions, labels, predictions)
+            descriptions : list[str]
+                list of each test description
+            labels : np.array[int]
+                1D array of labels
+            predictions : np.array[int]
+                1D array of predictions
+                
+    '''
+    assert os.path.exists(patches_path)
+    outputs = read_file(outputs_path)
+    class_idx_dict = list_to_dict(read_file(class_list_path))
+    class_idx_dict['None'] = -1
+    patches = read_file(patches_path)
+
+    if gpt_response_type == 'prediction':
+        # Check that patches are valid
+        for value in patches.values():
+            assert value in class_idx_dict, "{} not in class_idx_dict".format(value)
+
+        descriptions = []
+        labels = []
+        predictions = []
+
+        for description, gpt_output in outputs.items():
+            descriptions.append(description)
+            labels.append(class_idx_dict[gpt_output['label']])
+
+            # Obtain index of prediction (patched if necessary)
+            prediction = gpt_output['prediction']
+            if prediction in patches:
+                prediction = patches[prediction]
+            predictions.append(class_idx_dict[prediction])
+
+        labels = np.array(labels)
+        predictions = np.array(predictions)
+
+        return descriptions, labels, predictions, None
+    
+    elif gpt_response_type == 'probability_array':
+        descriptions = []
+        labels = []
+        logits = []
+        
+        for description, gpt_output in outputs.items():
+            descriptions.append(description)
+            labels.append(class_idx_dict[gpt_output['label']])
+            cur_logits = gpt_output['logits']
+            if cur_logits in patches:
+                cur_logits = patches[cur_logits]
+            else:
+                cur_logits = json.loads(cur_logits)
+                cur_logits = np.array(cur_logits, dtype=float)
+            if allow_none:
+                mean = np.mean(cur_logits, keepdims=True)
+                if np.allclose(mean, cur_logits):  # equal probability for all elements, choose 'None'
+                    cur_logits = np.append(cur_logits, np.amax(cur_logits) + 0.1)
+                else:
+                    cur_logits = np.append(cur_logits, 0)
+            logits.append(cur_logits)
+        
+        logits = np.stack(logits, axis=0)
+        predictions = np.argmax(logits, axis=1)
+        assert len(predictions) == len(labels)
+
+        return descriptions, labels, predictions, logits
+    else:
+        raise ValueError("Prompt mode '{}' not supported".format(gpt_response_type))
+
+
+if __name__ == "__main__":
+    class_mode = 'classes'  # 'classes' or 'categories'
+    outputs_path_pickle = 'saved/3_shot/various/50_10_40/multi_class/probability_array/{}/gpt_outputs.pickle'.format(class_mode)
+    outputs_path_json = os.path.join(os.path.dirname(outputs_path_pickle), 'gpt_outputs.json')
+    patches_path = os.path.join(os.path.dirname(outputs_path_pickle), 'patches.json')
+    class_list_path = 'data/data_splits/various/{}/classes.txt'.format(class_mode)
+    allow_none = True
+    # Get gpt response type
+    if 'prediction' in outputs_path_pickle:
+        gpt_response_type = 'prediction'
+    elif 'probability_array' in outputs_path_pickle:
+        gpt_response_type = 'probability_array'
+        
+    class_list = read_file(class_list_path)
+    if allow_none:
+        class_list.insert(-1, 'None')
+
+    patch_dirty_outputs(
+        outputs_path=outputs_path_pickle,
+        class_list_path=class_list_path,
+        patches_path=patches_path,
+        gpt_response_type=gpt_response_type)
+        
+    descriptions, labels, predictions, logits = get_output_arrays(
+        outputs_path=outputs_path_pickle,
+        class_list_path=class_list_path,
+        patches_path=patches_path,
+        gpt_response_type=gpt_response_type)
+
+
+    accuracy = metrics.accuracy_score(labels, predictions)
+    precision = metrics.precision_score(labels, predictions, average='macro')
+    recall = metrics.recall_score(labels, predictions, average='macro')
+    cmat = metrics.confusion_matrix(labels, predictions)
+
+    print("Total samples: {}".format(len(labels)))
+    print("Accuracy: {:.3f}".format(accuracy))
+    print("Precision: {:.3f}".format(precision))
+    print("Recall: {:.3f}".format(recall))
+    # disp = metrics.ConfusionMatrixDisplay(cmat, display_labels=class_list)
+    # disp.plot()
+    # plt.show()
