@@ -9,4 +9,8 @@
 #SBATCH -e slurm_logs/%j_%x_err.txt         # send stderr to errfile
 #SBATCH -t 72:00:00           # time requested in hour:minute:second
 
-python gpt_few_shot.py
+python gpt_few_shot.py \
+--mode prompt \
+--csv_path data/data_splits/various/categories/various_captions_imcapvarv2_categories_clean.csv \
+--n_test 10 \
+--experiment_id categories
