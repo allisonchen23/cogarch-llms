@@ -173,6 +173,16 @@ def get_k_samples(df,
 Functions for converting train and test DataFrames into GPT prompts
 '''
 def _make_single_class_train_prompt(k_samples_df):
+    '''
+    Given training samples for a specific class, craft a prompt for GPT
+
+    Arg(s):
+        k_samples_df : pd.DataFrame
+            k samples for training in single class
+    
+    Returns:
+        str : prompt for training
+    '''
     class_names = k_samples_df['class_name']
     assert len(set(class_names)) == 1
     class_name = np.unique(class_names)[0]
@@ -218,6 +228,61 @@ def _make_single_class_prompt(train_samples_df,
     
     return test_prompts
 
+def _make_multi_class_train_prompt(train_samples_df):
+    '''
+    Given a DataFrame of k training samples for each class, craft a training prompt for LLM
+
+    Arg(s):
+        train_samples_df : pd.DataFrame
+            training samples for each class
+
+    Returns:
+        prompt : str
+            Training prompt utilizing all the samples for in-context prompting
+    '''
+    unique_classes = sorted(list(set(train_samples_df['class_name'].to_list())))
+    k = len(train_samples_df) / len(unique_classes)
+    # Assert same number of samples per class
+    for class_name in unique_classes:
+        n_rows = len(train_samples_df[train_samples_df['class_name'] == class_name])
+        assert n_rows == k
+    
+    prompt = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} classes: {}. '.format(
+        k, unique_classes)
+    prompt += 'When presented with a new image description, predict the most probable class label.\n\n'
+    for class_idx, class_name in enumerate(unique_classes):
+        prompt += 'Class {}: {}'.format(class_idx+1, class_name)
+        class_rows = train_samples_df[train_samples_df['class_name'] == class_name]
+        for idx, row in class_rows.iterrows():
+            prompt += 'Description {}: {}\n'.format(idx+1, row['description'])
+        prompt += '\n'
+    
+    return prompt
+
+def _make_multi_class_prompt(train_samples_df,
+                             test_samples_df):
+    '''
+    Given training and test samples, return list of strings for prompts for each test sample
+
+    Arg(s):
+        train_samples_df : pd.DataFrame
+            DataFrame with all the samples used for training
+        test_samples_df : pd.DataFrame
+            DataFrame with test samples to evaluate LLM on
+
+    Returns:
+        prompts : list[str]
+            list of prompts corresponding to each test sample
+    '''
+    train_prompt = _make_multi_class_train_prompt(train_samples_df)
+
+    test_prompts = []
+    for test_idx, test_sample in test_samples_df.iterrows():
+        prompt = train_prompt + 'Here is the new description: {}\nPredicted class label: '.format(test_sample['description'])
+        test_prompts += prompt
+    
+    return test_prompts
+
 def make_gpt_prompts(train_samples_df,
                     test_samples_df,
                     prompt_mode):
@@ -240,6 +305,9 @@ def make_gpt_prompts(train_samples_df,
     
     if prompt_mode == 'single_class':
         prompts = _make_single_class_prompt(train_samples_df, test_samples_df)
+        return prompts
+    elif prompt_mode == 'multi_class':
+        prompts = _make_multi_class_prompt(train_samples_df, test_samples_df)
         return prompts
     else:
         raise ValueError("Prompt mode {} not yet supported".format(prompt_mode))
@@ -390,20 +458,15 @@ def k_shot_gpt_prompting(csv_path,
                     probability = 0.0
                 else:
                     # If unsucessful request (probably rate limit), wait and try again
-                    successful_request = False
-                    attempt_ctr = 0
-                    while not successful_request and attempt_ctr < n_attempts:
-                        attempt_ctr += 1
-                        try:
-                            response = gpt_utils.submit_request(
-                                messages=message,
-                                model=gpt_model)
-                            successful_request = True
-                        except Exception as e:
-                            informal_log(e, log_path)
-                            time.sleep(sleep_buffer)
-                    if attempt_ctr == n_attempts:
-                        informal_log("Aborting. {} failed GPT request attempts. See log for details.".format(n_attempts), log_path)
+                    try:
+                        response = gpt_utils.submit_request_multi_tries(
+                            n_attempts=n_attempts,
+                            sleep_buffer=sleep_buffer,
+                            messages=message,
+                            model=gpt_model
+                        )
+                    except Exception as e:
+                        informal_log("{} See log for details".format(e), log_path)
                         return
 
                     time.sleep(sleep_buffer)
@@ -413,6 +476,8 @@ def k_shot_gpt_prompting(csv_path,
                     except:
                         pass
                     sample_probability_array.append(probability)
+        elif gpt_prompt_mode == 'multi_class':
+            pass
         else:
             raise ValueError("Prompt mode {} not supported.".format(gpt_prompt_mode))
         
