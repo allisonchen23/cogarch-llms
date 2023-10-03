@@ -233,7 +233,7 @@ def _make_single_class_prompt(train_samples_df,
     
     return test_prompts
 
-def _make_multi_class_train_prompt(train_samples_df):
+def _make_multi_class_train_prompt(train_samples_df, response_type):
     '''
     Given a DataFrame of k training samples for each class, craft a training prompt for LLM
 
@@ -254,7 +254,10 @@ def _make_multi_class_train_prompt(train_samples_df):
     
     prompt = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} classes: {}. '.format(
         int(k), unique_classes)
-    prompt += 'When presented with a new image description, predict the most probable class label.\n\n'
+    if response_type == 'prediction':
+        prompt += 'When presented with a new image description, predict the most probable class label.\n\n'
+    elif response_type == 'probability_array':
+        prompt += 'When presented with a new image description, return a probability array with the likelihood that the new description belongs to each class.\n\n'
     for class_idx, class_name in enumerate(unique_classes):
         prompt += 'Class {}: {}\n'.format(class_idx+1, class_name)
         class_rows = train_samples_df[train_samples_df['class_name'] == class_name]
@@ -265,7 +268,8 @@ def _make_multi_class_train_prompt(train_samples_df):
     return prompt
 
 def _make_multi_class_prompt(train_samples_df,
-                             test_samples_df):
+                             test_samples_df,
+                             response_type='prediction'):
     '''
     Given training and test samples, return list of strings for prompts for each test sample
 
@@ -274,23 +278,31 @@ def _make_multi_class_prompt(train_samples_df,
             DataFrame with all the samples used for training
         test_samples_df : pd.DataFrame
             DataFrame with test samples to evaluate LLM on
+        response_type : str
+            choose from 'prediction' or 'probability_array'
 
     Returns:
         prompts : list[str]
             list of prompts corresponding to each test sample
     '''
-    train_prompt = _make_multi_class_train_prompt(train_samples_df)
+    train_prompt = _make_multi_class_train_prompt(train_samples_df, response_type=response_type)
 
     test_prompts = []
     for test_idx, test_sample in test_samples_df.iterrows():
-        prompt = train_prompt + 'Here is the new description: {}\nPredicted class label: '.format(test_sample['description'])
+        if response_type == 'prediction':
+            prompt = train_prompt + 'Here is the new description: {}\nPredicted class label: '.format(test_sample['description'])
+        elif response_type == 'probability_array':
+            prompt = train_prompt + 'Here is the new description: {}\nProbability array: '.format(test_sample['description'])
+        else:
+            raise ValueError("Response type '{}' not supported".format(response_type))
         test_prompts.append(prompt)
     
     return test_prompts
 
 def make_gpt_prompts(train_samples_df,
                     test_samples_df,
-                    prompt_mode):
+                    prompt_mode,
+                    response_type='prediction'):
     '''
     Given all the train and test samples, return array of prompts or single prompt for each test sample.
 
@@ -301,6 +313,8 @@ def make_gpt_prompts(train_samples_df,
         train_samples_df : pd.DataFrame
         test_samples_df : pd.DataFrame
         prompt_mode : str
+        response_type : str
+            Denotes if asking GPT for predicted class or a probability array. Only applicable for multi_class prompt_mode
     
     Returns: 
         list :
@@ -312,7 +326,10 @@ def make_gpt_prompts(train_samples_df,
         prompts = _make_single_class_prompt(train_samples_df, test_samples_df)
         return prompts
     elif prompt_mode == 'multi_class':
-        prompts = _make_multi_class_prompt(train_samples_df, test_samples_df)
+        prompts = _make_multi_class_prompt(
+            train_samples_df, 
+            test_samples_df,
+            response_type=response_type)
         return prompts
     else:
         raise ValueError("Prompt mode {} not yet supported".format(prompt_mode))
@@ -324,6 +341,7 @@ def k_shot_gpt_prompting(csv_path,
                          class_name_extraction_fn,
                          k,
                          gpt_prompt_mode,
+                         gpt_response_type,
                          shuffle,
                          # GPT parameters
                          gpt_model,
@@ -354,6 +372,8 @@ def k_shot_gpt_prompting(csv_path,
             whether to shuffle test data or not
         gpt_prompt_mode : str
             Choose from 'single_class' or 'multi_class' referring to how many classes consist appear in train part of prompt
+        gpt_response_type : str
+            Type of response to get if multi_class gpt_prompt_mode. Choose from 'prediction' and 'probability_array'
         gpt_model : str
             model type
         sleep_buffer : int
@@ -369,18 +389,20 @@ def k_shot_gpt_prompting(csv_path,
         
     '''
     category = os.path.basename(csv_path).split('_')[0]
-    # if 'data_splits' in csv_path:
-    #     save_data_splits_dir = os.path.dirname(csv_path)
-    # else:
-    #     save_data_splits_dir = os.path.join('data', 'data_splits', category)
-    # ensure_dir(save_data_splits_dir)
 
     # Create a save directory
     split_str = ''
     for percent in split_percents:
         split_str +='{}_'.format(int(percent * 100))
     split_str = split_str[:-1]
-    save_dir = os.path.join('saved', '{}_shot'.format(k), category, split_str, gpt_prompt_mode, experiment_id)
+    save_dir = os.path.join(
+        'saved', 
+        '{}_shot'.format(k), 
+        category,  # e.g. various, fruit
+        split_str,  # train_val_test
+        gpt_prompt_mode,  # single_class, multi_class
+        gpt_response_type,  # prediction, probability_array
+        experiment_id)  # user defined additional strings
     ensure_dir(save_dir)
     log_dir = os.path.join(save_dir, 'logs')
     ensure_dir(log_dir)
@@ -418,7 +440,8 @@ def k_shot_gpt_prompting(csv_path,
         test_prompts = make_gpt_prompts(
             train_samples_df=k_shot_train_df,
             test_samples_df=test_df,
-            prompt_mode=gpt_prompt_mode)
+            prompt_mode=gpt_prompt_mode,
+            response_type=gpt_response_type)
         write_pickle(test_prompts, test_prompts_save_path)
         informal_log("Created and saved test prompts to {}".format(test_prompts_save_path), log_path)
     
@@ -522,8 +545,7 @@ def k_shot_gpt_prompting(csv_path,
         else:
             raise ValueError("Prompt mode {} not supported.".format(gpt_prompt_mode))
         
-        
-
+    
         if trial_idx % save_frequency == 0:
             write_pickle(outputs_dictionary, outputs_save_path)
 
@@ -542,6 +564,8 @@ if __name__ == "__main__":
         help='String to add to save path if desired to have experiment IDs')
     parser.add_argument('--gpt_prompt_mode', type=str, default='single_class',
         help='Single or multi-class training prompts (default: single)')
+    parser.add_argument('--gpt_response_type', type=str, default='prediction',
+        help='GPT response type (either \'prediction\' or \'probability_array\')')
     parser.add_argument('--overwrite', action='store_true', 
         help='If set to true, overwrite prompts')
     
@@ -559,7 +583,12 @@ if __name__ == "__main__":
     # Parameters for few shot prompting 
     k = 3
     shuffle = True
-    gpt_prompt_mode = args.gpt_prompt_mode
+    # Parameter verification
+    assert args.gpt_prompt_mode in ['single_class', 'multi_class']
+    assert args.gpt_response_type in ['prediction', 'probability_array']
+    # single_class must use probability_array
+    if args.gpt_prompt_mode == 'single_class':
+        args.gpt_response_type = 'probability_array'
     gpt_model = 'gpt-3.5-turbo'
     sleep_buffer = 21
     log_frequency = 1
@@ -595,7 +624,8 @@ if __name__ == "__main__":
             class_name_extraction_fn=class_name_extraction_fn,
             k=k,
             shuffle=shuffle,
-            gpt_prompt_mode=gpt_prompt_mode,
+            gpt_prompt_mode=args.gpt_prompt_mode,
+            gpt_response_type=args.gpt_response_type,
             # GPT parameters
             gpt_model=gpt_model,
             sleep_buffer=sleep_buffer,

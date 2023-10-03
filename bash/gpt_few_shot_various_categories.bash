@@ -14,4 +14,6 @@ python gpt_few_shot.py \
 --csv_path data/data_splits/various/categories/various_captions_imcapvarv2_categories_clean.csv \
 --n_test 100 \
 --gpt_prompt_mode multi_class \
---experiment_id categories
+--gpt_response_type probability_array \
+--experiment_id categories \
+--debug
