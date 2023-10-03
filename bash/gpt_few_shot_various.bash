@@ -12,5 +12,6 @@
 python gpt_few_shot.py \
 --mode prompt \
 --csv_path data/data_splits/various/categories/various_captions_imcapvarv2_categories_clean.csv \
---n_test 10 \
+--n_test 100 \
+--gpt_prompt_mode multi_class \
 --experiment_id categories

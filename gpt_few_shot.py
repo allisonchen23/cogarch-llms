@@ -248,12 +248,12 @@ def _make_multi_class_train_prompt(train_samples_df):
         assert n_rows == k
     
     prompt = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} classes: {}. '.format(
-        k, unique_classes)
+        int(k), unique_classes)
     prompt += 'When presented with a new image description, predict the most probable class label.\n\n'
     for class_idx, class_name in enumerate(unique_classes):
-        prompt += 'Class {}: {}'.format(class_idx+1, class_name)
+        prompt += 'Class {}: {}\n'.format(class_idx+1, class_name)
         class_rows = train_samples_df[train_samples_df['class_name'] == class_name]
-        for idx, row in class_rows.iterrows():
+        for idx, (_, row) in enumerate(class_rows.iterrows()):
             prompt += 'Description {}: {}\n'.format(idx+1, row['description'])
         prompt += '\n'
     
@@ -279,7 +279,7 @@ def _make_multi_class_prompt(train_samples_df,
     test_prompts = []
     for test_idx, test_sample in test_samples_df.iterrows():
         prompt = train_prompt + 'Here is the new description: {}\nPredicted class label: '.format(test_sample['description'])
-        test_prompts += prompt
+        test_prompts.append(prompt)
     
     return test_prompts
 
@@ -450,8 +450,9 @@ def k_shot_gpt_prompting(csv_path,
             informal_log("Sample {} already tested".format(trial_idx+1), log_path)
             continue
         
-        sample_probability_array = []
+        
         if gpt_prompt_mode == 'single_class':
+            sample_probability_array = []
             for prompt in tqdm(test_sample_prompt):
                 message = gpt_utils.build_messages(strings=[prompt])
                 if debug:
@@ -463,7 +464,8 @@ def k_shot_gpt_prompting(csv_path,
                             n_attempts=n_attempts,
                             sleep_buffer=sleep_buffer,
                             messages=message,
-                            model=gpt_model
+                            model=gpt_model,
+                            log_path=log_path
                         )
                     except Exception as e:
                         informal_log("{} See log for details".format(e), log_path)
@@ -476,19 +478,46 @@ def k_shot_gpt_prompting(csv_path,
                     except:
                         pass
                     sample_probability_array.append(probability)
+            if len(sample_probability_array) == n_classes:
+                outputs_dictionary[test_description] = {
+                    'idx': sample_idx,
+                    'label': test_label,
+                    'logits': sample_probability_array
+                }
+            else:
+                informal_log("Sample {} has incomplete probability array ({} elements).".format(sample_idx, len(sample_probability_array)), log_path)
         elif gpt_prompt_mode == 'multi_class':
-            pass
+            # Each test_sample_prompt is a string
+            assert type(test_sample_prompt) == str
+            message = gpt_utils.build_messages(strings=[test_sample_prompt])
+            if debug:
+                prediction = 'N/A'
+            else:
+                try:
+                    response = gpt_utils.submit_request_multi_tries(
+                        n_attempts=n_attempts,
+                        sleep_buffer=sleep_buffer,
+                        messages=message,
+                        model=gpt_model,
+                        log_path=log_path
+                    )
+                except Exception as e:
+                    informal_log('{} See log for details.'.format(e), log_path)
+                    return
+                
+                time.sleep(sleep_buffer)
+                prediction = gpt_utils.get_response_strings(response)[0]
+            
+            if prediction != 'N/A':
+                outputs_dictionary[test_description] = {
+                    'idx': sample_idx,
+                    'label': test_label,
+                    'prediction': prediction
+                }
         else:
             raise ValueError("Prompt mode {} not supported.".format(gpt_prompt_mode))
         
-        if len(sample_probability_array) == n_classes:
-            outputs_dictionary[test_description] = {
-                'idx': sample_idx,
-                'label': test_label,
-                'logits': sample_probability_array
-            }
-        else:
-            informal_log("Sample {} has incomplete probability array ({} elements).".format(sample_idx, len(sample_probability_array)), log_path)
+        
 
         if trial_idx % save_frequency == 0:
             write_pickle(outputs_dictionary, outputs_save_path)
@@ -504,7 +533,13 @@ if __name__ == "__main__":
     parser.add_argument('--csv_path', type=str, required=True, help='Path to CSV')
     parser.add_argument('--debug', action='store_true', help='If set, do not send OpenAI requests')
     parser.add_argument('--n_test', type=int, default=None, help='Number of samples to prompt GPT with')
-    parser.add_argument('--experiment_id', type=str, default='', help='String to add to save path if desired to have experiment IDs')
+    parser.add_argument('--experiment_id', type=str, default='',
+        help='String to add to save path if desired to have experiment IDs')
+    parser.add_argument('--gpt_prompt_mode', type=str, default='single_class',
+        help='Single or multi-class training prompts (default: single)')
+    parser.add_argument('--overwrite', action='store_true', 
+        help='If set to true, overwrite prompts')
+    
     args = parser.parse_args()
     # Parameters for data
     csv_path = args.csv_path # 'data/neurips_caption_datasets/automobiles_captions_imcapautv2.csv'
@@ -519,13 +554,13 @@ if __name__ == "__main__":
     # Parameters for few shot prompting 
     k = 3
     shuffle = True
-    gpt_prompt_mode = 'single_class'
+    gpt_prompt_mode = args.gpt_prompt_mode
     gpt_model = 'gpt-3.5-turbo'
     sleep_buffer = 21
     log_frequency = 1
     save_frequency = 1
     seed = 0
-    overwrite = False
+    # overwrite = False
     experiment_id = args.experiment_id
     debug = args.debug
     if debug:
@@ -564,7 +599,7 @@ if __name__ == "__main__":
             n_test=n_test,
             seed=seed,
             experiment_id=experiment_id,
-            overwrite=overwrite,
+            overwrite=args.overwrite,
             debug=debug)
     else:
         raise ValueError("Mode {} not supported".format(args.mode))
