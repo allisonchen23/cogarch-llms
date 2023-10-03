@@ -36,6 +36,9 @@ def split_csvs(csv_path,
                class_name_column,
                class_name_extraction_fn=None,
                seed=0):
+    '''
+    Split CSVs into train/val/test stratified by class
+    '''
     # Assert has valid values for train/val/splits
     assert len(split_percents) == 3
     assert np.sum(split_percents) == 1.0
@@ -48,10 +51,12 @@ def split_csvs(csv_path,
     unique_class_names = sorted(list(set(class_names)))
     df['class_name'] = class_names
     
+    # Empty lists to hold the rows for dataframe
     train_dfs = []
     val_dfs = []
     test_dfs = []
     
+    # Iterate through classes and extract same % of samples from each class
     for class_name in unique_class_names:
         class_df = df[df['class_name'] == class_name]
         # shuffle rows
