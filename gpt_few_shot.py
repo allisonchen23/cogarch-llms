@@ -342,7 +342,7 @@ def k_shot_gpt_prompting(csv_path,
                          k,
                          gpt_prompt_mode,
                          gpt_response_type,
-                         shuffle,
+                         shuffle_mode,
                          # GPT parameters
                          gpt_model,
                          sleep_buffer,
@@ -368,8 +368,8 @@ def k_shot_gpt_prompting(csv_path,
             If None, no processing done
         k : int
             number of samples per class
-        shuffle : bool
-            whether to shuffle test data or not
+        shuffle_mode : str or None
+            how to shuffle test data ['random', 'seed', None]
         gpt_prompt_mode : str
             Choose from 'single_class' or 'multi_class' referring to how many classes consist appear in train part of prompt
         gpt_response_type : str
@@ -460,8 +460,11 @@ def k_shot_gpt_prompting(csv_path,
     
     test_idxs = test_df['index'].to_list()
 
-    if shuffle:
+    if shuffle_mode == 'seed':
+        np.random.seed(seed)
+    if shuffle_mode is not None:  # 'random' or 'seed'
         np.random.shuffle(test_idxs)
+
 
     # for idx, test_sample_prompt in enumerate(test_prompts[:n_test]):
     for trial_idx, sample_idx in enumerate(test_idxs[:n_test]):
@@ -536,12 +539,19 @@ def k_shot_gpt_prompting(csv_path,
                 time.sleep(sleep_buffer)
                 prediction = gpt_utils.get_response_strings(response)[0]
             
-            if prediction != 'N/A':
-                outputs_dictionary[test_description] = {
-                    'idx': sample_idx,
-                    'label': test_label,
-                    'prediction': prediction
-                }
+            if not debug:
+                if gpt_response_type == 'prediction':
+                    outputs_dictionary[test_description] = {
+                        'idx': sample_idx,
+                        'label': test_label,
+                        'prediction': prediction
+                    }
+                elif gpt_response_type == 'probability_array':
+                    outputs_dictionary[test_description] = {
+                        'idx': sample_idx,
+                        'label': test_label,
+                        'logits': prediction
+                    }
         else:
             raise ValueError("Prompt mode {} not supported.".format(gpt_prompt_mode))
         
@@ -582,7 +592,7 @@ if __name__ == "__main__":
         class_name_extraction_fn = lambda s: re.split(r'\d+', s)[0]
     # Parameters for few shot prompting 
     k = 3
-    shuffle = True
+    shuffle_mode = 'random'
     # Parameter verification
     assert args.gpt_prompt_mode in ['single_class', 'multi_class']
     assert args.gpt_response_type in ['prediction', 'probability_array']
@@ -623,7 +633,7 @@ if __name__ == "__main__":
             class_name_column=class_name_column,
             class_name_extraction_fn=class_name_extraction_fn,
             k=k,
-            shuffle=shuffle,
+            shuffle_mode=shuffle_mode,
             gpt_prompt_mode=args.gpt_prompt_mode,
             gpt_response_type=args.gpt_response_type,
             # GPT parameters
