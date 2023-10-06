@@ -1,0 +1,166 @@
+import openai
+import os
+import sys
+import time
+import tiktoken
+
+sys.path.insert(0, 'src')
+from utils.utils import informal_log
+# openai.organization = os.environ['OPENAI_ORG_KEY']
+# openai.api_key = os.environ['OPENAI_API_KEY']
+
+def authenticate(azure=True):
+
+    if azure:
+        api_key_path = os.path.expanduser(os.path.join("~/.ssh", "openai-azure"))
+        api_base_path = os.path.expanduser(os.path.join("~/.ssh", "openai-azure-base"))
+
+        openai.api_type = 'azure'
+        openai.api_base = open(api_base_path).read().strip()
+        openai.api_version = "2023-03-15-preview"
+        openai.api_key = open(api_key_path).read().strip()
+    else:
+        openai.organization = os.environ['OPENAI_ORG_KEY']
+        openai.api_key = os.environ['OPENAI_API_KEY']
+
+def get_token_length(string,
+                     model):
+    '''
+    Given a string and which model will be requested, return length of tokenized string
+    
+    Arg(s):
+        string : str
+        model : str
+            name of model
+    
+    Returns:
+        int : length of tokenized string
+    '''
+    encoding = tiktoken.encoding_for_model(model)
+    tokens = encoding.encode(string)
+    
+    return len(tokens)
+        
+
+def build_messages(strings,
+                  role='user'):
+    '''
+    Given a list of strings, build up message request array
+    
+    Arg(s):
+        strings : list[str]
+            list of messages to send
+        role : str
+            role, default is 'user'
+            
+    Returns:
+        messages : list[dict]
+            list of messages in correct format for GPT
+    '''
+    messages = []
+    for string in strings:
+        messages.append({
+            'role': role,
+            'content': string
+        })
+        
+    return messages
+
+def submit_request(messages,
+                   model,
+                   azure=True,
+                   temperature=1,
+                   top_p=1,
+                   n_choices=1,
+                   presence_penalty=0,
+                   frequency_penalty=0):
+    '''
+    Given model, message, and other GPT parameters, submit a GPT request and return response object
+    
+    Arg(s):
+        messages : list[dict]
+            list of dictionary items (like created by build_messages())
+        model : str
+            type of model to use
+        temperature : float
+        top_p : float
+        n_choices : int
+            GPT API parameter n
+        presence_penalty : float
+        frequency_penalty: float
+    '''
+    if azure:
+        response = openai.ChatCompletion.create(
+            engine=model,
+            messages=messages,
+            temperature=temperature,
+            top_p=top_p,
+            n=n_choices,
+            presence_penalty=presence_penalty,
+            frequency_penalty=frequency_penalty)
+    else:
+        response = openai.ChatCompletion.create(
+            model=model,
+            messages=messages,
+            temperature=temperature,
+            top_p=top_p,
+            n=n_choices,
+            presence_penalty=presence_penalty,
+            frequency_penalty=frequency_penalty)
+    
+    return response
+
+def submit_request_multi_tries(n_attempts,
+                               sleep_buffer,
+                               messages,
+                               model,
+                               azure=True,
+                               temperature=1,
+                               top_p=1,
+                               n_choices=1,
+                               presence_penalty=0,
+                               frequency_penalty=0,
+                               log_path=None):
+    
+    successful_request = False
+    attempt_ctr = 0
+    while not successful_request and attempt_ctr < n_attempts:
+        attempt_ctr += 1
+        try:
+            response = submit_request(
+                messages=messages,
+                model=model,
+                azure=azure,
+                temperature=temperature,
+                top_p=top_p,
+                n_choices=n_choices,
+                presence_penalty=presence_penalty,
+                frequency_penalty=frequency_penalty)
+            successful_request = True
+            return response
+        except Exception as e:
+            informal_log(e, log_path)
+            time.sleep(sleep_buffer)
+    if not successful_request:
+        raise ValueError("Aborting. {} failed GPT request attempts.".format(n_attempts))
+    
+
+    
+def get_response_strings(response):
+    '''
+    Given response object from GPT API, return content of each response choice
+    
+    Arg(s):
+        response : dict
+            Returned response object from GPT
+        
+    Returns:
+        response_strings: list[str]
+            list of response strings
+    '''
+    response_strings = []
+    for choice in response['choices']:
+        response_strings.append(choice['message']['content'])
+        
+    return response_strings
+                   

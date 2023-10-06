@@ -340,6 +340,7 @@ def k_shot_gpt_prompting(csv_path,
                          class_name_column,
                          class_name_extraction_fn,
                          k,
+                         azure,
                          gpt_prompt_mode,
                          gpt_response_type,
                          shuffle_mode,
@@ -368,6 +369,8 @@ def k_shot_gpt_prompting(csv_path,
             If None, no processing done
         k : int
             number of samples per class
+        azure : bool
+            wheter to use Azure authentication or not
         shuffle_mode : str or None
             how to shuffle test data ['random', 'seed', None]
         gpt_prompt_mode : str
@@ -466,7 +469,9 @@ def k_shot_gpt_prompting(csv_path,
         np.random.shuffle(test_idxs)
 
 
-    # for idx, test_sample_prompt in enumerate(test_prompts[:n_test]):
+    # Authenticate API key
+    gpt_utils.authenticate(azure=azure)
+
     for trial_idx, sample_idx in enumerate(test_idxs[:n_test]):
         # Index prompt, test description, and label
         test_sample_prompt = test_prompts[sample_idx]
@@ -494,6 +499,7 @@ def k_shot_gpt_prompting(csv_path,
                         response = gpt_utils.submit_request_multi_tries(
                             n_attempts=n_attempts,
                             sleep_buffer=sleep_buffer,
+                            azure=azure,
                             messages=message,
                             model=gpt_model,
                             log_path=log_path
@@ -592,6 +598,7 @@ if __name__ == "__main__":
         class_name_extraction_fn = lambda s: re.split(r'\d+', s)[0]
     # Parameters for few shot prompting 
     k = 3
+    azure = True
     shuffle_mode = 'random'
     # Parameter verification
     assert args.gpt_prompt_mode in ['single_class', 'multi_class']
@@ -599,8 +606,16 @@ if __name__ == "__main__":
     # single_class must use probability_array
     if args.gpt_prompt_mode == 'single_class':
         args.gpt_response_type = 'probability_array'
-    gpt_model = 'gpt-3.5-turbo'
-    sleep_buffer = 21
+    
+    # Set model type and corresponding sleep buffer depending on rate limits
+    gpt_model = 'gpt-35-allison'
+    assert gpt_model in ['gpt-35-allison', 'gpt-35-turbo-instruct-allison', 'gpt-4']
+    if 'gpt-35' in gpt_model:
+        sleep_buffer = 0.25
+    else:
+        sleep_buffer = 2
+        
+    # Number of test samples in between logging and saving
     log_frequency = 1
     save_frequency = 1
     seed = 0
@@ -633,6 +648,7 @@ if __name__ == "__main__":
             class_name_column=class_name_column,
             class_name_extraction_fn=class_name_extraction_fn,
             k=k,
+            azure=azure,
             shuffle_mode=shuffle_mode,
             gpt_prompt_mode=args.gpt_prompt_mode,
             gpt_response_type=args.gpt_response_type,

@@ -31,5 +31,23 @@ def test_submit_request_multi_tries():
     except:
         print("success!")
 
+def test_azure_auth():
+    azure = True
+    gpt_utils.authenticate(azure)
+
+    messages = gpt_utils.build_messages(['this is a test'])
+    model = 'gpt-35-allison'
+    responses = []
+    for i in range(5):
+        responses.append(gpt_utils.submit_request_multi_tries(
+            n_attempts=1,
+            sleep_buffer=1,
+            messages=messages,
+            model=model,
+            azure=azure
+        ))
+    print(responses)
+
 if __name__ == '__main__':
-    test_submit_request_multi_tries()
+    # test_submit_request_multi_tries()
+    test_azure_auth()
