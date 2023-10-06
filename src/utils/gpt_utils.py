@@ -8,6 +8,8 @@ sys.path.insert(0, 'src')
 from utils.utils import informal_log
 # openai.organization = os.environ['OPENAI_ORG_KEY']
 # openai.api_key = os.environ['OPENAI_API_KEY']
+START_TOKEN = '<|im_start|>'
+STOP_TOKEN = '<|im_end|>'
 
 def authenticate(azure=True):
 
@@ -43,7 +45,9 @@ def get_token_length(string,
         
 
 def build_messages(strings,
-                  role='user'):
+                   gpt_model,
+                   roles=None,
+                   ):
     '''
     Given a list of strings, build up message request array
     
@@ -57,12 +61,20 @@ def build_messages(strings,
         messages : list[dict]
             list of messages in correct format for GPT
     '''
-    messages = []
-    for string in strings:
-        messages.append({
-            'role': role,
-            'content': string
-        })
+    if roles is None:
+        roles = ['user' for _ in strings]
+    if 'instruct' in gpt_model:
+        messages = START_TOKEN
+        for string in strings:
+            messages += string
+        messages += STOP_TOKEN
+    else:
+        messages = []
+        for string, role in zip(strings, roles):
+            messages.append({
+                'role': role,
+                'content': string
+            })
         
     return messages
 
@@ -89,15 +101,27 @@ def submit_request(messages,
         presence_penalty : float
         frequency_penalty: float
     '''
+
     if azure:
-        response = openai.ChatCompletion.create(
-            engine=model,
-            messages=messages,
-            temperature=temperature,
-            top_p=top_p,
-            n=n_choices,
-            presence_penalty=presence_penalty,
-            frequency_penalty=frequency_penalty)
+        if 'instruct' in model:
+            response = openai.Completion.create(
+                engine=model,
+                prompt=messages,
+                temperature=temperature,
+                top_p=top_p,
+                n=n_choices,
+                presence_penalty=presence_penalty,
+                frequency_penalty=frequency_penalty
+            )
+        else:
+            response = openai.ChatCompletion.create(
+                engine=model,
+                messages=messages,
+                temperature=temperature,
+                top_p=top_p,
+                n=n_choices,
+                presence_penalty=presence_penalty,
+                frequency_penalty=frequency_penalty)
     else:
         response = openai.ChatCompletion.create(
             model=model,
@@ -146,7 +170,8 @@ def submit_request_multi_tries(n_attempts,
     
 
     
-def get_response_strings(response):
+def get_response_strings(response,
+                         gpt_model):
     '''
     Given response object from GPT API, return content of each response choice
     
@@ -159,8 +184,12 @@ def get_response_strings(response):
             list of response strings
     '''
     response_strings = []
+
     for choice in response['choices']:
-        response_strings.append(choice['message']['content'])
+        if 'instruct' in gpt_model:
+            response_strings.append(choice['text'])
+        else:
+            response_strings.append(choice['message']['content'])
         
     return response_strings
                    
