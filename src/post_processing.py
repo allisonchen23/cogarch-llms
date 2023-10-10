@@ -174,7 +174,7 @@ def get_output_arrays(outputs_path,
 if __name__ == "__main__":
     class_mode = 'classes'  # 'classes' or 'categories'
     description_mode = 'combined'  # 'combined' or 'separate'
-    outputs_path_pickle = 'saved/3_shot/various/gpt-4/multi_class/combined/prediction/50_10_40/{}/gpt_outputs.pickle'.format(class_mode)
+    outputs_path_pickle = 'saved/3_shot/various/gpt-35-allison/multi_class/combined/prediction/50_10_40/{}/gpt_outputs.pickle'.format(class_mode)
     outputs_path_json = os.path.join(os.path.dirname(outputs_path_pickle), 'gpt_outputs.json')
     patches_path = os.path.join(os.path.dirname(outputs_path_pickle), 'patches.json')
     class_list_path = 'data/data_splits/various/{}/{}/classes.txt'.format(description_mode, class_mode)

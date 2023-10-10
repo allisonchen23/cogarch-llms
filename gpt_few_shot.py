@@ -9,6 +9,7 @@ import re
 import sys
 import time
 from tqdm import tqdm
+import wandb
 
 sys.path.insert(0, 'src')
 from utils.utils import ensure_dir, list_to_dict, read_file, read_lists, informal_log, read_pickle, write_pickle
@@ -358,6 +359,7 @@ def k_shot_gpt_prompting(csv_path,
                          gpt_prompt_mode,
                          description_mode,
                          gpt_response_type,
+                         mask_class_name,
                          shuffle_mode,
                          # GPT parameters
                          gpt_model,
@@ -385,7 +387,9 @@ def k_shot_gpt_prompting(csv_path,
         k : int
             number of samples per class
         azure : bool
-            wheter to use Azure authentication or not
+            whether to use Azure authentication or not
+        mask_class_name: bool
+            whether to mask class name or not
         shuffle_mode : str or None
             how to shuffle test data ['random', 'seed', None]
         gpt_prompt_mode : str
@@ -419,7 +423,7 @@ def k_shot_gpt_prompting(csv_path,
         'saved',
         '{}_shot'.format(k),
         category,  # e.g. various, fruit
-        gpt_model, # gpt-35-allison, gpt-35-turbo-instruct-allison, gpt-4
+        gpt_model, # gpt-35-allison, gpt-35-instruct-allison, gpt-4
         gpt_prompt_mode,  # single_class, multi_class
         description_mode,  # 'combined', 'separate'
         gpt_response_type,  # prediction, probability_array
@@ -434,6 +438,7 @@ def k_shot_gpt_prompting(csv_path,
         log_path = os.path.join(log_dir, '{}.txt'.format(datetime.now().strftime('%m%d%Y_%H%M%S')))
     informal_log("Created save directory at {}".format(save_dir), log_path)
 
+    
     # Obtain data splits
     train_df, val_df, test_df = get_data_split(
         csv_path=csv_path,
@@ -480,6 +485,22 @@ def k_shot_gpt_prompting(csv_path,
     if n_test is None or n_test > len(test_prompts):
         n_test = len(test_prompts)
 
+    # Log settings on wandb
+    # if n_test == len(test_prompts):
+    #     wandb_run = wandb.init(
+    #         project='k_shot_gpt',
+    #         config={
+    #             'k': k,
+    #             'category': category,
+    #             'gpt_model': gpt_model,
+    #             'description_mode': description_mode,
+    #             'prompt_mode': gpt_prompt_mode,
+    #             'response_type': gpt_response_type,
+    #             'mask_class_name': mask_class_name,
+    #             'misc': experiment_id,
+    #         }
+    #     )
+
     test_idxs = test_df['index'].to_list()
 
     if shuffle_mode == 'seed':
@@ -509,7 +530,9 @@ def k_shot_gpt_prompting(csv_path,
         if gpt_prompt_mode == 'single_class':
             sample_probability_array = []
             for prompt in tqdm(test_sample_prompt):
-                message = gpt_utils.build_messages(strings=[prompt])
+                message = gpt_utils.build_messages(
+                    strings=[prompt],
+                    gpt_model=gpt_model)
                 if debug:
                     probability = 0.0
                 else:
@@ -528,7 +551,9 @@ def k_shot_gpt_prompting(csv_path,
                         return
 
                     time.sleep(sleep_buffer)
-                    probability = gpt_utils.get_response_strings(response)[0]
+                    probability = gpt_utils.get_response_strings(
+                        response,
+                        gpt_model=gpt_model)[0]
                     try:
                         probability = float(probability)
                     except:
@@ -545,7 +570,11 @@ def k_shot_gpt_prompting(csv_path,
         elif gpt_prompt_mode == 'multi_class':
             # Each test_sample_prompt is a string
             assert type(test_sample_prompt) == str
-            message = gpt_utils.build_messages(strings=[test_sample_prompt])
+            message = gpt_utils.build_messages(
+                    strings=[test_sample_prompt],
+                    gpt_model=gpt_model)
+            # message = gpt_utils.build_messages(strings=[test_sample_prompt])
+
             if debug:
                 prediction = 'N/A'
             else:
@@ -562,7 +591,9 @@ def k_shot_gpt_prompting(csv_path,
                     return
 
                 time.sleep(sleep_buffer)
-                prediction = gpt_utils.get_response_strings(response)[0]
+                prediction = gpt_utils.get_response_strings(
+                    response,
+                    gpt_model=gpt_model)[0]
 
             if not debug:
                 if gpt_response_type == 'prediction':
@@ -602,7 +633,7 @@ if __name__ == "__main__":
     parser.add_argument('--gpt_response_type', type=str, default='prediction',
         help='GPT response type (either \'prediction\' or \'probability_array\')')
     parser.add_argument('--gpt_model', type=str, default='gpt-35-allison',
-        help="Name of GPT model. Choose from ['gpt-35-allison', 'gpt-35-turbo-instruct-allison', 'gpt-4']")
+        help="Name of GPT model. Choose from ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']")
     parser.add_argument('--overwrite', action='store_true',
         help='If set to true, overwrite prompts')
 
@@ -622,6 +653,7 @@ if __name__ == "__main__":
     k = 3
     azure = True
     shuffle_mode = 'random'
+    mask_class_name = False
     # Parameter verification
     assert args.gpt_prompt_mode in ['single_class', 'multi_class']
     assert args.gpt_response_type in ['prediction', 'probability_array']
@@ -630,7 +662,7 @@ if __name__ == "__main__":
         args.gpt_response_type = 'probability_array'
 
     # Set model type and corresponding sleep buffer depending on rate limits
-    assert args.gpt_model in ['gpt-35-allison', 'gpt-35-turbo-instruct-allison', 'gpt-4']
+    assert args.gpt_model in ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']
 
     if 'gpt-35' in args.gpt_model:
         sleep_buffer = 0.25
@@ -639,7 +671,7 @@ if __name__ == "__main__":
 
     # Number of test samples in between logging and saving
     log_frequency = 1
-    save_frequency = 1
+    save_frequency = 3
     seed = 0
     # overwrite = False
     experiment_id = args.experiment_id
@@ -668,6 +700,7 @@ if __name__ == "__main__":
             class_name_column=class_name_column,
             class_name_extraction_fn=class_name_extraction_fn,
             k=k,
+            mask_class_name=mask_class_name,
             azure=azure,
             shuffle_mode=shuffle_mode,
             gpt_prompt_mode=args.gpt_prompt_mode,
