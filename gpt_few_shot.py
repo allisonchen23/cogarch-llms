@@ -336,7 +336,7 @@ def _make_multi_class_prompt(train_samples_df,
         # test_prompts.append(prompt)
 
     # return test_prompts
-    return test_prompts, test_roles
+    return test_prompts, test_roless
 
 def make_gpt_prompts(train_samples_df,
                     test_samples_df,
@@ -486,7 +486,9 @@ def k_shot_gpt_prompting(csv_path,
     # Make GPT prompts for testing data
     test_prompts_save_path = os.path.join(save_dir, 'test_prompts.pickle')
     if os.path.exists(test_prompts_save_path) and not overwrite:
-        test_prompts, test_roles = read_pickle(test_prompts_save_path)
+        prompts = read_pickle(test_prompts_save_path)
+        test_prompts = prompts['prompts']
+        test_roles = prompts['roles']
         informal_log("Loaded test prompts from {}".format(test_prompts_save_path), log_path)
     else:
         test_prompts, test_roles = make_gpt_prompts(
@@ -494,6 +496,7 @@ def k_shot_gpt_prompting(csv_path,
             test_samples_df=test_df,
             prompt_mode=gpt_prompt_mode,
             response_type=gpt_response_type)
+        assert len(test_prompts) == len(test_roles)
         prompts = {
             'prompts': test_prompts,
             'roles': test_roles
@@ -543,6 +546,7 @@ def k_shot_gpt_prompting(csv_path,
 
     for trial_idx, sample_idx in enumerate(test_idxs[:n_test]):
         # Index prompt, test description, and label
+        print(len(test_prompts), sample_idx)
         test_sample_prompt = test_prompts[sample_idx]
         test_role_list = test_roles[sample_idx]
         test_description = test_df['description'].iloc[sample_idx]

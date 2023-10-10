@@ -14,6 +14,6 @@ python gpt_few_shot.py \
 --csv_path data/data_splits/various/combined/classes/various_captions_imcapvarv2_classes_combined_clean.csv \
 --gpt_prompt_mode multi_class \
 --gpt_response_type prediction \
---gpt_model gpt-35-instruct-allison \
+--gpt_model gpt-4 \
 --experiment_id classes \
 # --n_test 1 \

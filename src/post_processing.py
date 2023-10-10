@@ -174,7 +174,7 @@ def get_output_arrays(outputs_path,
 if __name__ == "__main__":
     class_mode = 'classes'  # 'classes' or 'categories'
     description_mode = 'combined'  # 'combined' or 'separate'
-    outputs_path_pickle = 'saved/3_shot/various/gpt-35-allison/multi_class/combined/prediction/50_10_40/{}/gpt_outputs.pickle'.format(class_mode)
+    outputs_path_pickle = 'saved/3_shot/use_system/various/gpt-4/multi_class/combined/prediction/50_10_40/{}/gpt_outputs.pickle'.format(class_mode)
     outputs_path_json = os.path.join(os.path.dirname(outputs_path_pickle), 'gpt_outputs.json')
     patches_path = os.path.join(os.path.dirname(outputs_path_pickle), 'patches.json')
     class_list_path = 'data/data_splits/various/{}/{}/classes.txt'.format(description_mode, class_mode)
@@ -201,20 +201,21 @@ if __name__ == "__main__":
         patches_path=patches_path,
         gpt_response_type=gpt_response_type)
 
-    # Read class list for labels, if any 'None's, add to class list
-    class_list = read_file(class_list_path)
-    if len(np.unique(labels)) != len(class_list) or len(np.unique(predictions)) != len(class_list):
-        class_list.insert(-1, 'None')
-
     accuracy = metrics.accuracy_score(labels, predictions)
-    precision = metrics.precision_score(labels, predictions, average='macro')
-    recall = metrics.recall_score(labels, predictions, average='macro')
+    precision = metrics.precision_score(labels, predictions, average='macro', zero_division=np.nan)
+    recall = metrics.recall_score(labels, predictions, average='macro', zero_division=np.nan)
     cmat = metrics.confusion_matrix(labels, predictions)
 
     print("Total samples: {}".format(len(labels)))
     print("Accuracy: {:.3f}".format(accuracy))
     print("Precision: {:.3f}".format(precision))
     print("Recall: {:.3f}".format(recall))
+
+    # Read class list for labels, if any 'None's, add to class list
+    class_list = read_file(class_list_path)
+    if len(np.unique(labels)) != len(class_list) or len(np.unique(predictions)) != len(class_list):
+        class_list.insert(0, 'None')
+
     try:
         disp = metrics.ConfusionMatrixDisplay(cmat, display_labels=class_list)
         disp.plot()
