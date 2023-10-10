@@ -356,6 +356,7 @@ def k_shot_gpt_prompting(csv_path,
                          k,
                          azure,
                          gpt_prompt_mode,
+                         description_mode,
                          gpt_response_type,
                          shuffle_mode,
                          # GPT parameters
@@ -389,6 +390,8 @@ def k_shot_gpt_prompting(csv_path,
             how to shuffle test data ['random', 'seed', None]
         gpt_prompt_mode : str
             Choose from 'single_class' or 'multi_class' referring to how many classes consist appear in train part of prompt
+        description_mode : str
+            'combined' or 'separate'. Whether the descriptions are single captions or combined for a single stimulus
         gpt_response_type : str
             Type of response to get if multi_class gpt_prompt_mode. Choose from 'prediction' and 'probability_array'
         gpt_model : str
@@ -416,9 +419,11 @@ def k_shot_gpt_prompting(csv_path,
         'saved',
         '{}_shot'.format(k),
         category,  # e.g. various, fruit
-        split_str,  # train_val_test
+        gpt_model, # gpt-35-allison, gpt-35-turbo-instruct-allison, gpt-4
         gpt_prompt_mode,  # single_class, multi_class
+        description_mode,  # 'combined', 'separate'
         gpt_response_type,  # prediction, probability_array
+        split_str,  # train_val_test
         experiment_id)  # user defined additional strings
     ensure_dir(save_dir)
     log_dir = os.path.join(save_dir, 'logs')
@@ -472,7 +477,7 @@ def k_shot_gpt_prompting(csv_path,
     else:
         outputs_dictionary = {}
 
-    if n_test is None:
+    if n_test is None or n_test > len(test_prompts):
         n_test = len(test_prompts)
 
     test_idxs = test_df['index'].to_list()
@@ -596,6 +601,8 @@ if __name__ == "__main__":
         help='Single or multi-class training prompts (default: single)')
     parser.add_argument('--gpt_response_type', type=str, default='prediction',
         help='GPT response type (either \'prediction\' or \'probability_array\')')
+    parser.add_argument('--gpt_model', type=str, default='gpt-35-allison',
+        help="Name of GPT model. Choose from ['gpt-35-allison', 'gpt-35-turbo-instruct-allison', 'gpt-4']")
     parser.add_argument('--overwrite', action='store_true',
         help='If set to true, overwrite prompts')
 
@@ -604,6 +611,7 @@ if __name__ == "__main__":
     csv_path = args.csv_path # 'data/neurips_caption_datasets/automobiles_captions_imcapautv2.csv'
     split_percents = [0.5, 0.1, 0.4]
 
+    description_mode = 'combined'  # 'combined' or 'separate'
     if 'clean' in csv_path:
         class_name_column = 'class_name'
         class_name_extraction_fn = None
@@ -622,9 +630,9 @@ if __name__ == "__main__":
         args.gpt_response_type = 'probability_array'
 
     # Set model type and corresponding sleep buffer depending on rate limits
-    gpt_model = 'gpt-35-allison'
-    assert gpt_model in ['gpt-35-allison', 'gpt-35-turbo-instruct-allison', 'gpt-4']
-    if 'gpt-35' in gpt_model:
+    assert args.gpt_model in ['gpt-35-allison', 'gpt-35-turbo-instruct-allison', 'gpt-4']
+
+    if 'gpt-35' in args.gpt_model:
         sleep_buffer = 0.25
     else:
         sleep_buffer = 2
@@ -663,9 +671,10 @@ if __name__ == "__main__":
             azure=azure,
             shuffle_mode=shuffle_mode,
             gpt_prompt_mode=args.gpt_prompt_mode,
+            description_mode=description_mode,
             gpt_response_type=args.gpt_response_type,
             # GPT parameters
-            gpt_model=gpt_model,
+            gpt_model=args.gpt_model,
             sleep_buffer=sleep_buffer,
             log_frequency=log_frequency,
             save_frequency=save_frequency,

@@ -15,22 +15,40 @@ import matplotlib.pyplot as plt
 sys.path.insert(0, 'src')
 from utils.utils import read_file, write_file, list_to_dict
 
+def _string_to_probability_array(string, n_classes):
+    '''
+    Given a string, try to clean it to convert to probability array
+
+    If able to, return the string, otherwise return None
+    '''
+    delimeters = ['\n', ',']
+    success = False
+    for delimeter in delimeters:
+        try:
+            # Try splitting the string based on common delimeters and see if we get correct number of classes
+            temp_string = string.split(delimeter)
+            if len(temp_string) != n_classes:
+                continue
+        except:
+            continue
+
+
 def patch_dirty_outputs(outputs_path,
                         class_list_path,
                         patches_path,
                         gpt_response_type='prediction'):
     '''
     Given the outputs from GPT, flag any predictions that are not clean in the patches dict for manual correction
-    
+
     '''
     outputs = read_file(outputs_path)
     class_idx_dict = list_to_dict(read_file(class_list_path))
-    
+
     if os.path.exists(patches_path):
         patches = read_file(patches_path)
     else:
         patches = {}
-    
+
     if gpt_response_type == 'prediction':
         for description, gpt_output in outputs.items():
             prediction = gpt_output['prediction']
@@ -64,14 +82,14 @@ def patch_dirty_outputs(outputs_path,
     # Write patches to file
     write_file(patches, patches_path)
 
-def get_output_arrays(outputs_path, 
-                      class_list_path, 
+def get_output_arrays(outputs_path,
+                      class_list_path,
                       patches_path,
                       gpt_response_type='prediction',
                       allow_none=False):
     '''
     Given the outputs and patches needed, create arrays of labels and predictions from GPT
-    
+
     Arg(s):
         outputs_path : str
             path to GPT outputs (can be .pickle or .json)
@@ -81,7 +99,7 @@ def get_output_arrays(outputs_path,
             list to where patches are stored. Assumes `patch_dirty_outputs()` was called and corrections made manually
         gpt_response_type : str
             how GPT was prompted (single_class (not yet supported) or prediction)
-    
+
     Returns:
         (descriptions, labels, predictions)
             descriptions : list[str]
@@ -90,7 +108,7 @@ def get_output_arrays(outputs_path,
                 1D array of labels
             predictions : np.array[int]
                 1D array of predictions
-                
+
     '''
     assert os.path.exists(patches_path)
     outputs = read_file(outputs_path)
@@ -121,12 +139,12 @@ def get_output_arrays(outputs_path,
         predictions = np.array(predictions)
 
         return descriptions, labels, predictions, None
-    
+
     elif gpt_response_type == 'probability_array':
         descriptions = []
         labels = []
         logits = []
-        
+
         for description, gpt_output in outputs.items():
             descriptions.append(description)
             labels.append(class_idx_dict[gpt_output['label']])
@@ -143,7 +161,7 @@ def get_output_arrays(outputs_path,
                 else:
                     cur_logits = np.append(cur_logits, 0)
             logits.append(cur_logits)
-        
+
         logits = np.stack(logits, axis=0)
         predictions = np.argmax(logits, axis=1)
         assert len(predictions) == len(labels)
@@ -155,33 +173,38 @@ def get_output_arrays(outputs_path,
 
 if __name__ == "__main__":
     class_mode = 'classes'  # 'classes' or 'categories'
-    outputs_path_pickle = 'saved/3_shot/various/50_10_40/multi_class/probability_array/{}/gpt_outputs.pickle'.format(class_mode)
+    description_mode = 'combined'  # 'combined' or 'separate'
+    outputs_path_pickle = 'saved/3_shot/various/gpt-4/multi_class/combined/prediction/50_10_40/{}/gpt_outputs.pickle'.format(class_mode)
     outputs_path_json = os.path.join(os.path.dirname(outputs_path_pickle), 'gpt_outputs.json')
     patches_path = os.path.join(os.path.dirname(outputs_path_pickle), 'patches.json')
-    class_list_path = 'data/data_splits/various/{}/classes.txt'.format(class_mode)
-    allow_none = True
+    class_list_path = 'data/data_splits/various/{}/{}/classes.txt'.format(description_mode, class_mode)
+    # allow_none = True
     # Get gpt response type
     if 'prediction' in outputs_path_pickle:
         gpt_response_type = 'prediction'
     elif 'probability_array' in outputs_path_pickle:
         gpt_response_type = 'probability_array'
-        
-    class_list = read_file(class_list_path)
-    if allow_none:
-        class_list.insert(-1, 'None')
+
+
+    # if allow_none:
+    #     class_list.insert(-1, 'None')
 
     patch_dirty_outputs(
         outputs_path=outputs_path_pickle,
         class_list_path=class_list_path,
         patches_path=patches_path,
         gpt_response_type=gpt_response_type)
-        
+
     descriptions, labels, predictions, logits = get_output_arrays(
         outputs_path=outputs_path_pickle,
         class_list_path=class_list_path,
         patches_path=patches_path,
         gpt_response_type=gpt_response_type)
 
+    # Read class list for labels, if any 'None's, add to class list
+    class_list = read_file(class_list_path)
+    if len(np.unique(labels)) != len(class_list) or len(np.unique(predictions)) != len(class_list):
+        class_list.insert(-1, 'None')
 
     accuracy = metrics.accuracy_score(labels, predictions)
     precision = metrics.precision_score(labels, predictions, average='macro')
@@ -192,6 +215,12 @@ if __name__ == "__main__":
     print("Accuracy: {:.3f}".format(accuracy))
     print("Precision: {:.3f}".format(precision))
     print("Recall: {:.3f}".format(recall))
-    # disp = metrics.ConfusionMatrixDisplay(cmat, display_labels=class_list)
+    try:
+        disp = metrics.ConfusionMatrixDisplay(cmat, display_labels=class_list)
+        disp.plot()
+        cmat_save_path = os.path.join(os.path.dirname(outputs_path_pickle), 'cmat.png')
+        plt.savefig(cmat_save_path)
+    except Exception as e:
+        print("Unable to make confusion matrix: {}".format(e))
     # disp.plot()
     # plt.show()
