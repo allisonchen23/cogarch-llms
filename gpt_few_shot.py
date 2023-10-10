@@ -267,20 +267,37 @@ def _make_multi_class_train_prompt(train_samples_df, response_type):
         n_rows = len(train_samples_df[train_samples_df['class_name'] == class_name])
         assert n_rows == k
 
-    prompt = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} classes: {}. '.format(
+    strings = []
+    roles = []
+    # Build instructions
+    instructions = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} classes: {}. '.format(
         int(k), unique_classes)
     if response_type == 'prediction':
-        prompt += 'When presented with a new image description, predict the most probable class label.\n\n'
+        instructions += 'When presented with a new image description, predict the most probable class label.\n\n'
     elif response_type == 'probability_array':
-        prompt += 'When presented with a new image description, return a probability array with the likelihood that the new description belongs to each class.\n\n'
+        instructions += 'When presented with a new image description, return a probability array with the likelihood that the new description belongs to each class.\n\n'
+    # Append instructions
+    # prompt = instructions
+    strings.append(instructions)
+    roles.append('system')
+
+    # Add examples
     for class_idx, class_name in enumerate(unique_classes):
-        prompt += 'Class {}: {}\n'.format(class_idx+1, class_name)
         class_rows = train_samples_df[train_samples_df['class_name'] == class_name]
         for idx, (_, row) in enumerate(class_rows.iterrows()):
-            prompt += 'Description {}: {}\n'.format(idx+1, row['description'])
-        prompt += '\n'
-
-    return prompt
+            description = 'Description: {}'.format(row['description'])
+            strings.append(description)
+            roles.append('user')
+            # Add the class label
+            strings.append(class_name)
+            roles.append('assistant')
+        # prompt += 'Class {}: {}\n'.format(class_idx+1, class_name)
+        # class_rows = train_samples_df[train_samples_df['class_name'] == class_name]
+        # for idx, (_, row) in enumerate(class_rows.iterrows()):
+        #     prompt += 'Description {}: {}\n'.format(idx+1, row['description'])
+        # prompt += '\n'
+    return strings, roles
+    # return prompt
 
 def _make_multi_class_prompt(train_samples_df,
                              test_samples_df,
@@ -300,19 +317,26 @@ def _make_multi_class_prompt(train_samples_df,
         prompts : list[str]
             list of prompts corresponding to each test sample
     '''
-    train_prompt = _make_multi_class_train_prompt(train_samples_df, response_type=response_type)
+    train_strings, train_roles = _make_multi_class_train_prompt(train_samples_df, response_type=response_type)
+    test_role = 'user'
 
     test_prompts = []
+    test_roless = []
     for test_idx, test_sample in test_samples_df.iterrows():
-        if response_type == 'prediction':
-            prompt = train_prompt + 'Here is the new description: {}\nPredicted class label: '.format(test_sample['description'])
-        elif response_type == 'probability_array':
-            prompt = train_prompt + 'Here is the new description: {}\nProbability array: '.format(test_sample['description'])
-        else:
-            raise ValueError("Response type '{}' not supported".format(response_type))
-        test_prompts.append(prompt)
+        test_prompt = train_strings + ['Description: {}'.format(test_sample['description'])]
+        test_roles = train_roles + [test_role]
+        test_prompts.append(test_prompt)
+        test_roless.append(test_roles)
+        # if response_type == 'prediction':
+        #     prompt = train_prompt + 'Here is the new description: {}\nPredicted class label: '.format(test_sample['description'])
+        # elif response_type == 'probability_array':
+        #     prompt = train_prompt + 'Here is the new description: {}\nProbability array: '.format(test_sample['description'])
+        # else:
+        #     raise ValueError("Response type '{}' not supported".format(response_type))
+        # test_prompts.append(prompt)
 
-    return test_prompts
+    # return test_prompts
+    return test_prompts, test_roles
 
 def make_gpt_prompts(train_samples_df,
                     test_samples_df,
@@ -341,11 +365,11 @@ def make_gpt_prompts(train_samples_df,
         prompts = _make_single_class_prompt(train_samples_df, test_samples_df)
         return prompts
     elif prompt_mode == 'multi_class':
-        prompts = _make_multi_class_prompt(
+        test_prompts, test_roles = _make_multi_class_prompt(
             train_samples_df,
             test_samples_df,
             response_type=response_type)
-        return prompts
+        return test_prompts, test_roles
     else:
         raise ValueError("Prompt mode {} not yet supported".format(prompt_mode))
 
@@ -422,6 +446,7 @@ def k_shot_gpt_prompting(csv_path,
     save_dir = os.path.join(
         'saved',
         '{}_shot'.format(k),
+        'use_system',
         category,  # e.g. various, fruit
         gpt_model, # gpt-35-allison, gpt-35-instruct-allison, gpt-4
         gpt_prompt_mode,  # single_class, multi_class
@@ -461,15 +486,19 @@ def k_shot_gpt_prompting(csv_path,
     # Make GPT prompts for testing data
     test_prompts_save_path = os.path.join(save_dir, 'test_prompts.pickle')
     if os.path.exists(test_prompts_save_path) and not overwrite:
-        test_prompts = read_pickle(test_prompts_save_path)
+        test_prompts, test_roles = read_pickle(test_prompts_save_path)
         informal_log("Loaded test prompts from {}".format(test_prompts_save_path), log_path)
     else:
-        test_prompts = make_gpt_prompts(
+        test_prompts, test_roles = make_gpt_prompts(
             train_samples_df=k_shot_train_df,
             test_samples_df=test_df,
             prompt_mode=gpt_prompt_mode,
             response_type=gpt_response_type)
-        write_pickle(test_prompts, test_prompts_save_path)
+        prompts = {
+            'prompts': test_prompts,
+            'roles': test_roles
+        }
+        write_pickle(prompts, test_prompts_save_path)
         informal_log("Created and saved test prompts to {}".format(test_prompts_save_path), log_path)
 
     # Load dictionary to keep track of outputs
@@ -515,6 +544,7 @@ def k_shot_gpt_prompting(csv_path,
     for trial_idx, sample_idx in enumerate(test_idxs[:n_test]):
         # Index prompt, test description, and label
         test_sample_prompt = test_prompts[sample_idx]
+        test_role_list = test_roles[sample_idx]
         test_description = test_df['description'].iloc[sample_idx]
         test_label = test_df['class_name'].iloc[sample_idx]
 
@@ -569,9 +599,10 @@ def k_shot_gpt_prompting(csv_path,
                 informal_log("Sample {} has incomplete probability array ({} elements).".format(sample_idx, len(sample_probability_array)), log_path)
         elif gpt_prompt_mode == 'multi_class':
             # Each test_sample_prompt is a string
-            assert type(test_sample_prompt) == str
+            assert type(test_sample_prompt) == list
             message = gpt_utils.build_messages(
-                    strings=[test_sample_prompt],
+                    strings=test_sample_prompt,
+                    roles=test_role_list,
                     gpt_model=gpt_model)
             # message = gpt_utils.build_messages(strings=[test_sample_prompt])
 

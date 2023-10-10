@@ -46,7 +46,7 @@ def get_token_length(string,
 
 def build_messages(strings,
                    gpt_model,
-                   role='user',
+                   roles=None,
                    ):
     '''
     Given a list of strings, build up message request array
@@ -61,6 +61,8 @@ def build_messages(strings,
         messages : list[dict]
             list of messages in correct format for GPT
     '''
+    if roles is None:
+        roles = ['user' for _ in strings]
     if 'instruct' in gpt_model:
         messages = START_TOKEN
         for string in strings:
@@ -68,7 +70,7 @@ def build_messages(strings,
         messages += STOP_TOKEN
     else:
         messages = []
-        for string in strings:
+        for string, role in zip(strings, roles):
             messages.append({
                 'role': role,
                 'content': string
