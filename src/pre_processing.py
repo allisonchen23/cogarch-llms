@@ -1,4 +1,4 @@
-from functools import partial 
+from functools import partial
 import os, sys
 import pandas as pd
 import re
@@ -37,10 +37,10 @@ def clean_csv(csv_path,
               csv_save_path=None,
               overwrite=False):
     '''
-    Clean the CSV by 
+    Clean the CSV by
     * adding proper 'class_name' column (depending on class name extraction fn)
     * create a `classes.txt` file to list the class names (alphabetically)
-    
+
     Arg(s):
         csv_path : str
             path to raw CSV file
@@ -55,14 +55,15 @@ def clean_csv(csv_path,
         csv_save_path : str or None
             path to save cleaned CSV to
         overwrite : bool
-            whether to overwrite existing CSV or not (if csv_svae_path is not None)
+            whether to overwrite existing CSV or not (if csv_save_path is not None)
     '''
     # If file exists and not overwriting, return file
     if csv_save_path is not None:
         ensure_dir(os.path.dirname(csv_save_path))
         if os.path.exists(csv_save_path) and not overwrite:
+            print("Reading file from {}".format(csv_save_path))
             return read_file(csv_save_path)
-        
+
     # Load csv
     df = read_file(csv_path)
 
@@ -93,25 +94,28 @@ def clean_csv(csv_path,
         column_name=read_class_name_column,
         extraction_fn=class_name_extraction_fn)
     assert len(class_names) == len(df)
-    
+
     # Add class names as column
     df[write_class_name_column] = class_names
-    
+
     # Save (opt) and return
     if csv_save_path is not None:
         df.to_csv(csv_save_path, index=False)
+        print("Writing file to {}".format(csv_save_path))
+
         # Also save list of class names in alphabetical order
         unique_class_names = sorted(list(set(class_names)))
         class_names_save_path = os.path.join(os.path.dirname(csv_save_path), 'classes.txt')
         write_file(unique_class_names, class_names_save_path)
-    
+
     return df
+
 
 if __name__ == "__main__":
     csv_path = 'data/neurips_caption_datasets/various_captions_imcapvarv2.csv'
-    class_mode = 'classes'
+    class_mode = 'categories'
     assert class_mode in ['categories', 'classes']
-    if class_mode == 'categories': 
+    if class_mode == 'categories':
         name_dictionary = {
             'artificialobject': 'object',
             'naturalobject': 'object',
@@ -134,13 +138,17 @@ if __name__ == "__main__":
 
     category = os.path.basename(csv_path).split('_')[0]
     csv_save_file = '{}_{}_{}_clean.csv'.format(
-        os.path.basename(csv_path).split('.')[0], 
+        os.path.basename(csv_path).split('.')[0],
         class_mode,
         'combined' if combine_stimuli else 'separate'
         )
-    csv_save_path = os.path.join('data', 'data_splits', category, class_mode, csv_save_file)
+    csv_save_path = os.path.join(
+        'data', 'data_splits',
+        category,
+        'combined' if combine_stimuli else 'separate',
+        class_mode, csv_save_file)
     write_class_name_column = 'class_name'
-    
+
 
     if category == 'various':
         read_class_name_column = 'stimulus_file'
