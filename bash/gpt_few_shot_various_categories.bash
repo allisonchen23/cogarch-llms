@@ -15,5 +15,5 @@ python gpt_few_shot.py \
 --gpt_prompt_mode multi_class \
 --gpt_response_type prediction \
 --gpt_model gpt-4 \
---experiment_id categories \
+--mask_class_name \
 # --n_test 1 \

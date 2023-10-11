@@ -248,48 +248,69 @@ def _make_single_class_prompt(train_samples_df,
 
     return test_prompts
 
-def _make_multi_class_train_prompt(train_samples_df, response_type):
+def _make_multi_class_train_prompt(train_samples_df, 
+                                   unique_class_names,
+                                   response_type,
+                                   mask_class_name=False):
     '''
     Given a DataFrame of k training samples for each class, craft a training prompt for LLM
 
     Arg(s):
         train_samples_df : pd.DataFrame
             training samples for each class
+        unique_class_names : list[str]
+            Sorted list of unique classes
+        response_type : str
+            Either 'prediction' or 'probability array' depending on type of GPT response requested.
+        mask_class_name : bool
+            If true, do not provide class names
 
     Returns:
         prompt : str
             Training prompt utilizing all the samples for in-context prompting
     '''
-    unique_classes = sorted(list(set(train_samples_df['class_name'].to_list())))
-    k = len(train_samples_df) / len(unique_classes)
+    # unique_classes = sorted(list(set(train_samples_df['class_name'].to_list())))
+    class_idx_dict = list_to_dict(unique_class_names)
+
+    n_classes = len(unique_class_names)
+    k = len(train_samples_df) / len(unique_class_names)
     # Assert same number of samples per class
-    for class_name in unique_classes:
+    for class_name in unique_class_names:
         n_rows = len(train_samples_df[train_samples_df['class_name'] == class_name])
         assert n_rows == k
 
     strings = []
     roles = []
     # Build instructions
-    instructions = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} classes: {}. '.format(
-        int(k), unique_classes)
+    
+    instructions = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} classes: '.format(
+        n_classes)
+    if mask_class_name:
+        instructions += '{}. '.format(str([i for i in range(n_classes)]))
+    else:
+        instructions += '{}. '.format(str(unique_class_names))
+
     if response_type == 'prediction':
-        instructions += 'When presented with a new image description, predict the most probable class label.\n\n'
+        instructions += 'When presented with a new image description, predict the most probable class label.'
     elif response_type == 'probability_array':
-        instructions += 'When presented with a new image description, return a probability array with the likelihood that the new description belongs to each class.\n\n'
+        instructions += 'When presented with a new image description, return a probability array with the likelihood that the new description belongs to each class.'
     # Append instructions
     # prompt = instructions
     strings.append(instructions)
     roles.append('system')
 
     # Add examples
-    for class_idx, class_name in enumerate(unique_classes):
+    for class_idx, class_name in enumerate(unique_class_names):
         class_rows = train_samples_df[train_samples_df['class_name'] == class_name]
         for idx, (_, row) in enumerate(class_rows.iterrows()):
             description = 'Description: {}'.format(row['description'])
             strings.append(description)
             roles.append('user')
             # Add the class label
-            strings.append(class_name)
+            if mask_class_name:
+                strings.append(str(class_idx_dict[class_name]))
+            else:
+                strings.append(class_name)
             roles.append('assistant')
         # prompt += 'Class {}: {}\n'.format(class_idx+1, class_name)
         # class_rows = train_samples_df[train_samples_df['class_name'] == class_name]
@@ -301,7 +322,9 @@ def _make_multi_class_train_prompt(train_samples_df, response_type):
 
 def _make_multi_class_prompt(train_samples_df,
                              test_samples_df,
-                             response_type='prediction'):
+                             unique_class_names,
+                             response_type='prediction',
+                             mask_class_name=False):
     '''
     Given training and test samples, return list of strings for prompts for each test sample
 
@@ -310,14 +333,23 @@ def _make_multi_class_prompt(train_samples_df,
             DataFrame with all the samples used for training
         test_samples_df : pd.DataFrame
             DataFrame with test samples to evaluate LLM on
+        unique_class_names : list[str]
+            Sorted list of unique classes
         response_type : str
             choose from 'prediction' or 'probability_array'
+        mask_class_name : bool
+            If true, do not provide class names
 
     Returns:
-        prompts : list[str]
-            list of prompts corresponding to each test sample
+        test_prompts, test_roless : list[list[str]], list[list[str]]
+            Outer lists correspond with each test sample, inner lists correspond with prompts for each test sample
     '''
-    train_strings, train_roles = _make_multi_class_train_prompt(train_samples_df, response_type=response_type)
+    train_strings, train_roles = _make_multi_class_train_prompt(
+        train_samples_df, 
+        unique_class_names=unique_class_names,
+        response_type=response_type,
+        mask_class_name=mask_class_name)
+    
     test_role = 'user'
 
     test_prompts = []
@@ -339,9 +371,11 @@ def _make_multi_class_prompt(train_samples_df,
     return test_prompts, test_roless
 
 def make_gpt_prompts(train_samples_df,
-                    test_samples_df,
-                    prompt_mode,
-                    response_type='prediction'):
+                     test_samples_df,
+                     unique_class_names,
+                     prompt_mode,
+                     response_type='prediction',
+                     mask_class_name=False):
     '''
     Given all the train and test samples, return array of prompts or single prompt for each test sample.
 
@@ -351,9 +385,13 @@ def make_gpt_prompts(train_samples_df,
     Arg(s):
         train_samples_df : pd.DataFrame
         test_samples_df : pd.DataFrame
+        unique_class_names : list[str]
+            Sorted list of unique classes
         prompt_mode : str
         response_type : str
             Denotes if asking GPT for predicted class or a probability array. Only applicable for multi_class prompt_mode
+        mask_class_name : bool
+            If true, do not provide class names
 
     Returns:
         list :
@@ -368,7 +406,9 @@ def make_gpt_prompts(train_samples_df,
         test_prompts, test_roles = _make_multi_class_prompt(
             train_samples_df,
             test_samples_df,
-            response_type=response_type)
+            unique_class_names=unique_class_names,
+            response_type=response_type,
+            mask_class_name=mask_class_name)
         return test_prompts, test_roles
     else:
         raise ValueError("Prompt mode {} not yet supported".format(prompt_mode))
@@ -443,27 +483,7 @@ def k_shot_gpt_prompting(csv_path,
     for percent in split_percents:
         split_str +='{}_'.format(int(percent * 100))
     split_str = split_str[:-1]
-    save_dir = os.path.join(
-        'saved',
-        '{}_shot'.format(k),
-        'use_system',
-        category,  # e.g. various, fruit
-        gpt_model, # gpt-35-allison, gpt-35-instruct-allison, gpt-4
-        gpt_prompt_mode,  # single_class, multi_class
-        description_mode,  # 'combined', 'separate'
-        gpt_response_type,  # prediction, probability_array
-        split_str,  # train_val_test
-        experiment_id)  # user defined additional strings
-    ensure_dir(save_dir)
-    log_dir = os.path.join(save_dir, 'logs')
-    ensure_dir(log_dir)
-    if debug:
-        log_path = os.path.join(log_dir, '{}_debug.txt'.format(datetime.now().strftime('%m%d%Y_%H%M%S')))
-    else:
-        log_path = os.path.join(log_dir, '{}.txt'.format(datetime.now().strftime('%m%d%Y_%H%M%S')))
-    informal_log("Created save directory at {}".format(save_dir), log_path)
 
-    
     # Obtain data splits
     train_df, val_df, test_df = get_data_split(
         csv_path=csv_path,
@@ -474,15 +494,42 @@ def k_shot_gpt_prompting(csv_path,
         seed=seed,
         overwrite=False)
 
+    # Get unique classes
+    unique_class_names = sorted(list(set(train_df['class_name'].to_list())))
+    class_idx_dict = list_to_dict(unique_class_names)
+    n_classes = len(unique_class_names)
+
+    # Make save directory
+    save_dir = os.path.join(
+        'saved',
+        '{}_shot'.format(k),
+        'use_system',
+        experiment_id,  # user defined additional strings
+        category,  # e.g. various, fruit,
+        '{}_classes'.format(n_classes),
+        'mask' if mask_class_name else 'no_mask',
+        gpt_model, # gpt-35-allison, gpt-35-instruct-allison, gpt-4
+        gpt_prompt_mode,  # single_class, multi_class
+        description_mode,  # 'combined', 'separate'
+        gpt_response_type,  # prediction, probability_array
+        split_str,  # train_val_test
+        )  
+    ensure_dir(save_dir)
+    log_dir = os.path.join(save_dir, 'logs')
+    ensure_dir(log_dir)
+    if debug:
+        log_path = os.path.join(log_dir, '{}_debug.txt'.format(datetime.now().strftime('%m%d%Y_%H%M%S')))
+    else:
+        log_path = os.path.join(log_dir, '{}.txt'.format(datetime.now().strftime('%m%d%Y_%H%M%S')))
+    informal_log("Created save directory at {}".format(save_dir), log_path)
+
+
     # Obtain k-samples per class from training
     k_shot_train_df = get_k_samples(
         df=train_df,
         k=k,
         seed=seed,
         class_name=None)
-
-    n_classes = len(k_shot_train_df) // k
-
     # Make GPT prompts for testing data
     test_prompts_save_path = os.path.join(save_dir, 'test_prompts.pickle')
     if os.path.exists(test_prompts_save_path) and not overwrite:
@@ -494,8 +541,10 @@ def k_shot_gpt_prompting(csv_path,
         test_prompts, test_roles = make_gpt_prompts(
             train_samples_df=k_shot_train_df,
             test_samples_df=test_df,
+            unique_class_names=unique_class_names,
             prompt_mode=gpt_prompt_mode,
-            response_type=gpt_response_type)
+            response_type=gpt_response_type,
+            mask_class_name=mask_class_name)
         assert len(test_prompts) == len(test_roles)
         prompts = {
             'prompts': test_prompts,
@@ -551,6 +600,8 @@ def k_shot_gpt_prompting(csv_path,
         test_role_list = test_roles[sample_idx]
         test_description = test_df['description'].iloc[sample_idx]
         test_label = test_df['class_name'].iloc[sample_idx]
+        if mask_class_name:
+            test_label = str(class_idx_dict[test_label])
 
         # Log
         if trial_idx % log_frequency == 0:
@@ -661,14 +712,16 @@ if __name__ == "__main__":
     parser.add_argument('--csv_path', type=str, required=True, help='Path to CSV')
     parser.add_argument('--debug', action='store_true', help='If set, do not send OpenAI requests')
     parser.add_argument('--n_test', type=int, default=None, help='Number of samples to prompt GPT with')
-    parser.add_argument('--experiment_id', type=str, default='',
-        help='String to add to save path if desired to have experiment IDs')
+    parser.add_argument('--mask_class_name', action='store_true', default=False,
+        help='If set, mask out class name in prompts')
     parser.add_argument('--gpt_prompt_mode', type=str, default='single_class',
         help='Single or multi-class training prompts (default: single)')
     parser.add_argument('--gpt_response_type', type=str, default='prediction',
         help='GPT response type (either \'prediction\' or \'probability_array\')')
     parser.add_argument('--gpt_model', type=str, default='gpt-35-allison',
         help="Name of GPT model. Choose from ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']")
+    parser.add_argument('--experiment_id', type=str, default='',
+        help='String to add to save path if desired to have experiment IDs')
     parser.add_argument('--overwrite', action='store_true',
         help='If set to true, overwrite prompts')
 
@@ -688,7 +741,7 @@ if __name__ == "__main__":
     k = 3
     azure = True
     shuffle_mode = 'random'
-    mask_class_name = False
+    
     # Parameter verification
     assert args.gpt_prompt_mode in ['single_class', 'multi_class']
     assert args.gpt_response_type in ['prediction', 'probability_array']
@@ -735,7 +788,7 @@ if __name__ == "__main__":
             class_name_column=class_name_column,
             class_name_extraction_fn=class_name_extraction_fn,
             k=k,
-            mask_class_name=mask_class_name,
+            mask_class_name=args.mask_class_name,
             azure=azure,
             shuffle_mode=shuffle_mode,
             gpt_prompt_mode=args.gpt_prompt_mode,
