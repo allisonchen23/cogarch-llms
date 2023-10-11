@@ -9,8 +9,10 @@ import os, sys
 # import sys
 # import time
 # from tqdm import tqdm
-import sklearn.metrics as metrics
 import matplotlib.pyplot as plt
+import pandas as pd
+import sklearn.metrics as metrics
+
 
 sys.path.insert(0, 'src')
 from utils.utils import read_file, write_file, list_to_dict
@@ -32,8 +34,18 @@ def _string_to_probability_array(string, n_classes):
         except:
             continue
 
+def _make_output_df(outputs_path):
+    outputs = read_file(outputs_path)
+    df_data = []
+    for description, metadata in outputs.items():
+        metadata['description'] = description
+        df_data.append(metadata)
+    
+    df = pd.DataFrame(df_data)
+    return df
 
 def patch_dirty_outputs(outputs_path,
+                        output_df,
                         class_list_path,
                         patches_path,
                         gpt_response_type='prediction'):
@@ -41,48 +53,52 @@ def patch_dirty_outputs(outputs_path,
     Given the outputs from GPT, flag any predictions that are not clean in the patches dict for manual correction
 
     '''
-    outputs = read_file(outputs_path)
-    class_idx_dict = list_to_dict(read_file(class_list_path))
-
+    # outputs = read_file(outputs_path)
+    # class_idx_dict = list_to_dict(read_file(class_list_path))
+    labels_set = set(output_df['label'].to_list())
     if os.path.exists(patches_path):
         patches = read_file(patches_path)
     else:
         patches = {}
 
     if gpt_response_type == 'prediction':
-        for description, gpt_output in outputs.items():
-            prediction = gpt_output['prediction']
-            if prediction not in class_idx_dict and prediction not in patches:
+        for prediction in output_df['prediction'].to_list():
+            if prediction not in labels_set:
                 patches[prediction] = ""
-    elif gpt_response_type == 'probability_array':
-        n_classes = len(class_idx_dict)
-        for description, gpt_output in outputs.items():
-            logits_string = gpt_output['logits']
-            if logits_string in patches:
-                continue
+        # for description, gpt_output in outputs.items():
+        #     prediction = gpt_output['prediction']
+        #     if prediction not in class_idx_dict and prediction not in patches:
+        #         patches[prediction] = ""
+    # elif gpt_response_type == 'probability_array':
+    #     n_classes = len(class_idx_dict)
+    #     for description, gpt_output in outputs.items():
+    #         logits_string = gpt_output['logits']
+    #         if logits_string in patches:
+    #             continue
 
-            need_patch = False
-            # Try to convert logits_string into np.array
-            if logits_string[0] != "[" or logits_string[-1] != "]":
-                need_patch = True
-            else:
-                # Try to convert string -> np.array of floats
-                try:
-                    logits = json.loads(logits_string)
-                    logits = np.array(logits, dtype=float)
-                    if len(logits) != n_classes:
-                        need_patch = True
-                except:
-                    need_patch = True
+    #         need_patch = False
+    #         # Try to convert logits_string into np.array
+    #         if logits_string[0] != "[" or logits_string[-1] != "]":
+    #             need_patch = True
+    #         else:
+    #             # Try to convert string -> np.array of floats
+    #             try:
+    #                 logits = json.loads(logits_string)
+    #                 logits = np.array(logits, dtype=float)
+    #                 if len(logits) != n_classes:
+    #                     need_patch = True
+    #             except:
+    #                 need_patch = True
 
-            if need_patch:
-                patches[logits_string] = []
+    #         if need_patch:
+    #             patches[logits_string] = []
     else:
         raise ValueError("Prompt mode '{}' not supported".format(gpt_response_type))
     # Write patches to file
     write_file(patches, patches_path)
 
 def get_output_arrays(outputs_path,
+                      output_df,
                       class_list_path,
                       patches_path,
                       gpt_response_type='prediction',
@@ -111,7 +127,7 @@ def get_output_arrays(outputs_path,
 
     '''
     assert os.path.exists(patches_path)
-    outputs = read_file(outputs_path)
+    # outputs = read_file(outputs_path)
     class_idx_dict = list_to_dict(read_file(class_list_path))
     class_idx_dict['None'] = -1
     patches = read_file(patches_path)
@@ -119,62 +135,79 @@ def get_output_arrays(outputs_path,
     if gpt_response_type == 'prediction':
         # Check that patches are valid
         for value in patches.values():
-            assert value in class_idx_dict, "{} not in class_idx_dict".format(value)
-
-        descriptions = []
-        labels = []
+            assert value in class_idx_dict, "'{}' not in class_idx_dict".format(value)
+        descriptions = output_df['description'].to_list()
+        labels = output_df['label'].to_list()
+        labels_set = set(labels)
         predictions = []
-
-        for description, gpt_output in outputs.items():
-            descriptions.append(description)
-            labels.append(class_idx_dict[gpt_output['label']])
-
-            # Obtain index of prediction (patched if necessary)
-            prediction = gpt_output['prediction']
-            if prediction in patches:
-                prediction = patches[prediction]
-            predictions.append(class_idx_dict[prediction])
-
-        labels = np.array(labels)
-        predictions = np.array(predictions)
-
-        return descriptions, labels, predictions, None
-
-    elif gpt_response_type == 'probability_array':
-        descriptions = []
-        labels = []
-        logits = []
-
-        for description, gpt_output in outputs.items():
-            descriptions.append(description)
-            labels.append(class_idx_dict[gpt_output['label']])
-            cur_logits = gpt_output['logits']
-            if cur_logits in patches:
-                cur_logits = patches[cur_logits]
+        for prediction in output_df['prediction'].to_list():
+            if prediction in labels_set:
+                predictions.append(prediction)
+            elif prediction in patches:
+                predictions.append(patches[prediction])
             else:
-                cur_logits = json.loads(cur_logits)
-                cur_logits = np.array(cur_logits, dtype=float)
-            if allow_none:
-                mean = np.mean(cur_logits, keepdims=True)
-                if np.allclose(mean, cur_logits):  # equal probability for all elements, choose 'None'
-                    cur_logits = np.append(cur_logits, np.amax(cur_logits) + 0.1)
-                else:
-                    cur_logits = np.append(cur_logits, 0)
-            logits.append(cur_logits)
+                raise ValueError("Prediction '{}' not valid and not in patches".format(prediction))
+        return descriptions, labels, predictions, None
+        # descriptions = []
+        # labels = []
+        # predictions = []
 
-        logits = np.stack(logits, axis=0)
-        predictions = np.argmax(logits, axis=1)
-        assert len(predictions) == len(labels)
+        # for description, gpt_output in outputs.items():
+        #     descriptions.append(description)
+        #     labels.append(class_idx_dict[gpt_output['label']])
 
-        return descriptions, labels, predictions, logits
+        #     # Obtain index of prediction (patched if necessary)
+        #     prediction = gpt_output['prediction']
+        #     if prediction in patches:
+        #         prediction = patches[prediction]
+        #     predictions.append(class_idx_dict[prediction])
+
+        # labels = np.array(labels)
+        # predictions = np.array(predictions)
+
+        # return descriptions, labels, predictions, None
+
+    # elif gpt_response_type == 'probability_array':
+    #     descriptions = []
+    #     labels = []
+    #     logits = []
+
+    #     for description, gpt_output in outputs.items():
+    #         descriptions.append(description)
+    #         labels.append(class_idx_dict[gpt_output['label']])
+    #         cur_logits = gpt_output['logits']
+    #         if cur_logits in patches:
+    #             cur_logits = patches[cur_logits]
+    #         else:
+    #             cur_logits = json.loads(cur_logits)
+    #             cur_logits = np.array(cur_logits, dtype=float)
+    #         if allow_none:
+    #             mean = np.mean(cur_logits, keepdims=True)
+    #             if np.allclose(mean, cur_logits):  # equal probability for all elements, choose 'None'
+    #                 cur_logits = np.append(cur_logits, np.amax(cur_logits) + 0.1)
+    #             else:
+    #                 cur_logits = np.append(cur_logits, 0)
+    #         logits.append(cur_logits)
+
+    #     logits = np.stack(logits, axis=0)
+    #     predictions = np.argmax(logits, axis=1)
+    #     assert len(predictions) == len(labels)
+
+    #     return descriptions, labels, predictions, logits
     else:
         raise ValueError("Prompt mode '{}' not supported".format(gpt_response_type))
 
 
 if __name__ == "__main__":
-    class_mode = 'classes'  # 'classes' or 'categories'
+    # class_mode = 'categories'  # 'classes' or 'categories'
     description_mode = 'combined'  # 'combined' or 'separate'
-    outputs_path_pickle = 'saved/3_shot/use_system/various/gpt-4/multi_class/combined/prediction/50_10_40/{}/gpt_outputs.pickle'.format(class_mode)
+    outputs_path_pickle = 'saved/3_shot/use_system/various/3_classes/mask/gpt-4/multi_class/combined/prediction/50_10_40/gpt_outputs.pickle'
+    if '/classes/' in outputs_path_pickle or '6_classes' in outputs_path_pickle:
+        class_mode = 'classes'
+    elif '/categories/' in outputs_path_pickle or '3_classes' in outputs_path_pickle:
+        class_mode = 'categories'
+    else:
+        raise ValueError("Could not determine class_mode from {}".format(outputs_path_pickle))
     outputs_path_json = os.path.join(os.path.dirname(outputs_path_pickle), 'gpt_outputs.json')
     patches_path = os.path.join(os.path.dirname(outputs_path_pickle), 'patches.json')
     class_list_path = 'data/data_splits/various/{}/{}/classes.txt'.format(description_mode, class_mode)
@@ -185,18 +218,21 @@ if __name__ == "__main__":
     elif 'probability_array' in outputs_path_pickle:
         gpt_response_type = 'probability_array'
 
-
+    print("Results from outputs saved to {}".format(outputs_path_pickle))
+    print("Class mode: {}".format(class_mode))
     # if allow_none:
     #     class_list.insert(-1, 'None')
-
+    output_df = _make_output_df(outputs_path=outputs_path_pickle)
     patch_dirty_outputs(
         outputs_path=outputs_path_pickle,
+        output_df=output_df,
         class_list_path=class_list_path,
         patches_path=patches_path,
         gpt_response_type=gpt_response_type)
 
     descriptions, labels, predictions, logits = get_output_arrays(
         outputs_path=outputs_path_pickle,
+        output_df=output_df,
         class_list_path=class_list_path,
         patches_path=patches_path,
         gpt_response_type=gpt_response_type)
