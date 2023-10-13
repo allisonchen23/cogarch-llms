@@ -28,20 +28,29 @@ def authenticate(azure=True):
 def get_token_length(string,
                      model):
     '''
-    Given a string and which model will be requested, return length of tokenized string
+    Given a string (or list of strings) and which model will be requested, return length of tokenized string
     
     Arg(s):
-        string : str
+        string : str or list[str]
         model : str
             name of model
     
     Returns:
-        int : length of tokenized string
+        int : length of tokenized string(s)
     '''
     encoding = tiktoken.encoding_for_model(model)
-    tokens = encoding.encode(string)
-    
-    return len(tokens)
+    if type(string) == str:
+        tokens = encoding.encode(string)
+        
+        return len(tokens)
+    elif type(string) == list:
+        token_lengths = 0
+        for cur_string in string:
+            cur_tokens = encoding.encode(cur_string)
+            token_lengths += len(cur_tokens)
+        return token_lengths
+            
+            
         
 
 def build_messages(strings,
@@ -54,21 +63,27 @@ def build_messages(strings,
     Arg(s):
         strings : list[str]
             list of messages to send
-        role : str
-            role, default is 'user'
+        gpt_model : str
+            type of GPT model to use, determines formatting of messages
+        roles : list[str] or None
+            role for each message, default is 'user'
             
     Returns:
         messages : list[dict]
             list of messages in correct format for GPT
     '''
-    if roles is None:
-        roles = ['user' for _ in strings]
+    
+    
+
     if 'instruct' in gpt_model:
         messages = START_TOKEN
         for string in strings:
             messages += string
         messages += STOP_TOKEN
     else:
+        if roles is None:
+            roles = ['user' for _ in strings]
+        assert len(strings) == len(roles)
         messages = []
         for string, role in zip(strings, roles):
             messages.append({

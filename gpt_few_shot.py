@@ -104,6 +104,8 @@ def split_csvs(csv_path,
     return train_df, val_df, test_df
 
 def get_data_split(csv_path,
+                   description_type,
+                   category,
                    split_percents,
                    class_name_column,
                    class_name_extraction_fn=None,
@@ -111,6 +113,10 @@ def get_data_split(csv_path,
                    overwrite=False):
     '''
     Return the stored data split if it exists, otherwise make and save the data
+
+    Arg(s):
+        csv_path : str
+            path to full CSVs
     '''
     if 'data_splits' in csv_path:
         restore_dir = os.path.dirname(csv_path)
@@ -359,15 +365,7 @@ def _make_multi_class_prompt(train_samples_df,
         test_roles = train_roles + [test_role]
         test_prompts.append(test_prompt)
         test_roless.append(test_roles)
-        # if response_type == 'prediction':
-        #     prompt = train_prompt + 'Here is the new description: {}\nPredicted class label: '.format(test_sample['description'])
-        # elif response_type == 'probability_array':
-        #     prompt = train_prompt + 'Here is the new description: {}\nProbability array: '.format(test_sample['description'])
-        # else:
-        #     raise ValueError("Response type '{}' not supported".format(response_type))
-        # test_prompts.append(prompt)
 
-    # return test_prompts
     return test_prompts, test_roless
 
 def make_gpt_prompts(train_samples_df,
@@ -565,22 +563,6 @@ def k_shot_gpt_prompting(csv_path,
 
     if n_test is None or n_test > len(test_prompts):
         n_test = len(test_prompts)
-
-    # Log settings on wandb
-    # if n_test == len(test_prompts):
-    #     wandb_run = wandb.init(
-    #         project='k_shot_gpt',
-    #         config={
-    #             'k': k,
-    #             'category': category,
-    #             'gpt_model': gpt_model,
-    #             'description_mode': description_mode,
-    #             'prompt_mode': gpt_prompt_mode,
-    #             'response_type': gpt_response_type,
-    #             'mask_class_name': mask_class_name,
-    #             'misc': experiment_id,
-    #         }
-    #     )
 
     test_idxs = test_df['index'].to_list()
 
