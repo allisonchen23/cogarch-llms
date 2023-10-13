@@ -28,7 +28,7 @@ def concatenate_strings(str_list):
     master_string = "\"" + master_string + "\""
     return master_string
 
-def clean_csv(csv_path,
+def clean_caption_csv(csv_path,
               read_class_name_column,
               write_class_name_column='class_name',
               class_name_extraction_fn=None,
@@ -111,61 +111,224 @@ def clean_csv(csv_path,
     return df
 
 
+def get_patch(csv_path,
+              overwrite=False):
+    patch_path = os.path.join(os.path.dirname(csv_path), 'class_name_patch.json')
+    if os.path.exists(patch_path) and not overwrite:
+        return read_file(patch_path)
+    
+    df = pd.read_csv(csv_path)
+    unique_class_names = df['class_name'].unique()
+    patch = {}
+    for class_name in unique_class_names:
+        patch[class_name] = class_name
+        
+    write_file(patch, patch_path)
+    return patch
+
+def clean_tag_csv(csv_path,
+               keep_columns,
+               class_name_extraction_fn=None,
+            #    patch_path=None,
+               save_path=None,
+               overwrite=False):
+    '''
+    Clean tags CSVs and save into data/data_splits/tags/...
+
+    Arg(s):
+        csv_path : str
+            path to raw CSV
+        keep_columns : list[str]
+            list of columns to keep from raw CSV
+        class_name_extraction_fn : method or None
+            How to extract class name from the 'stimulus_file' column
+        patch_path : str or None
+            if patching class names manually, path to dictionary holding mapping
+        save_path : str or None
+            path to save cleaned CSV
+        overwrite : bool
+            whether or not to overwrite file at save_path or to load file
+
+    Returns:
+        pd.DataFrame : cleaned CSV, aggregated tags
+    '''
+    if os.path.exists(save_path) and not overwrite:
+        clean_df = read_file(save_path)
+        print("Loaded CSV from {}".format(save_path))
+        return clean_df
+    
+    df = read_file(csv_path)
+    unique_urls = df['url'].unique()
+    print("{} unique stimuli".format(len(unique_urls)))
+
+    # Load class name patch
+    # if patch_path is not None and os.path.exists(patch_path):
+    #     assert class_name_extraction_fn is not None
+    #     class_name_patch = read_file(patch_path)
+    # else:
+    #     class_name_patch = None
+    
+    clean_df = []
+    if class_name_extraction_fn is not None:
+        class_names_dict = {}
+    # Iterate through each stimulus
+    for url in unique_urls:
+        # Isolate rows
+        url_df = df[df['url'] == url]
+        
+        # Get last iteration tags
+        max_iter = url_df['iteration'].max()
+        url_df = url_df[url_df['iteration'] == max_iter]
+        tags = url_df['tag'].to_list()
+        tags = ", ".join(tags)
+        
+        # Build up row again
+        row = {}
+        for column in keep_columns:
+            if not column in url_df.columns:
+                continue
+            column_value = url_df[column].unique()
+            assert len(column_value) == 1
+            row[column] = column_value[0]
+        
+        # Save stimulus file
+        if 'stimulus_file' in url_df.columns:
+            stimulus_file = url_df['stimulus_file'].unique()[0]
+            row['stimulus_file'] = stimulus_file
+        else:
+            stimulus_file = os.path.basename(url_df['url'].unique()[0])
+            row['stimulus_file'] = stimulus_file
+            
+        # Add class name column
+        if class_name_extraction_fn is not None:
+            class_name = class_name_extraction_fn(stimulus_file)
+            # if class_name_patch is not None:
+            #     class_name = class_name_patch[class_name]
+            row['class_name'] = class_name
+            class_names_dict[class_name] = [class_name]
+        # Add tags
+        row['tags'] = tags
+        
+        clean_df.append(row)
+    # Convert from list[dict] -> CSV
+    clean_df = pd.DataFrame(clean_df)
+    
+    if save_path is not None:
+        ensure_dir(os.path.dirname(save_path))
+        print("Saved processed CSV to {}".format(save_path))
+        clean_df.to_csv(save_path, index=False)
+        if class_name_extraction_fn is not None:
+            class_names_save_path = os.path.join(os.path.dirname(save_path), 'class_names.json')
+            if not os.path.exists(class_names_save_path):
+                write_file(class_names_dict,class_names_save_path)
+    return clean_df
+
 if __name__ == "__main__":
-    csv_path = 'data/neurips_caption_datasets/various_captions_imcapvarv2.csv'
-    class_mode = 'categories'
-    assert class_mode in ['categories', 'classes']
-    if class_mode == 'categories':
-        name_dictionary = {
-            'artificialobject': 'object',
-            'naturalobject': 'object',
-            'animalbody': 'animal',
-            'humanface': 'human',
-            'humanbody': 'human',
-            'animalface': 'animal',
-        }
-    elif class_mode == 'classes':
-        name_dictionary = {
-            'artificialobject': 'artificial object',
-            'animalbody': 'animal body',
-            'naturalobject': 'natural object',
-            'humanface': 'human face',
-            'humanbody': 'human body',
-            'animalface': 'animal face',
-        }
-    combine_stimuli = True
-    stimulus_column_name = 'stimulus_id'
+    csv_type = 'tag'  # 'tag' or 'caption'
+    
+    if csv_type == 'caption':
+        csv_path = 'data/neurips_caption_datasets/various_captions_imcapvarv2.csv'
+        class_mode = 'categories'
+        assert class_mode in ['categories', 'classes']
+        if class_mode == 'categories':
+            name_dictionary = {
+                'artificialobject': 'object',
+                'naturalobject': 'object',
+                'animalbody': 'animal',
+                'humanface': 'human',
+                'humanbody': 'human',
+                'animalface': 'animal',
+            }
+        elif class_mode == 'classes':
+            name_dictionary = {
+                'artificialobject': 'artificial object',
+                'animalbody': 'animal body',
+                'naturalobject': 'natural object',
+                'humanface': 'human face',
+                'humanbody': 'human body',
+                'animalface': 'animal face',
+            }
+        combine_stimuli = True
+        stimulus_column_name = 'stimulus_id'
 
-    category = os.path.basename(csv_path).split('_')[0]
-    csv_save_file = '{}_{}_{}_clean.csv'.format(
-        os.path.basename(csv_path).split('.')[0],
-        class_mode,
-        'combined' if combine_stimuli else 'separate'
-        )
-    csv_save_path = os.path.join(
-        'data', 'data_splits',
-        category,
-        'combined' if combine_stimuli else 'separate',
-        class_mode, csv_save_file)
-    write_class_name_column = 'class_name'
+        category = os.path.basename(csv_path).split('_')[0]
+        csv_save_file = '{}_{}_{}_clean.csv'.format(
+            os.path.basename(csv_path).split('.')[0],
+            class_mode,
+            'combined' if combine_stimuli else 'separate'
+            )
+        csv_save_path = os.path.join(
+            'data', 'data_splits',
+            category,
+            'combined' if combine_stimuli else 'separate',
+            class_mode, csv_save_file)
+        write_class_name_column = 'class_name'
 
 
-    if category == 'various':
-        read_class_name_column = 'stimulus_file'
-        def class_name_extraction_fn(name_dictionary, s):
-            s = re.split(r'\d+', s)[0]
-            if s in name_dictionary:
-                return name_dictionary[s]
+        if category == 'various':
+            read_class_name_column = 'stimulus_file'
+            def class_name_extraction_fn(name_dictionary, s):
+                s = re.split(r'\d+', s)[0]
+                if s in name_dictionary:
+                    return name_dictionary[s]
+                else:
+                    return s
+            class_name_extraction_fn = partial(class_name_extraction_fn, name_dictionary)
+
+        clean_caption_csv(
+            csv_path=csv_path,
+            read_class_name_column=read_class_name_column,
+            write_class_name_column=write_class_name_column,
+            class_name_extraction_fn=class_name_extraction_fn,
+            combine_stimuli=combine_stimuli,
+            stimulus_column_name=stimulus_column_name,
+            csv_save_path=csv_save_path,
+            overwrite=False)
+        
+    # Clean Tag CSVs
+    elif csv_type == 'tag':
+        raw_csv_dir = 'data/tags_dataset/raw_csvs'
+        keep_columns = ['dataset', 'url', 'network_id']
+        csv_filenames = os.listdir(raw_csv_dir)
+                    
+        processed_csv_dir = os.path.join('data', 'data_splits', 'tags')
+        for filename in csv_filenames:
+            if not filename.endswith('.csv') or 'BOLD' in filename:
+                continue
+            csv_path = os.path.join(raw_csv_dir, filename)
+            print("Processing CSV at {}".format(csv_path))
+            category = filename.split('_')[0]
+            processed_csv_path = os.path.join(processed_csv_dir, category, filename)
+
+            # Define class name extraction functions
+            if 'vegetable' in filename:
+                class_name_extraction_fn = lambda s: re.split(r'\d+', s)[0]
+                patch_path = os.path.join(os.path.dirname(processed_csv_path), 'class_name_patch.json')
+                if not os.path.exists(patch_path):
+                    patch_path = None
+            elif 'furniture' in filename:
+                class_name_extraction_fn = lambda s: re.split(r'-\d+', s)[0]
+                patch_path = os.path.join(os.path.dirname(processed_csv_path), 'class_name_patch.json')
+                if not os.path.exists(patch_path):
+                    patch_path = None
             else:
-                return s
-        class_name_extraction_fn = partial(class_name_extraction_fn, name_dictionary)
+                class_name_extraction_fn = None
+                patch_path = None
 
-    clean_csv(
-        csv_path=csv_path,
-        read_class_name_column=read_class_name_column,
-        write_class_name_column=write_class_name_column,
-        class_name_extraction_fn=class_name_extraction_fn,
-        combine_stimuli=combine_stimuli,
-        stimulus_column_name=stimulus_column_name,
-        csv_save_path=csv_save_path,
-        overwrite=False)
+            clean_tag_csv(
+                csv_path=csv_path,
+                class_name_extraction_fn=class_name_extraction_fn,
+                # patch_path=patch_path,
+                keep_columns=keep_columns,
+                save_path=processed_csv_path,
+                overwrite=True)
+            
+            if 'vegetable' in filename or 'furniture' in filename:
+                get_patch(
+                    csv_path=processed_csv_path,
+                    overwrite=False
+                )
+            
+            
+    else:
+        raise ValueError("Unsupported csv_type: {}".format(csv_type))
