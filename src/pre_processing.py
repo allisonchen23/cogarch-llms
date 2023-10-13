@@ -289,45 +289,56 @@ if __name__ == "__main__":
     elif csv_type == 'tag':
         raw_csv_dir = 'data/tags_dataset/raw_csvs'
         keep_columns = ['dataset', 'url', 'network_id']
-        csv_filenames = os.listdir(raw_csv_dir)
+        csv_filenames = ['furniture_tags.csv', 'animals_tags.csv', 'vegetables_tags.csv']
+        class_names = ['furniture', 'animal', 'vegetable']
+        overwrite = True
+        # csv_filenames = os.listdir(raw_csv_dir)
                     
-        processed_csv_dir = os.path.join('data', 'data_splits', 'tags')
-        for filename in csv_filenames:
+        processed_csv_dir = os.path.join('data', 'data_splits', 'tags_categories')
+        master_df = []
+        for filename, class_name in zip(csv_filenames, class_names):
             if not filename.endswith('.csv') or 'BOLD' in filename:
                 continue
             csv_path = os.path.join(raw_csv_dir, filename)
             print("Processing CSV at {}".format(csv_path))
             category = filename.split('_')[0]
-            processed_csv_path = os.path.join(processed_csv_dir, category, filename)
+            processed_csv_path = os.path.join(processed_csv_dir, filename)
 
             # Define class name extraction functions
-            if 'vegetable' in filename:
-                class_name_extraction_fn = lambda s: re.split(r'\d+', s)[0]
-                patch_path = os.path.join(os.path.dirname(processed_csv_path), 'class_name_patch.json')
-                if not os.path.exists(patch_path):
-                    patch_path = None
-            elif 'furniture' in filename:
-                class_name_extraction_fn = lambda s: re.split(r'-\d+', s)[0]
-                patch_path = os.path.join(os.path.dirname(processed_csv_path), 'class_name_patch.json')
-                if not os.path.exists(patch_path):
-                    patch_path = None
-            else:
-                class_name_extraction_fn = None
-                patch_path = None
+            class_name_extraction_fn = lambda s : class_name
+            # if 'vegetable' in filename:
+            #     class_name_extraction_fn = lambda s: re.split(r'\d+', s)[0]
+            #     patch_path = os.path.join(os.path.dirname(processed_csv_path), 'class_name_patch.json')
+            #     if not os.path.exists(patch_path):
+            #         patch_path = None
+            # elif 'furniture' in filename:
+            #     class_name_extraction_fn = lambda s: re.split(r'-\d+', s)[0]
+            #     patch_path = os.path.join(os.path.dirname(processed_csv_path), 'class_name_patch.json')
+            #     if not os.path.exists(patch_path):
+            #         patch_path = None
+            # else:
+            #     class_name_extraction_fn = None
+            #     patch_path = None
 
-            clean_tag_csv(
+            df = clean_tag_csv(
                 csv_path=csv_path,
                 class_name_extraction_fn=class_name_extraction_fn,
                 # patch_path=patch_path,
                 keep_columns=keep_columns,
                 save_path=processed_csv_path,
-                overwrite=True)
+                overwrite=overwrite)
+            master_df.append(df)
+        master_df = pd.concat(master_df)
+
+        master_csv_path = os.path.join(processed_csv_dir, '{}.csv'.format('_'.join(class_names)))
+        if overwrite:
+            write_file(master_df, master_csv_path)
             
-            if 'vegetable' in filename or 'furniture' in filename:
-                get_patch(
-                    csv_path=processed_csv_path,
-                    overwrite=False
-                )
+            # if 'vegetable' in filename or 'furniture' in filename:
+            #     get_patch(
+            #         csv_path=processed_csv_path,
+            #         overwrite=False
+            #     )
             
             
     else:
