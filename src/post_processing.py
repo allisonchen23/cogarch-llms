@@ -137,9 +137,6 @@ def get_output_arrays(outputs_path,
     patches = read_file(patches_path)
 
     if gpt_response_type == 'prediction':
-        # Check that patches are valid
-        # for value in patches.values():
-        #     assert value in class_idx_dict, "'{}' not in class_idx_dict".format(value)
         descriptions = output_df['description'].to_list()
         labels = output_df['label'].to_list()
         labels_set = set(labels)
@@ -153,52 +150,6 @@ def get_output_arrays(outputs_path,
             else:
                 raise ValueError("Prediction '{}' not valid label and not in patches".format(prediction))
         return descriptions, labels, predictions, None
-        # descriptions = []
-        # labels = []
-        # predictions = []
-
-        # for description, gpt_output in outputs.items():
-        #     descriptions.append(description)
-        #     labels.append(class_idx_dict[gpt_output['label']])
-
-        #     # Obtain index of prediction (patched if necessary)
-        #     prediction = gpt_output['prediction']
-        #     if prediction in patches:
-        #         prediction = patches[prediction]
-        #     predictions.append(class_idx_dict[prediction])
-
-        # labels = np.array(labels)
-        # predictions = np.array(predictions)
-
-        # return descriptions, labels, predictions, None
-
-    # elif gpt_response_type == 'probability_array':
-    #     descriptions = []
-    #     labels = []
-    #     logits = []
-
-    #     for description, gpt_output in outputs.items():
-    #         descriptions.append(description)
-    #         labels.append(class_idx_dict[gpt_output['label']])
-    #         cur_logits = gpt_output['logits']
-    #         if cur_logits in patches:
-    #             cur_logits = patches[cur_logits]
-    #         else:
-    #             cur_logits = json.loads(cur_logits)
-    #             cur_logits = np.array(cur_logits, dtype=float)
-    #         if allow_none:
-    #             mean = np.mean(cur_logits, keepdims=True)
-    #             if np.allclose(mean, cur_logits):  # equal probability for all elements, choose 'None'
-    #                 cur_logits = np.append(cur_logits, np.amax(cur_logits) + 0.1)
-    #             else:
-    #                 cur_logits = np.append(cur_logits, 0)
-    #         logits.append(cur_logits)
-
-    #     logits = np.stack(logits, axis=0)
-    #     predictions = np.argmax(logits, axis=1)
-    #     assert len(predictions) == len(labels)
-
-    #     return descriptions, labels, predictions, logits
     else:
         raise ValueError("Prompt mode '{}' not supported".format(gpt_response_type))
 
@@ -207,7 +158,7 @@ if __name__ == "__main__":
     # class_mode = 'categories'  # 'classes' or 'categories'
     description_mode = 'combined'  # 'combined' or 'separate'
     data_dir = 'data/data_splits/tags_categories'
-    outputs_path_pickle = 'saved/3_shot/use_system/furniture_animal_vegetable/3_classes/no_mask/gpt-35-allison/multi_class/combined/prediction/50_10_40/gpt_outputs.pickle'
+    outputs_path_pickle = 'saved/3_shot/use_system/furniture_animal_vegetable/3_classes/mask/gpt-4/multi_class/combined/prediction/50_10_40/gpt_outputs.pickle'
     
     if '/classes/' in outputs_path_pickle or '6_classes' in outputs_path_pickle:
         class_mode = 'classes'
@@ -218,7 +169,7 @@ if __name__ == "__main__":
     outputs_path_json = os.path.join(os.path.dirname(outputs_path_pickle), 'gpt_outputs.json')
     patches_path = os.path.join(os.path.dirname(outputs_path_pickle), 'patches.json')
     class_list_path = os.path.join(data_dir, 'classes.txt')
-    class_list = read_file(class_list_path)
+    # class_list = read_file(class_list_path)
     # allow_none = True
     # Get gpt response type
     if 'prediction' in outputs_path_pickle:
@@ -244,10 +195,12 @@ if __name__ == "__main__":
         class_list_path=class_list_path,
         patches_path=patches_path,
         gpt_response_type=gpt_response_type)
+    
+    class_list = sorted(list(set(labels)))
 
     accuracy = metrics.accuracy_score(labels, predictions)
-    precision = metrics.precision_score(labels, predictions, labels=class_list, average='weighted', zero_division=np.nan)
-    recall = metrics.recall_score(labels, predictions, labels=class_list, average='weighted', zero_division=np.nan)
+    precision = metrics.precision_score(labels, predictions, labels=class_list, average='macro', zero_division=np.nan)
+    recall = metrics.recall_score(labels, predictions, labels=class_list, average='macro', zero_division=np.nan)
 
     n_samples = len(labels)
     print("Total samples: {}".format(n_samples))
@@ -256,8 +209,8 @@ if __name__ == "__main__":
     print("Recall: {:.3f}".format(recall))
 
     # Confusion matrix
-    cmat_labels = sorted(output_df['label'].unique())
-    cmat_predictions = output_df['prediction'].unique()
+    cmat_labels = sorted(list(set(labels)))
+    cmat_predictions = sorted(list(set(predictions)))
     if len(cmat_predictions) != len(cmat_labels):
         cmat_labels.append('None')
     cmat = metrics.confusion_matrix(labels, predictions, labels=cmat_labels)

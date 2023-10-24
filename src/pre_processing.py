@@ -129,7 +129,7 @@ def get_patch(csv_path,
 def clean_tag_csv(csv_path,
                keep_columns,
                class_name_extraction_fn=None,
-            #    patch_path=None,
+               clean_tags=False,
                save_path=None,
                overwrite=False):
     '''
@@ -142,8 +142,8 @@ def clean_tag_csv(csv_path,
             list of columns to keep from raw CSV
         class_name_extraction_fn : method or None
             How to extract class name from the 'stimulus_file' column
-        patch_path : str or None
-            if patching class names manually, path to dictionary holding mapping
+        clean_tags : bool
+            if True, remove any tags that contain the class name
         save_path : str or None
             path to save cleaned CSV
         overwrite : bool
@@ -160,13 +160,6 @@ def clean_tag_csv(csv_path,
     df = read_file(csv_path)
     unique_urls = df['url'].unique()
     print("{} unique stimuli".format(len(unique_urls)))
-
-    # Load class name patch
-    # if patch_path is not None and os.path.exists(patch_path):
-    #     assert class_name_extraction_fn is not None
-    #     class_name_patch = read_file(patch_path)
-    # else:
-    #     class_name_patch = None
     
     clean_df = []
     if class_name_extraction_fn is not None:
@@ -180,7 +173,6 @@ def clean_tag_csv(csv_path,
         max_iter = url_df['iteration'].max()
         url_df = url_df[url_df['iteration'] == max_iter]
         tags = url_df['tag'].to_list()
-        tags = ", ".join(tags)
         
         # Build up row again
         row = {}
@@ -206,7 +198,13 @@ def clean_tag_csv(csv_path,
             #     class_name = class_name_patch[class_name]
             row['class_name'] = class_name
             class_names_dict[class_name] = [class_name]
-        # Add tags
+        
+        # Remove any tags that contain the class name
+        if clean_tags:
+            tags = [tag for tag in tags if class_name not in tag]
+
+        # Convert tags from list to string and add tags column
+        tags = ", ".join(tags)
         row['description'] = tags
         
         clean_df.append(row)
@@ -291,10 +289,13 @@ if __name__ == "__main__":
         keep_columns = ['dataset', 'url', 'network_id']
         csv_filenames = ['furniture_tags.csv', 'animals_tags.csv', 'vegetables_tags.csv']
         class_names = ['furniture', 'animal', 'vegetable']
+        clean_tags = True
         overwrite = True
         # csv_filenames = os.listdir(raw_csv_dir)
                     
         processed_csv_dir = os.path.join('data', 'data_splits', 'tags_categories')
+        if clean_tags:
+            processed_csv_dir = os.path.join(processed_csv_dir, 'clean_tags')
         master_df = []
         for filename, class_name in zip(csv_filenames, class_names):
             if not filename.endswith('.csv') or 'BOLD' in filename:
@@ -310,7 +311,7 @@ if __name__ == "__main__":
             df = clean_tag_csv(
                 csv_path=csv_path,
                 class_name_extraction_fn=class_name_extraction_fn,
-                # patch_path=patch_path,
+                clean_tags=clean_tags,
                 keep_columns=keep_columns,
                 save_path=processed_csv_path,
                 overwrite=overwrite)
