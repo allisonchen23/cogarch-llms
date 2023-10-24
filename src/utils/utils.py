@@ -26,7 +26,7 @@ def read_file(filepath):
         
 def write_file(data, filepath):
         if filepath.endswith('.csv'):
-            data.to_csv(filepath)
+            data.to_csv(filepath, index=False)
         elif filepath.endswith('.pickle'):
             write_pickle(data, filepath)
         elif filepath.endswith('.json'):

@@ -14,5 +14,4 @@ python gpt_few_shot_fav.py \
 --csv_path data/data_splits/tags_categories/furniture_animal_vegetable.csv \
 --gpt_prompt_mode multi_class \
 --gpt_response_type prediction \
---gpt_model gpt-35-allison \
---n_test 1 \
+--gpt_model gpt-4 \

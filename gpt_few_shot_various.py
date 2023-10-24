@@ -41,7 +41,8 @@ if __name__ == "__main__":
     # Parameters for few shot prompting
     k = 3
     azure = True
-    shuffle_mode = 'random'
+    shuffle_train = False
+    shuffle_test_mode = 'random'
     
     # Parameter verification
     assert args.gpt_prompt_mode in ['single_class', 'multi_class']
@@ -91,7 +92,8 @@ if __name__ == "__main__":
             k=k,
             mask_class_name=args.mask_class_name,
             azure=azure,
-            shuffle_mode=shuffle_mode,
+            shuffle_train=shuffle_train,
+            shuffle_test_mode=shuffle_test_mode,
             category=category,
             gpt_prompt_mode=args.gpt_prompt_mode,
             description_mode=description_mode,

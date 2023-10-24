@@ -207,7 +207,7 @@ def clean_tag_csv(csv_path,
             row['class_name'] = class_name
             class_names_dict[class_name] = [class_name]
         # Add tags
-        row['tags'] = tags
+        row['description'] = tags
         
         clean_df.append(row)
     # Convert from list[dict] -> CSV
@@ -220,7 +220,7 @@ def clean_tag_csv(csv_path,
         if class_name_extraction_fn is not None:
             class_names_save_path = os.path.join(os.path.dirname(save_path), 'class_names.json')
             if not os.path.exists(class_names_save_path):
-                write_file(class_names_dict,class_names_save_path)
+                write_file(class_names_dict, class_names_save_path)
     return clean_df
 
 if __name__ == "__main__":
@@ -306,19 +306,6 @@ if __name__ == "__main__":
 
             # Define class name extraction functions
             class_name_extraction_fn = lambda s : class_name
-            # if 'vegetable' in filename:
-            #     class_name_extraction_fn = lambda s: re.split(r'\d+', s)[0]
-            #     patch_path = os.path.join(os.path.dirname(processed_csv_path), 'class_name_patch.json')
-            #     if not os.path.exists(patch_path):
-            #         patch_path = None
-            # elif 'furniture' in filename:
-            #     class_name_extraction_fn = lambda s: re.split(r'-\d+', s)[0]
-            #     patch_path = os.path.join(os.path.dirname(processed_csv_path), 'class_name_patch.json')
-            #     if not os.path.exists(patch_path):
-            #         patch_path = None
-            # else:
-            #     class_name_extraction_fn = None
-            #     patch_path = None
 
             df = clean_tag_csv(
                 csv_path=csv_path,
@@ -329,17 +316,16 @@ if __name__ == "__main__":
                 overwrite=overwrite)
             master_df.append(df)
         master_df = pd.concat(master_df)
+        master_df.insert(0, 'master_index', [i for i in range(len(master_df))])
 
         master_csv_path = os.path.join(processed_csv_dir, '{}.csv'.format('_'.join(class_names)))
         if overwrite:
             write_file(master_df, master_csv_path)
-            
-            # if 'vegetable' in filename or 'furniture' in filename:
-            #     get_patch(
-            #         csv_path=processed_csv_path,
-            #         overwrite=False
-            #     )
-            
+            print("Saved combined CSV for {} classes to {}".format(class_names, master_csv_path))
+
+            # Write classes 
+            classes_path = os.path.join(processed_csv_dir, 'classes.txt')
+            write_file(sorted(class_names), classes_path)
             
     else:
         raise ValueError("Unsupported csv_type: {}".format(csv_type))

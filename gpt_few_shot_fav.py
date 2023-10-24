@@ -23,7 +23,7 @@ if __name__ == "__main__":
         help="Name of GPT model. Choose from ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']")
     parser.add_argument('--experiment_id', type=str, default='',
         help='String to add to save path if desired to have experiment IDs')
-    parser.add_argument('--overwrite', action='store_true',
+    parser.add_argument('--overwrite', action='store_true', default=False,
         help='If set to true, overwrite prompts')
     
     args = parser.parse_args()
@@ -38,7 +38,8 @@ if __name__ == "__main__":
     # k-shot parameters
     k = 3
     azure = True
-    shuffle_mode = 'random'  # how to shuffle test data
+    shuffle_train = False
+    shuffle_test_mode = 'random'  # how to shuffle test data
     description_mode = 'combined'  # 'combined' or 'separate'
 
     # Parameter verification
@@ -68,26 +69,40 @@ if __name__ == "__main__":
     else:
         n_test = args.n_test
 
-    k_shot_gpt_prompting(
-        csv_path=csv_path,
-        split_percents=split_percents,
-        class_name_column=class_name_column,
-        class_name_extraction_fn=class_name_extraction_fn,
-        k=k,
-        mask_class_name=args.mask_class_name,
-        azure=azure,
-        category=category,
-        shuffle_mode=shuffle_mode,
-        gpt_prompt_mode=args.gpt_prompt_mode,
-        description_mode=description_mode,
-        gpt_response_type=args.gpt_response_type,
-        # GPT parameters
-        gpt_model=args.gpt_model,
-        sleep_buffer=sleep_buffer,
-        log_frequency=log_frequency,
-        save_frequency=save_frequency,
-        n_test=n_test,
-        seed=seed,
-        experiment_id=experiment_id,
-        overwrite=args.overwrite,
-        debug=debug)
+    if args.mode == 'split_data':
+        get_data_split(
+            csv_path=csv_path,
+            split_percents=split_percents,
+            class_name_column=class_name_column,
+            category=None,
+            class_name_extraction_fn=class_name_extraction_fn,
+            seed=seed,
+            overwrite=True)
+
+    elif args.mode == 'prompt':
+        k_shot_gpt_prompting(
+            csv_path=csv_path,
+            split_percents=split_percents,
+            class_name_column=class_name_column,
+            class_name_extraction_fn=class_name_extraction_fn,
+            k=k,
+            mask_class_name=args.mask_class_name,
+            azure=azure,
+            category=category,
+            shuffle_train=shuffle_train,
+            shuffle_test_mode=shuffle_test_mode,
+            gpt_prompt_mode=args.gpt_prompt_mode,
+            description_mode=description_mode,
+            gpt_response_type=args.gpt_response_type,
+            # GPT parameters
+            gpt_model=args.gpt_model,
+            sleep_buffer=sleep_buffer,
+            log_frequency=log_frequency,
+            save_frequency=save_frequency,
+            n_test=n_test,
+            seed=seed,
+            experiment_id=experiment_id,
+            overwrite=args.overwrite,
+            debug=debug)
+    else:
+        raise ValueError("Mode {} not supported".format(args.mode))

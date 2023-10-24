@@ -12,7 +12,7 @@ from tqdm import tqdm
 # import wandb
 
 sys.path.insert(0, 'src')
-from utils.utils import ensure_dir, list_to_dict, read_file, read_lists, informal_log, read_pickle, write_pickle
+from utils.utils import ensure_dir, list_to_dict, read_file, read_lists, informal_log, read_pickle, write_file
 from utils import gpt_utils
 from utils.data_utils import get_class_names
 
@@ -100,14 +100,18 @@ def split_csvs(csv_path,
     test_df.insert(0, 'index', [i for i in range(len(test_df))])
 
     assert len(train_df) + len(val_df) + len(test_df) == len(df)
+    if 'master_index' in df.columns:
+        assert len(set(train_df['master_index']).intersection(set(val_df['master_index']))) == 0
+        assert len(set(train_df['master_index']).intersection(set(test_df['master_index']))) == 0
+        assert len(set(val_df['master_index']).intersection(set(test_df['master_index']))) == 0
 
     return train_df, val_df, test_df
 
 def get_data_split(csv_path,
                 #    description_type,
-                   category,
                    split_percents,
                    class_name_column,
+                   category=None,
                    class_name_extraction_fn=None,
                    seed=0,
                    overwrite=False):
@@ -154,9 +158,9 @@ def get_data_split(csv_path,
         seed=seed)
 
     # Save CSVs
-    train_df.to_csv(train_save_path, index=False)
-    val_df.to_csv(val_save_path, index=False)
-    test_df.to_csv(test_save_path, index=False)
+    write_file(train_df, train_save_path)
+    write_file(val_df, val_save_path)
+    write_file(test_df, test_save_path)
     print("Saved CSVs for train/val/test to {}".format(os.path.dirname(train_save_path)))
 
     return train_df, val_df, test_df
@@ -423,7 +427,8 @@ def k_shot_gpt_prompting(csv_path,
                          description_mode,
                          gpt_response_type,
                          mask_class_name,
-                         shuffle_mode,
+                         shuffle_train,
+                         shuffle_test_mode,
                          # GPT parameters
                          gpt_model,
                          sleep_buffer,
@@ -453,7 +458,9 @@ def k_shot_gpt_prompting(csv_path,
             whether to use Azure authentication or not
         mask_class_name: bool
             whether to mask class name or not
-        shuffle_mode : str or None
+        shuffle_train : bool
+            whether to shuffle training prompts or not
+        shuffle_test_mode : str or None
             how to shuffle test data ['random', 'seed', None]
         gpt_prompt_mode : str
             Choose from 'single_class' or 'multi_class' referring to how many classes consist appear in train part of prompt
@@ -530,6 +537,9 @@ def k_shot_gpt_prompting(csv_path,
         k=k,
         seed=seed,
         class_name=None)
+    if shuffle_train:  # reproducibly shuffle order of training samples
+        k_shot_train_df = k_shot_train_df.sample(n=len(k_shot_train_df), replace=True, random_state=seed)
+
     # Make GPT prompts for testing data
     test_prompts_save_path = os.path.join(save_dir, 'test_prompts.pickle')
     if os.path.exists(test_prompts_save_path) and not overwrite:
@@ -550,7 +560,7 @@ def k_shot_gpt_prompting(csv_path,
             'prompts': test_prompts,
             'roles': test_roles
         }
-        write_pickle(prompts, test_prompts_save_path)
+        write_file(prompts, test_prompts_save_path)
         informal_log("Created and saved test prompts to {}".format(test_prompts_save_path), log_path)
 
     # Load dictionary to keep track of outputs
@@ -568,9 +578,9 @@ def k_shot_gpt_prompting(csv_path,
 
     test_idxs = test_df['index'].to_list()
 
-    if shuffle_mode == 'seed':
+    if shuffle_test_mode == 'seed':
         np.random.seed(seed)
-    if shuffle_mode is not None:  # 'random' or 'seed'
+    if shuffle_test_mode is not None:  # 'random' or 'seed'
         np.random.shuffle(test_idxs)
 
 
@@ -579,7 +589,6 @@ def k_shot_gpt_prompting(csv_path,
 
     for trial_idx, sample_idx in enumerate(test_idxs[:n_test]):
         # Index prompt, test description, and label
-        print(len(test_prompts), sample_idx)
         test_sample_prompt = test_prompts[sample_idx]
         test_role_list = test_roles[sample_idx]
         test_description = test_df['description'].iloc[sample_idx]
@@ -683,9 +692,9 @@ def k_shot_gpt_prompting(csv_path,
 
 
         if trial_idx % save_frequency == 0:
-            write_pickle(outputs_dictionary, outputs_save_path)
+            write_file(outputs_dictionary, outputs_save_path)
 
     # When finished, save again
-    write_pickle(outputs_dictionary, outputs_save_path)
+    write_file(outputs_dictionary, outputs_save_path)
     informal_log("Completed GPT prompting for {} test samples. Saved outputs to {}".format(n_test, outputs_save_path))
 

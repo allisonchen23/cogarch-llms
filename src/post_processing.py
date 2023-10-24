@@ -206,7 +206,9 @@ def get_output_arrays(outputs_path,
 if __name__ == "__main__":
     # class_mode = 'categories'  # 'classes' or 'categories'
     description_mode = 'combined'  # 'combined' or 'separate'
-    outputs_path_pickle = 'saved/3_shot/use_system/various/gpt-35-allison/multi_class/combined/prediction/50_10_40/classes/gpt_outputs.pickle'
+    data_dir = 'data/data_splits/tags_categories'
+    outputs_path_pickle = 'saved/3_shot/use_system/furniture_animal_vegetable/3_classes/no_mask/gpt-35-allison/multi_class/combined/prediction/50_10_40/gpt_outputs.pickle'
+    
     if '/classes/' in outputs_path_pickle or '6_classes' in outputs_path_pickle:
         class_mode = 'classes'
     elif '/categories/' in outputs_path_pickle or '3_classes' in outputs_path_pickle:
@@ -215,7 +217,8 @@ if __name__ == "__main__":
         raise ValueError("Could not determine class_mode from {}".format(outputs_path_pickle))
     outputs_path_json = os.path.join(os.path.dirname(outputs_path_pickle), 'gpt_outputs.json')
     patches_path = os.path.join(os.path.dirname(outputs_path_pickle), 'patches.json')
-    class_list_path = 'data/data_splits/various/{}/{}/classes.txt'.format(description_mode, class_mode)
+    class_list_path = os.path.join(data_dir, 'classes.txt')
+    class_list = read_file(class_list_path)
     # allow_none = True
     # Get gpt response type
     if 'prediction' in outputs_path_pickle:
@@ -243,23 +246,27 @@ if __name__ == "__main__":
         gpt_response_type=gpt_response_type)
 
     accuracy = metrics.accuracy_score(labels, predictions)
-    precision = metrics.precision_score(labels, predictions, average='macro', zero_division=np.nan)
-    recall = metrics.recall_score(labels, predictions, average='macro', zero_division=np.nan)
+    precision = metrics.precision_score(labels, predictions, labels=class_list, average='weighted', zero_division=np.nan)
+    recall = metrics.recall_score(labels, predictions, labels=class_list, average='weighted', zero_division=np.nan)
 
-    cmat_labels = sorted(output_df['label'].unique())
-    cmat_predictions = output_df['prediction'].unique()
-    if len(cmat_predictions) != len(cmat_labels):
-        cmat_labels.append('None')
-    print(cmat_labels)
-    cmat = metrics.confusion_matrix(labels, predictions, labels=cmat_labels)
-
-    print("Total samples: {}".format(len(labels)))
+    n_samples = len(labels)
+    print("Total samples: {}".format(n_samples))
     print("Accuracy: {:.3f}".format(accuracy))
     print("Precision: {:.3f}".format(precision))
     print("Recall: {:.3f}".format(recall))
 
+    # Confusion matrix
+    cmat_labels = sorted(output_df['label'].unique())
+    cmat_predictions = output_df['prediction'].unique()
+    if len(cmat_predictions) != len(cmat_labels):
+        cmat_labels.append('None')
+    cmat = metrics.confusion_matrix(labels, predictions, labels=cmat_labels)
+
+    n_cmat = np.sum(cmat)
+    assert n_cmat == n_samples, "{}/{} samples accounted for in confusion matrix. Check patches.json".format(n_cmat, n_samples)
+    
     # Read class list for labels, if any 'None's, add to class list
-    class_list = read_file(class_list_path)
+    
     if len(np.unique(labels)) != len(class_list) or len(np.unique(predictions)) != len(class_list):
         class_list.append('None')
 
