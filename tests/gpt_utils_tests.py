@@ -2,6 +2,7 @@ import sys
 
 sys.path.insert(0, 'src')
 import utils.gpt_utils as gpt_utils
+from gpt_few_shot import _get_labels
 
 def test_submit_request_multi_tries():
     n_attempts = 1
@@ -48,6 +49,57 @@ def test_azure_auth():
         ))
     print(responses)
 
+def test_get_labels():
+    classes = ['apple', 'banana', 'carrot']
+    # Test 0: None
+    labels = _get_labels(
+        unique_class_names=classes,
+        mask_class_mode=[]
+    )
+    assert labels == classes
+
+    # Test 1: Numeric
+    labels = _get_labels(
+        unique_class_names=classes,
+        mask_class_mode=['numeric']
+    )
+    assert labels == ['0', '1', '2']
+
+    # Test 2: lowercase
+    labels = _get_labels(
+        unique_class_names=classes,
+        mask_class_mode=['alpha_lower']
+    )
+    assert labels == ['a', 'b', 'c']
+
+    # Test 3: uppercase
+    labels = _get_labels(
+        unique_class_names=classes,
+        mask_class_mode=['alpha_upper']
+    )
+    assert labels == ['A', 'B', 'C']
+
+    # Test 4: custom
+    custom_labels = ['qwer', 'asdf', 'zxv']
+    labels = _get_labels(
+        unique_class_names=classes,
+        mask_class_mode=custom_labels
+    )
+    assert labels == custom_labels
+
+    # Test 5: error
+    custom_labels = ['qwer', 'zxv']
+    try:
+        labels = _get_labels(
+            unique_class_names=classes,
+            mask_class_mode=custom_labels
+        )
+        print("Failed error case")
+    except:
+        pass
+
+
 if __name__ == '__main__':
     # test_submit_request_multi_tries()
-    test_azure_auth()
+    # test_azure_auth()
+    test_get_labels()

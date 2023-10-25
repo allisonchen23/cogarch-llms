@@ -158,7 +158,7 @@ if __name__ == "__main__":
     # class_mode = 'categories'  # 'classes' or 'categories'
     description_mode = 'combined'  # 'combined' or 'separate'
     data_dir = 'data/data_splits/tags_categories'
-    outputs_path_pickle = 'saved/3_shot/use_system/furniture_animal_vegetable/3_classes/mask/gpt-4/multi_class/combined/prediction/50_10_40/gpt_outputs.pickle'
+    outputs_path_pickle = 'saved/3_shot/use_system/furniture_animal_vegetable/3_classes/mask_duplank_gozi_taclininterish/gpt-4/multi_class/combined/prediction/50_10_40/gpt_outputs.pickle'
     
     if '/classes/' in outputs_path_pickle or '6_classes' in outputs_path_pickle:
         class_mode = 'classes'

@@ -12,7 +12,8 @@
 python gpt_few_shot_fav.py \
 --mode prompt \
 --csv_path data/data_splits/tags_categories/furniture_animal_vegetable.csv \
---mask_class_name \
+--mask_class_mode duplank gozi taclininterish \
 --gpt_prompt_mode multi_class \
 --gpt_response_type prediction \
 --gpt_model gpt-4 \
+# --n_test 1 \

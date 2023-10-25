@@ -13,7 +13,7 @@ if __name__ == "__main__":
     parser.add_argument('--csv_path', type=str, required=True, help='Path to CSV')
     parser.add_argument('--debug', action='store_true', help='If set, do not send OpenAI requests')
     parser.add_argument('--n_test', type=int, default=None, help='Number of samples to prompt GPT with')
-    parser.add_argument('--mask_class_name', action='store_true', default=False,
+    parser.add_argument('--mask_class_mode', type=str, nargs='+', default=[],
         help='If set, mask out class name in prompts')
     parser.add_argument('--gpt_prompt_mode', type=str, default='single_class',
         help='Single or multi-class training prompts (default: single)')
@@ -86,7 +86,7 @@ if __name__ == "__main__":
             class_name_column=class_name_column,
             class_name_extraction_fn=class_name_extraction_fn,
             k=k,
-            mask_class_name=args.mask_class_name,
+            mask_class_mode=args.mask_class_mode,
             azure=azure,
             category=category,
             shuffle_train=shuffle_train,
