@@ -56,12 +56,14 @@ if __name__ == "__main__":
         sleep_buffer = 0.25
     else:
         sleep_buffer = 2
+    temperature = 0
 
     # Number of test samples in between logging and saving
     log_frequency = 1
     save_frequency = 3
+
     seed = 0
-    # overwrite = False
+
     experiment_id = args.experiment_id
     debug = args.debug
     if debug:
@@ -97,6 +99,7 @@ if __name__ == "__main__":
             # GPT parameters
             gpt_model=args.gpt_model,
             sleep_buffer=sleep_buffer,
+            temperature=temperature,
             log_frequency=log_frequency,
             save_frequency=save_frequency,
             n_test=n_test,

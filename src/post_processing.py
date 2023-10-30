@@ -157,15 +157,16 @@ def get_output_arrays(outputs_path,
 if __name__ == "__main__":
     # class_mode = 'categories'  # 'classes' or 'categories'
     description_mode = 'combined'  # 'combined' or 'separate'
-    data_dir = 'data/data_splits/tags_categories'
-    outputs_path_pickle = 'saved/3_shot/use_system/furniture_animal_vegetable/3_classes/mask_duplank_gozi_taclininterish/gpt-4/multi_class/combined/prediction/50_10_40/gpt_outputs.pickle'
+    data_dir = 'data/data_splits/tags/BOLD5k'
+    outputs_path_pickle = 'saved/3_shot/use_system/cleaned_tags/bird_clothing_dog_feline_food_insect_musical_instrument_primate_wheeled_vehicle/9_classes/mask_none/gpt-35-allison/multi_class/combined/prediction/50_10_40/gpt_outputs.pickle'
     
     if '/classes/' in outputs_path_pickle or '6_classes' in outputs_path_pickle:
         class_mode = 'classes'
     elif '/categories/' in outputs_path_pickle or '3_classes' in outputs_path_pickle:
         class_mode = 'categories'
     else:
-        raise ValueError("Could not determine class_mode from {}".format(outputs_path_pickle))
+        pass
+        # raise ValueError("Could not determine class_mode from {}".format(outputs_path_pickle))
     outputs_path_json = os.path.join(os.path.dirname(outputs_path_pickle), 'gpt_outputs.json')
     patches_path = os.path.join(os.path.dirname(outputs_path_pickle), 'patches.json')
     class_list_path = os.path.join(data_dir, 'classes.txt')
@@ -178,7 +179,7 @@ if __name__ == "__main__":
         gpt_response_type = 'probability_array'
 
     print("Results from outputs saved to {}".format(outputs_path_pickle))
-    print("Class mode: {}".format(class_mode))
+    # print("Class mode: {}".format(class_mode))
     # if allow_none:
     #     class_list.insert(-1, 'None')
     output_df = _make_output_df(outputs_path=outputs_path_pickle)

@@ -109,7 +109,6 @@ def split_csvs(csv_path,
     return train_df, val_df, test_df
 
 def get_data_split(csv_path,
-                #    description_type,
                    split_percents,
                    class_name_column,
                    category=None,
@@ -194,6 +193,7 @@ def get_k_samples(df,
     unique_class_names = set(df['class_name'].to_list())
     for class_name in unique_class_names:
         class_df = df[df['class_name'] == class_name]
+
         class_samples = class_df.sample(n=k, random_state=seed)
         samples.append(class_samples)
     samples = pd.concat(samples)
@@ -458,6 +458,7 @@ def k_shot_gpt_prompting(csv_path,
                          class_name_column,
                          class_name_extraction_fn,
                          k,
+                         random_sample_k,
                          azure,
                          category,
                          gpt_prompt_mode,
@@ -469,6 +470,7 @@ def k_shot_gpt_prompting(csv_path,
                          # GPT parameters
                          gpt_model,
                          sleep_buffer,
+                         temperature,
                          log_frequency,
                          save_frequency,
                          n_test=None,
@@ -491,6 +493,8 @@ def k_shot_gpt_prompting(csv_path,
             If None, no processing done
         k : int
             number of samples per class
+        random_sample_k : bool
+            whether to randomly sample the k-shot examples (use seed or not)
         azure : bool
             whether to use Azure authentication or not
         mask_class_mode : list[str]
@@ -509,6 +513,8 @@ def k_shot_gpt_prompting(csv_path,
             model type
         sleep_buffer : int
             number of second between each GPT request (to avoid rate limit errors)
+        temperature : float
+            temperature for GPT
         log_frequency : int
             Number of test samples to print progress for
         save_frequency : int
@@ -530,7 +536,6 @@ def k_shot_gpt_prompting(csv_path,
     # Obtain data splits
     train_df, val_df, test_df = get_data_split(
         csv_path=csv_path,
-        # restore_dir=save_data_splits_dir,
         category=category,
         split_percents=split_percents,
         class_name_column=class_name_column,
@@ -576,11 +581,18 @@ def k_shot_gpt_prompting(csv_path,
 
 
     # Obtain k-samples per class from training
-    k_shot_train_df = get_k_samples(
-        df=train_df,
-        k=k,
-        seed=seed,
-        class_name=None)
+    if not random_sample_k:
+        k_shot_train_df = get_k_samples(
+            df=train_df,
+            k=k,
+            seed=seed,
+            class_name=None)
+    else:
+        k_shot_train_df = get_k_samples(
+            df=train_df,
+            k=k,
+            seed=None,
+            class_name=None)
     if shuffle_train:  # reproducibly shuffle order of training samples
         k_shot_train_df = k_shot_train_df.sample(n=len(k_shot_train_df), replace=True, random_state=seed)
 
@@ -673,6 +685,7 @@ def k_shot_gpt_prompting(csv_path,
                             azure=azure,
                             messages=message,
                             model=gpt_model,
+                            temperature=temperature,
                             log_path=log_path
                         )
                     except Exception as e:
