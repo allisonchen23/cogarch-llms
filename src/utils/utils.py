@@ -13,7 +13,7 @@ from datetime import datetime
 def read_file(filepath):
     if filepath.endswith('.csv'):
         return pd.read_csv(filepath)
-    elif filepath.endswith('.pickle'):
+    elif filepath.endswith('.pickle') or filepath.endswith('.pkl'):
         return read_pickle(filepath)
     elif filepath.endswith('.json'):
         return read_json(filepath)

@@ -199,9 +199,9 @@ def clean_tag_csv(csv_path,
             row['class_name'] = class_name
             class_names_dict[class_name] = [class_name]
         
-        # Remove any tags that contain the class name
-        if clean_tags:
-            tags = [tag for tag in tags if class_name not in tag]
+            # Remove any tags that contain the class name
+            if clean_tags:
+                tags = [tag for tag in tags if class_name not in tag]
 
         # Convert tags from list to string and add tags column
         tags = ", ".join(tags)
@@ -287,18 +287,21 @@ if __name__ == "__main__":
     elif csv_type == 'tag':
         raw_csv_dir = 'data/tags_dataset/raw_csvs'
         keep_columns = ['dataset', 'url', 'network_id']
-        csv_filenames = ['furniture_tags.csv', 'animals_tags.csv', 'vegetables_tags.csv']
-        class_names = ['furniture', 'animal', 'vegetable']
+        # csv_filenames = ['furniture_tags.csv', 'animals_tags.csv', 'vegetables_tags.csv']
+        csv_filenames = ['BOLD5k_exported_tags_full.csv']
+        processed_csv_dir = os.path.join('data', 'data_splits', 'tags', 'BOLD5k')
+
+        class_names = []
         clean_tags = True
         overwrite = True
         # csv_filenames = os.listdir(raw_csv_dir)
-                    
-        processed_csv_dir = os.path.join('data', 'data_splits', 'tags_categories')
+        
+        
         if clean_tags:
             processed_csv_dir = os.path.join(processed_csv_dir, 'clean_tags')
         master_df = []
-        for filename, class_name in zip(csv_filenames, class_names):
-            if not filename.endswith('.csv') or 'BOLD' in filename:
+        for idx, filename in enumerate(csv_filenames):
+            if not filename.endswith('.csv'):
                 continue
             csv_path = os.path.join(raw_csv_dir, filename)
             print("Processing CSV at {}".format(csv_path))
@@ -306,7 +309,11 @@ if __name__ == "__main__":
             processed_csv_path = os.path.join(processed_csv_dir, filename)
 
             # Define class name extraction functions
-            class_name_extraction_fn = lambda s : class_name
+            if idx < len(class_names):
+                class_name = class_names[idx]
+                class_name_extraction_fn = lambda s : class_name
+            else: 
+                class_name_extraction_fn = None
 
             df = clean_tag_csv(
                 csv_path=csv_path,
@@ -316,17 +323,19 @@ if __name__ == "__main__":
                 save_path=processed_csv_path,
                 overwrite=overwrite)
             master_df.append(df)
-        master_df = pd.concat(master_df)
-        master_df.insert(0, 'master_index', [i for i in range(len(master_df))])
+        
+        if len(master_df) > 1:
+            master_df = pd.concat(master_df)
+            master_df.insert(0, 'master_index', [i for i in range(len(master_df))])
 
-        master_csv_path = os.path.join(processed_csv_dir, '{}.csv'.format('_'.join(class_names)))
-        if overwrite:
-            write_file(master_df, master_csv_path)
-            print("Saved combined CSV for {} classes to {}".format(class_names, master_csv_path))
+            master_csv_path = os.path.join(processed_csv_dir, '{}.csv'.format('_'.join(class_names)))
+            if overwrite:
+                write_file(master_df, master_csv_path)
+                print("Saved combined CSV for {} classes to {}".format(class_names, master_csv_path))
 
-            # Write classes 
-            classes_path = os.path.join(processed_csv_dir, 'classes.txt')
-            write_file(sorted(class_names), classes_path)
+                # Write classes 
+                classes_path = os.path.join(processed_csv_dir, 'classes.txt')
+                write_file(sorted(class_names), classes_path)
             
     else:
         raise ValueError("Unsupported csv_type: {}".format(csv_type))
