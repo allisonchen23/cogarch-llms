@@ -41,7 +41,7 @@ if __name__ == "__main__":
     shuffle_train_mode = 'seed'
     shuffle_tags_mode = 'seed'
     shuffle_test_mode = 'random'  # how to shuffle test data
-    description_mode = 'combined'  # 'combined' or 'separate'
+    # description_mode = 'combined'  # 'combined' or 'separate'
 
     # Parameter verification
     assert args.gpt_prompt_mode in ['single_class', 'multi_class']
@@ -98,7 +98,7 @@ if __name__ == "__main__":
             shuffle_train_mode=shuffle_train_mode,
             shuffle_test_mode=shuffle_test_mode,
             gpt_prompt_mode=args.gpt_prompt_mode,
-            description_mode=description_mode,
+            # description_mode=description_mode,
             gpt_response_type=args.gpt_response_type,
             # GPT parameters
             gpt_model=args.gpt_model,

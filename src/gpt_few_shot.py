@@ -253,17 +253,13 @@ def _make_single_class_prompt(train_samples_df,
         test_description = test_sample['description']
         cur_test_prompts = [train_prompt + "Here is a new description: {}\nProbability: ".format(test_description) for train_prompt in train_prompts]
 
-
-        # test_prompt = train_prompt + "Here is a new description: {}\nProbability: ".format(test_description)
         test_prompts.append(cur_test_prompts)
 
     return test_prompts
 
 def _make_multi_class_train_prompt(train_samples_df, 
-                                #    unique_class_names,
                                    label_dictionary,
                                    response_type):
-                                #    mask_class_mode=False):
     '''
     Given a DataFrame of k training samples for each class, craft a training prompt for LLM
 
@@ -281,9 +277,6 @@ def _make_multi_class_train_prompt(train_samples_df,
         prompt : str
             Training prompt utilizing all the samples for in-context prompting
     '''
-    # unique_classes = sorted(list(set(train_samples_df['class_name'].to_list())))
-    # class_idx_dict = list_to_dict(unique_class_names)
-
     n_classes = len(label_dictionary)
     k = len(train_samples_df) / n_classes
     # Assert same number of samples per class
@@ -298,22 +291,15 @@ def _make_multi_class_train_prompt(train_samples_df,
     instructions = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} classes: {}. '.format(
         n_classes, list(label_dictionary.values()))
     
-    # if mask_class_mode:
-    #     instructions += '{}. '.format(str([i for i in range(n_classes)]))
-    # else:
-    #     instructions += '{}. '.format(str(unique_class_names))
-
     if response_type == 'prediction':
         instructions += 'When presented with a new image description, predict the most probable class label.'
     elif response_type == 'probability_array':
         instructions += 'When presented with a new image description, return a probability array with the likelihood that the new description belongs to each class.'
     # Append instructions
-    # prompt = instructions
     strings.append(instructions)
     roles.append('system')
 
     # Add examples
-    # for class_idx, class_name in enumerate(unique_class_names):
     for original_class_name, masked_class_name in label_dictionary.items():
         class_rows = train_samples_df[train_samples_df['class_name'] == original_class_name]
         for _, row in class_rows.iterrows():
@@ -322,18 +308,9 @@ def _make_multi_class_train_prompt(train_samples_df,
             roles.append('user')
             # Add the class label
             strings.append(masked_class_name)
-            # if mask_class_mode:
-            #     strings.append(str(class_idx_dict[class_name]))
-            # else:
-            #     strings.append(class_name)
             roles.append('assistant')
-        # prompt += 'Class {}: {}\n'.format(class_idx+1, class_name)
-        # class_rows = train_samples_df[train_samples_df['class_name'] == class_name]
-        # for idx, (_, row) in enumerate(class_rows.iterrows()):
-        #     prompt += 'Description {}: {}\n'.format(idx+1, row['description'])
-        # prompt += '\n'
+
     return strings, roles
-    # return prompt
 
 def _make_multi_class_prompt(train_samples_df,
                              test_samples_df,
@@ -410,16 +387,15 @@ def make_gpt_prompts(train_samples_df,
     assert prompt_mode in ['single_class', 'multi_class']
 
     if prompt_mode == 'single_class':
-        prompts = _make_single_class_prompt(train_samples_df, test_samples_df)
-        return prompts
+        # prompts = _make_single_class_prompt(train_samples_df, test_samples_df)
+        # return prompts
+        raise ValueError('single_class prompts no longer supported')
     elif prompt_mode == 'multi_class':
         test_prompts, test_roles = _make_multi_class_prompt(
             train_samples_df,
             test_samples_df,
-            # unique_class_names=unique_class_names,
             label_dictionary=label_dictionary,
             response_type=response_type)
-            # mask_class_mode=mask_class_mode)
         return test_prompts, test_roles
     else:
         raise ValueError("Prompt mode {} not yet supported".format(prompt_mode))
@@ -476,7 +452,6 @@ def k_shot_gpt_prompting(csv_path,
                          azure,
                          category,
                          gpt_prompt_mode,
-                         description_mode,
                          gpt_response_type,
                          mask_class_mode,
                          shuffle_tags_mode,
@@ -520,8 +495,8 @@ def k_shot_gpt_prompting(csv_path,
             how to shuffle test data ['random', 'seed', None]
         gpt_prompt_mode : str
             Choose from 'single_class' or 'multi_class' referring to how many classes consist appear in train part of prompt
-        description_mode : str
-            'combined' or 'separate'. Whether the descriptions are single captions or combined for a single stimulus
+        # description_mode : str
+        #     'combined' or 'separate'. Whether the descriptions are single captions or combined for a single stimulus
         gpt_response_type : str
             Type of response to get if multi_class gpt_prompt_mode. Choose from 'prediction' and 'probability_array'
         gpt_model : str
@@ -581,7 +556,7 @@ def k_shot_gpt_prompting(csv_path,
         mask_str,  # mask_none, mask_numeric, mask_upper, mask_lower, mask_custom
         gpt_model, # gpt-35-allison, gpt-35-instruct-allison, gpt-4
         gpt_prompt_mode,  # single_class, multi_class
-        description_mode,  # 'combined', 'separate'
+        # description_mode,  # 'combined', 'separate'
         gpt_response_type,  # prediction, probability_array
         split_str,  # train_val_test
         )  
