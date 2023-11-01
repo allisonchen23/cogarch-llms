@@ -171,7 +171,7 @@ Helpers for k-shot sampling
 def get_k_samples(df,
                   k,
                   class_name=None,
-                  seed=0):
+                  seed=None):
     '''
     Given path to training CSV and a value of k, return descriptions and labels for sampled data.
 
@@ -190,7 +190,7 @@ def get_k_samples(df,
         return samples
 
     samples = []
-    unique_class_names = set(df['class_name'].to_list())
+    unique_class_names = sorted(list(set(df['class_name'].to_list())))
     for class_name in unique_class_names:
         class_df = df[df['class_name'] == class_name]
 
@@ -452,20 +452,35 @@ def _get_labels(unique_class_names,
         assert len(set(mask_class_mode)) == len(mask_class_mode), "Received duplicates in new classes: {}".format(mask_class_mode)
         return mask_class_mode
         
-
+def shuffle_tags_fn(df,
+                 delim=', ',
+                 seed=None):
+    '''
+    Return df with tags shuffled
+    '''
+    def _shuffle(tag_str):
+        tags = np.array(tag_str.split(delim))
+        rng = np.random.RandomState(seed)
+        rng.shuffle(tags)
+        return delim.join(tags)
+    df['description'] = df['description'].map(_shuffle)
+    return df
+        
+        
 def k_shot_gpt_prompting(csv_path,
                          split_percents,
                          class_name_column,
                          class_name_extraction_fn,
                          k,
-                         random_sample_k,
+                         random_sample_k_mode,
                          azure,
                          category,
                          gpt_prompt_mode,
                          description_mode,
                          gpt_response_type,
                          mask_class_mode,
-                         shuffle_train,
+                         shuffle_tags_mode,
+                         shuffle_train_mode,
                          shuffle_test_mode,
                          # GPT parameters
                          gpt_model,
@@ -581,20 +596,28 @@ def k_shot_gpt_prompting(csv_path,
 
 
     # Obtain k-samples per class from training
-    if not random_sample_k:
+    if random_sample_k_mode == 'seed':
         k_shot_train_df = get_k_samples(
             df=train_df,
             k=k,
             seed=seed,
             class_name=None)
-    else:
+    elif random_sample_k_mode == 'random':
         k_shot_train_df = get_k_samples(
             df=train_df,
             k=k,
             seed=None,
             class_name=None)
-    if shuffle_train:  # reproducibly shuffle order of training samples
+    else:
+        raise ValueError("Unsupported value '{}' for random_sample_k_mode. Expected 'seed' or 'random'".forma(
+            random_sample_k_mode
+        ))
+
+    # Shuffle order of training samples
+    if shuffle_train_mode == 'seed':  # shuffle order of training samples
         k_shot_train_df = k_shot_train_df.sample(n=len(k_shot_train_df), replace=True, random_state=seed)
+    elif shuffle_train_mode == 'random':
+        k_shot_train_df = k_shot_train_df.sample(n=len(k_shot_train_df), replace=True, random_state=None)
 
     # Make dictionary for original class names -> masked class names
     masked_labels = _get_labels(
@@ -604,6 +627,22 @@ def k_shot_gpt_prompting(csv_path,
     for orig, new in zip(unique_class_names, masked_labels):
         label_dictionary[orig] = new
 
+    # Shuffle tags
+    if shuffle_tags_mode == 'random':
+        k_shot_train_df = shuffle_tags_fn(
+            df=k_shot_train_df,
+            seed=None)
+        test_df = shuffle_tags_fn(
+            df=test_df,
+            seed=None)
+    elif shuffle_tags_mode == 'seed':
+        k_shot_train_df = shuffle_tags_fn(
+            df=k_shot_train_df,
+            seed=seed)
+        test_df = shuffle_tags_fn(
+            df=test_df,
+            seed=seed)
+    
     # Make GPT prompts for testing data
     test_prompts_save_path = os.path.join(save_dir, 'test_prompts.pickle')
     if os.path.exists(test_prompts_save_path) and not overwrite:
@@ -626,6 +665,8 @@ def k_shot_gpt_prompting(csv_path,
         }
         write_file(prompts, test_prompts_save_path)
         informal_log("Created and saved test prompts to {}".format(test_prompts_save_path), log_path)
+
+
 
     # Load dictionary to keep track of outputs
     outputs_save_path = os.path.join(save_dir, 'gpt_outputs.pickle')

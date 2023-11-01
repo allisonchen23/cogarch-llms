@@ -35,10 +35,11 @@ if __name__ == "__main__":
     class_name_column = 'class_name'
     class_name_extraction_fn = None
 
-    # k-shot parameters
+    # k-shot parameters & randomness
     k = 3
-    azure = True
-    shuffle_train = False
+    random_sample_k_mode = 'seed'
+    shuffle_train_mode = 'seed'
+    shuffle_tags_mode = 'seed'
     shuffle_test_mode = 'random'  # how to shuffle test data
     description_mode = 'combined'  # 'combined' or 'separate'
 
@@ -49,7 +50,8 @@ if __name__ == "__main__":
     if args.gpt_prompt_mode == 'single_class':
         args.gpt_response_type = 'probability_array'
 
-    # Set model type and corresponding sleep buffer depending on rate limits
+    # GPT API related parameters
+    azure = True
     assert args.gpt_model in ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']
 
     if 'gpt-35' in args.gpt_model:
@@ -88,10 +90,12 @@ if __name__ == "__main__":
             class_name_column=class_name_column,
             class_name_extraction_fn=class_name_extraction_fn,
             k=k,
+            random_sample_k_mode=random_sample_k_mode,
             mask_class_mode=args.mask_class_mode,
             azure=azure,
             category=category,
-            shuffle_train=shuffle_train,
+            shuffle_tags_mode=shuffle_tags_mode,
+            shuffle_train_mode=shuffle_train_mode,
             shuffle_test_mode=shuffle_test_mode,
             gpt_prompt_mode=args.gpt_prompt_mode,
             description_mode=description_mode,
