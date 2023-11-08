@@ -282,7 +282,8 @@ def _make_multi_class_train_prompt(train_samples_df,
     # Assert same number of samples per class
     for class_name in label_dictionary.keys():
         n_rows = len(train_samples_df[train_samples_df['class_name'] == class_name])
-        assert n_rows == k
+        if n_rows != k:
+            raise AssertionError("Class {} has {} rows. Expected {}".format(class_name, n_rows, k))
 
     strings = []
     roles = []
@@ -515,7 +516,6 @@ def k_shot_gpt_prompting(csv_path,
             if True, do not send requests to OpenAI API, return 0.0
 
     '''
-    
 
     # Create a save directory
     split_str = ''
@@ -590,9 +590,9 @@ def k_shot_gpt_prompting(csv_path,
 
     # Shuffle order of training samples
     if shuffle_train_mode == 'seed':  # shuffle order of training samples
-        k_shot_train_df = k_shot_train_df.sample(n=len(k_shot_train_df), replace=True, random_state=seed)
+        k_shot_train_df = k_shot_train_df.sample(n=len(k_shot_train_df), replace=False, random_state=seed)
     elif shuffle_train_mode == 'random':
-        k_shot_train_df = k_shot_train_df.sample(n=len(k_shot_train_df), replace=True, random_state=None)
+        k_shot_train_df = k_shot_train_df.sample(n=len(k_shot_train_df), replace=False, random_state=None)
 
     # Make dictionary for original class names -> masked class names
     masked_labels = _get_labels(
