@@ -1,4 +1,5 @@
 import openai
+# from openai import OpenAI
 import os
 import sys
 import time
@@ -72,9 +73,6 @@ def build_messages(strings,
         messages : list[dict]
             list of messages in correct format for GPT
     '''
-    
-    
-
     if 'instruct' in gpt_model:
         messages = START_TOKEN
         for string in strings:

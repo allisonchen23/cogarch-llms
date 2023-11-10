@@ -156,9 +156,9 @@ def get_output_arrays(outputs_path,
 
 if __name__ == "__main__":
     # class_mode = 'categories'  # 'classes' or 'categories'
-    description_mode = 'combined'  # 'combined' or 'separate'
-    data_dir = 'data/data_splits/tags/BOLD5k'
-    outputs_path_pickle = 'saved/3_shot/use_system/cleaned_tags/bird_clothing_dog_feline_food_insect_musical_instrument_primate_wheeled_vehicle/9_classes/mask_none/gpt-35-allison/multi_class/combined/prediction/50_10_40/gpt_outputs.pickle'
+    # description_mode = 'combined'  # 'combined' or 'separate'
+    data_dir = 'data/data_splits/captions/various/CLIP_generated'  # Necessary for list of classes
+    outputs_path_pickle = 'saved/3_shot/use_system/CLIP_captions/CLIP_ootb_captions/6_classes/mask_numeric/gpt-4/multi_class/prediction/50_10_40/gpt_outputs.pickle'
     
     if '/classes/' in outputs_path_pickle or '6_classes' in outputs_path_pickle:
         class_mode = 'classes'

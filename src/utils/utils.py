@@ -24,7 +24,8 @@ def read_file(filepath):
     else:
         raise ValueError("File type '.{}' not supported".format(filepath.split('.')[-1]))
         
-def write_file(data, filepath):
+def write_file(data, filepath, overwrite=False):
+    if overwrite or not os.path.exists(filepath):
         if filepath.endswith('.csv'):
             data.to_csv(filepath, index=False)
         elif filepath.endswith('.pickle'):
@@ -37,7 +38,9 @@ def write_file(data, filepath):
             torch.save(data, filepath)
         else:
             raise ValueError("File type '.{}' not supported".format(filepath.split('.')[-1]))
-        
+        print("Saved file to {}".format(filepath))
+    else:
+        print("File at {} exists and not overwriting".format(filepath))
             
 def read_lists(filepath):
     '''
