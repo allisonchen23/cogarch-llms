@@ -39,7 +39,7 @@ if __name__ == "__main__":
     k = 3
     random_sample_k_mode = 'seed'
     shuffle_train_mode = 'seed'
-    shuffle_tags_mode = 'seed'
+    shuffle_tags_mode = None
     shuffle_test_mode = 'random'  # how to shuffle test data
     # description_mode = 'combined'  # 'combined' or 'separate'
 
