@@ -30,22 +30,20 @@ def split_csvs(csv_path,
     Split CSVs into train/val/test stratified by class
     '''
 
-    # src_dir = 'data/data_splits/various/combined/classes/50_10_40'
-    # dst_dir = 'data/data_splits/various/combined/categories/50_10_40'
     # Special case to build up categories split from classes split
     if 'categories' in csv_path and 'various' in csv_path:
         # ensure_dir(dst_dir)
         src_dir = 'data/data_splits/various/combined/classes/50_10_40'
         if not os.path.exists(src_dir):
             raise ValueError("Run get_data_splits() on {} first".format(os.path.dirname(src_dir)))
-        class_mappings = {
-            'animal face': 'animal',
-            'animal body': 'animal',
-            'human face': 'human',
-            'human body': 'human',
-            'artificial object': 'object',
-            'natural object': 'object'
-        }
+        # class_mappings = {
+        #     'animal face': 'animal',
+        #     'animal body': 'animal',
+        #     'human face': 'human',
+        #     'human body': 'human',
+        #     'artificial object': 'object',
+        #     'natural object': 'object'
+        # }
         filenames = ['train_split.csv', 'val_split.csv', 'test_split.csv']
         dfs = []
         for filename in filenames:
@@ -53,7 +51,7 @@ def split_csvs(csv_path,
             if os.path.isdir(src_path):
                 continue
             df = read_file(src_path)
-            df = df.replace({'class_name': class_mappings})
+            # df = df.replace({'class_name': class_mappings})
             dfs.append(df)
         return dfs  # train, val, test
     # Assert has valid values for train/val/splits
@@ -124,6 +122,9 @@ def get_data_split(csv_path,
     '''
     if 'data_splits' in csv_path:
         restore_dir = os.path.dirname(csv_path)
+    elif 'data/' in csv_path: # if in 'data' directory, copy subdirectory
+        relative_path = csv_path.split('data/', maxsplit=1)[1]
+        restore_dir = os.path.join('data', 'data_splits', os.path.dirname(relative_path))
     else:
         restore_dir = os.path.join('data', 'data_splits', category)
     ensure_dir(restore_dir)
@@ -133,10 +134,11 @@ def get_data_split(csv_path,
         split_str +='{}_'.format(int(percent * 100))
     split_str = split_str[:-1]
 
+    
     train_save_path = os.path.join(restore_dir, split_str, 'train_split.csv')
     val_save_path = os.path.join(restore_dir, split_str, 'val_split.csv')
     test_save_path = os.path.join(restore_dir, split_str, 'test_split.csv')
-
+    
     if not overwrite and os.path.exists(train_save_path) and \
         os.path.exists(val_save_path) and \
         os.path.exists(test_save_path):
@@ -146,23 +148,28 @@ def get_data_split(csv_path,
 
         print("Restored CSVs for train/val/test from {}".format(os.path.dirname(train_save_path)))
 
-        return train_df, val_df, test_df
+        # return train_df, val_df, test_df
+    else:
+        ensure_dir(os.path.join(restore_dir, split_str))
 
-    ensure_dir(os.path.join(restore_dir, split_str))
+        train_df, val_df, test_df = split_csvs(
+            csv_path=csv_path,
+            split_percents=split_percents,
+            class_name_column=class_name_column,
+            class_name_extraction_fn=class_name_extraction_fn,
+            seed=seed)
 
-    train_df, val_df, test_df = split_csvs(
-        csv_path=csv_path,
-        split_percents=split_percents,
-        class_name_column=class_name_column,
-        class_name_extraction_fn=class_name_extraction_fn,
-        seed=seed)
+        # Save CSVs
+        write_file(train_df, train_save_path)
+        write_file(val_df, val_save_path)
+        write_file(test_df, test_save_path)
+        print("Saved CSVs for train/val/test to {}".format(os.path.dirname(train_save_path)))
 
-    # Save CSVs
-    write_file(train_df, train_save_path)
-    write_file(val_df, val_save_path)
-    write_file(test_df, test_save_path)
-    print("Saved CSVs for train/val/test to {}".format(os.path.dirname(train_save_path)))
-
+    # Write classes.txt file
+    classes_save_path = os.path.join(restore_dir, split_str, 'classes.txt')
+    if not os.path.exists(classes_save_path):
+        class_names = train_df[class_name_column].unique().tolist()
+        write_file(class_names, classes_save_path)
     return train_df, val_df, test_df
 
 '''
@@ -560,6 +567,12 @@ def k_shot_gpt_prompting(csv_path,
         gpt_response_type,  # prediction, probability_array
         split_str,  # train_val_test
         )  
+    
+    # Check if preprocessing has already been done
+    if os.path.exists(os.path.join(save_dir, 'cmat.png')):
+        raise ValueError("Looks like directory {} has already been post-processed. If you wish to overwrite results, remove file 'cmat.png'. Otherwise provide new save directory.".format(
+            save_dir
+        ))
     ensure_dir(save_dir)
     log_dir = os.path.join(save_dir, 'logs')
     ensure_dir(log_dir)
