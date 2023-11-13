@@ -104,7 +104,7 @@ def split_csvs(csv_path,
         assert len(set(train_df['master_index']).intersection(set(test_df['master_index']))) == 0
         assert len(set(val_df['master_index']).intersection(set(test_df['master_index']))) == 0
 
-    return train_df, val_df, test_df
+    return train_df, val_df, test_df, unique_class_names
 
 def get_data_split(csv_path,
                    split_percents,
@@ -124,7 +124,7 @@ def get_data_split(csv_path,
         restore_dir = os.path.dirname(csv_path)
     elif 'data/' in csv_path: # if in 'data' directory, copy subdirectory
         relative_path = csv_path.split('data/', maxsplit=1)[1]
-        restore_dir = os.path.join('data', 'data_splits', os.path.dirname(relative_path))
+        restore_dir = os.path.join('data', 'data_splits', relative_path.split('.')[0])
     else:
         restore_dir = os.path.join('data', 'data_splits', category)
     ensure_dir(restore_dir)
@@ -138,21 +138,24 @@ def get_data_split(csv_path,
     train_save_path = os.path.join(restore_dir, split_str, 'train_split.csv')
     val_save_path = os.path.join(restore_dir, split_str, 'val_split.csv')
     test_save_path = os.path.join(restore_dir, split_str, 'test_split.csv')
-    
+    classes_save_path = os.path.join(restore_dir, 'classes.txt')
+
     if not overwrite and os.path.exists(train_save_path) and \
         os.path.exists(val_save_path) and \
-        os.path.exists(test_save_path):
+        os.path.exists(test_save_path) and \
+        os.path.exists(classes_save_path):
+
         train_df = pd.read_csv(train_save_path)
         val_df = pd.read_csv(val_save_path)
         test_df = pd.read_csv(test_save_path)
+        unique_class_names = read_file(classes_save_path)
 
         print("Restored CSVs for train/val/test from {}".format(os.path.dirname(train_save_path)))
 
-        # return train_df, val_df, test_df
     else:
         ensure_dir(os.path.join(restore_dir, split_str))
 
-        train_df, val_df, test_df = split_csvs(
+        train_df, val_df, test_df, unique_class_names = split_csvs(
             csv_path=csv_path,
             split_percents=split_percents,
             class_name_column=class_name_column,
@@ -160,17 +163,18 @@ def get_data_split(csv_path,
             seed=seed)
 
         # Save CSVs
-        write_file(train_df, train_save_path)
-        write_file(val_df, val_save_path)
-        write_file(test_df, test_save_path)
+        write_file(train_df, train_save_path, overwrite=True)
+        write_file(val_df, val_save_path, overwrite=True)
+        write_file(test_df, test_save_path, overwrite=True)
+        write_file(unique_class_names, classes_save_path, overwrite=True)
         print("Saved CSVs for train/val/test to {}".format(os.path.dirname(train_save_path)))
 
     # Write classes.txt file
-    classes_save_path = os.path.join(restore_dir, split_str, 'classes.txt')
-    if not os.path.exists(classes_save_path):
-        class_names = train_df[class_name_column].unique().tolist()
-        write_file(class_names, classes_save_path)
-    return train_df, val_df, test_df
+    
+    # if not os.path.exists(classes_save_path):
+    #     class_names = sorted(train_df[class_name_column].unique().tolist())
+    #     write_file(class_names, classes_save_path)
+    return train_df, val_df, test_df, unique_class_names
 
 '''
 Helpers for k-shot sampling
@@ -531,7 +535,7 @@ def k_shot_gpt_prompting(csv_path,
     split_str = split_str[:-1]
 
     # Obtain data splits
-    train_df, val_df, test_df = get_data_split(
+    train_df, val_df, test_df, unique_class_names = get_data_split(
         csv_path=csv_path,
         category=category,
         split_percents=split_percents,
@@ -541,7 +545,7 @@ def k_shot_gpt_prompting(csv_path,
         overwrite=False)
 
     # Get unique classes
-    unique_class_names = sorted(list(set(train_df['class_name'].to_list())))
+    # unique_class_names = sorted(list(set(train_df['class_name'].to_list())))
     class_idx_dict = list_to_dict(unique_class_names)
     n_classes = len(unique_class_names)
 
@@ -651,7 +655,7 @@ def k_shot_gpt_prompting(csv_path,
             'prompts': test_prompts,
             'roles': test_roles
         }
-        write_file(prompts, test_prompts_save_path)
+        write_file(prompts, test_prompts_save_path, overwrite=True)
         informal_log("Created and saved test prompts to {}".format(test_prompts_save_path), log_path)
 
 
@@ -662,9 +666,17 @@ def k_shot_gpt_prompting(csv_path,
         outputs_dictionary = read_pickle(outputs_save_path)
         # with open(outputs_save_path, 'rb') as f:
             # outputs_dictionary = pickle.load(f)
-        informal_log("Loaded saved outputs from {}".format(outputs_save_path), log_path)
+        n_tested = len(outputs_dictionary)
+        informal_log("Loaded {} saved outputs from {}".format(n_tested, outputs_save_path), log_path)
+        
+        if n_tested >= n_test:
+            print("Already have {} outputs, only requested to test {} samples. Aborting".format(n_tested, n_test))
     else:
         outputs_dictionary = {}
+        n_tested = 0
+
+    # Update n_test to be requested - number we already have
+    # n_test -= n_tested
 
     if n_test is None or n_test > len(test_prompts):
         n_test = len(test_prompts)
@@ -680,7 +692,8 @@ def k_shot_gpt_prompting(csv_path,
     # Authenticate API key
     gpt_utils.authenticate(azure=azure)
 
-    for trial_idx, sample_idx in enumerate(test_idxs[:n_test]):
+    counter = n_tested  # keep track of number of samples tested
+    for trial_idx, sample_idx in enumerate(test_idxs):
         # Index prompt, test description, and label
         test_sample_prompt = test_prompts[sample_idx]
         test_role_list = test_roles[sample_idx]
@@ -688,15 +701,19 @@ def k_shot_gpt_prompting(csv_path,
         test_label = label_dictionary[test_df['class_name'].iloc[sample_idx]]
         # if mask_class_mode:
         #     test_label = str(class_idx_dict[test_label])
-
-        # Log
-        if trial_idx % log_frequency == 0:
-            informal_log('Sample {}/{}: Index {} ({}): {}'.format(trial_idx+1, n_test, sample_idx, test_label, test_description), log_path)
         # Skip if we already have the output saved
         if test_description in outputs_dictionary:
             informal_log("Sample {} already tested".format(trial_idx+1), log_path)
             continue
 
+        # Update counter
+        counter += 1
+        # Log
+        if trial_idx % log_frequency == 0:
+            informal_log('Sample {}/{}: Index {} ({}): {}'.format(counter, n_test, sample_idx, test_label, test_description), log_path)
+        
+
+        
         if gpt_prompt_mode == 'single_class':
             sample_probability_array = []
             for prompt in tqdm(test_sample_prompt):
@@ -785,9 +802,11 @@ def k_shot_gpt_prompting(csv_path,
 
 
         if trial_idx % save_frequency == 0:
-            write_file(outputs_dictionary, outputs_save_path)
+            write_file(outputs_dictionary, outputs_save_path, overwrite=True)
 
+        if counter >= n_test:
+            break
     # When finished, save again
-    write_file(outputs_dictionary, outputs_save_path)
+    write_file(outputs_dictionary, outputs_save_path, overwrite=True)
     informal_log("Completed GPT prompting for {} test samples. Saved outputs to {}".format(n_test, outputs_save_path))
 
