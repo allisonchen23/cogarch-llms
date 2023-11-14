@@ -9,18 +9,21 @@ from gpt_few_shot import get_data_split, k_shot_gpt_prompting
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
 
-    parser.add_argument('--mode', type=str, default='prompt')
+    parser.add_argument('--mode', type=str, default='prompt', help="Choose one of 'prompt' or 'split_data'")
     parser.add_argument('--csv_path', type=str, required=True, help='Path to CSV')
     parser.add_argument('--debug', action='store_true', help='If set, do not send OpenAI requests')
     parser.add_argument('--n_test', type=int, default=None, help='Number of samples to prompt GPT with')
     parser.add_argument('--mask_class_mode', type=str, nargs='+', default=[],
         help='If set, mask out class name in prompts')
+    parser.add_argument('--text_column', type=str, default='description',
+        help="Name of column to pull text descriptions. Default: 'description'")
     parser.add_argument('--gpt_prompt_mode', type=str, default='single_class',
         help='Single or multi-class training prompts (default: single)')
     parser.add_argument('--gpt_response_type', type=str, default='prediction',
         help='GPT response type (either \'prediction\' or \'probability_array\')')
     parser.add_argument('--gpt_model', type=str, default='gpt-35-allison',
         help="Name of GPT model. Choose from ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']")
+    parser.add_argument('--seed', type=int, default=0, help='Seed for reproducibility')
     parser.add_argument('--experiment_id', type=str, default='',
         help='String to add to save path if desired to have experiment IDs')
     parser.add_argument('--overwrite', action='store_true', default=False,
@@ -29,7 +32,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     # Parameters for data
     csv_path = args.csv_path # 'data/neurips_caption_datasets/automobiles_captions_imcapautv2.csv'
-    category = os.path.basename(csv_path).split('.csv')[0]
+    dataset_id = os.path.basename(csv_path).split('.csv')[0]
     split_percents = [0.5, 0.1, 0.4]
 
     class_name_column = 'class_name'
@@ -40,7 +43,7 @@ if __name__ == "__main__":
     random_sample_k_mode = 'seed'
     shuffle_train_mode = 'seed'
     shuffle_tags_mode = None
-    shuffle_test_mode = 'random'  # how to shuffle test data
+    shuffle_test_mode = 'seed'  # how to shuffle test data
     # description_mode = 'combined'  # 'combined' or 'separate'
 
     # Parameter verification
@@ -64,7 +67,7 @@ if __name__ == "__main__":
     log_frequency = 1
     save_frequency = 3
 
-    seed = 0
+    # seed = 0
 
     experiment_id = args.experiment_id
     debug = args.debug
@@ -78,9 +81,9 @@ if __name__ == "__main__":
             csv_path=csv_path,
             split_percents=split_percents,
             class_name_column=class_name_column,
-            category=None,
+            dataset_id=dataset_id,
             class_name_extraction_fn=class_name_extraction_fn,
-            seed=seed,
+            seed=args.seed,
             overwrite=True)
 
     elif args.mode == 'prompt':
@@ -89,11 +92,12 @@ if __name__ == "__main__":
             split_percents=split_percents,
             class_name_column=class_name_column,
             class_name_extraction_fn=class_name_extraction_fn,
+            text_column=args.text_column,
             k=k,
             random_sample_k_mode=random_sample_k_mode,
             mask_class_mode=args.mask_class_mode,
             azure=azure,
-            category=category,
+            dataset_id=dataset_id,
             shuffle_tags_mode=shuffle_tags_mode,
             shuffle_train_mode=shuffle_train_mode,
             shuffle_test_mode=shuffle_test_mode,
@@ -107,7 +111,7 @@ if __name__ == "__main__":
             log_frequency=log_frequency,
             save_frequency=save_frequency,
             n_test=n_test,
-            seed=seed,
+            seed=args.seed,
             experiment_id=experiment_id,
             overwrite=args.overwrite,
             debug=debug)

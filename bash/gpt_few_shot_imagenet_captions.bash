@@ -11,7 +11,8 @@
 
 python gpt_few_shot_fav.py \
 --mode prompt \
---csv_path data/imagenet_captions/top_20_classes/imagenet_captions_description_top_20.csv \
+--csv_path data/imagenet_captions/filter_lang_clean_html/top_20_classes/imagenet_captions_all_top_20.csv \
+--text_column tags \
 --gpt_prompt_mode multi_class \
 --gpt_response_type prediction \
 --gpt_model gpt-35-allison \

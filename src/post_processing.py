@@ -38,14 +38,15 @@ def _make_output_df(outputs_path,
                     save=True):
     outputs = read_file(outputs_path)
     df_data = []
-    for description, metadata in outputs.items():
+    for (sample_idx, description), metadata in outputs.items():
         metadata['description'] = description
+        metadata['test_split_idx'] = sample_idx
         df_data.append(metadata)
     
     df = pd.DataFrame(df_data)
     if save:
         save_path = outputs_path.replace('.pickle', '.csv')
-        write_file(df, save_path)
+        write_file(df, save_path, overwrite=True)
     return df
 
 def patch_dirty_outputs(outputs_path,
@@ -69,37 +70,11 @@ def patch_dirty_outputs(outputs_path,
         for prediction in output_df['prediction'].to_list():
             if prediction not in labels_set and prediction not in patches:
                 patches[prediction] = ""
-        # for description, gpt_output in outputs.items():
-        #     prediction = gpt_output['prediction']
-        #     if prediction not in class_idx_dict and prediction not in patches:
-        #         patches[prediction] = ""
-    # elif gpt_response_type == 'probability_array':
-    #     n_classes = len(class_idx_dict)
-    #     for description, gpt_output in outputs.items():
-    #         logits_string = gpt_output['logits']
-    #         if logits_string in patches:
-    #             continue
 
-    #         need_patch = False
-    #         # Try to convert logits_string into np.array
-    #         if logits_string[0] != "[" or logits_string[-1] != "]":
-    #             need_patch = True
-    #         else:
-    #             # Try to convert string -> np.array of floats
-    #             try:
-    #                 logits = json.loads(logits_string)
-    #                 logits = np.array(logits, dtype=float)
-    #                 if len(logits) != n_classes:
-    #                     need_patch = True
-    #             except:
-    #                 need_patch = True
-
-    #         if need_patch:
-    #             patches[logits_string] = []
     else:
         raise ValueError("Prompt mode '{}' not supported".format(gpt_response_type))
     # Write patches to file
-    write_file(patches, patches_path)
+    write_file(patches, patches_path, overwrite=True)
 
 def get_output_arrays(outputs_path,
                       output_df,
@@ -153,45 +128,43 @@ def get_output_arrays(outputs_path,
     else:
         raise ValueError("Prompt mode '{}' not supported".format(gpt_response_type))
 
-
-if __name__ == "__main__":
-    # class_mode = 'categories'  # 'classes' or 'categories'
-    # description_mode = 'combined'  # 'combined' or 'separate'
-    data_dir = 'data/data_splits/captions/various/CLIP_generated'  # Necessary for list of classes
-    outputs_path_pickle = 'saved/3_shot/use_system/CLIP_captions/CLIP_ootb_captions/6_classes/mask_numeric/gpt-4/multi_class/prediction/50_10_40/gpt_outputs.pickle'
-    
-    if '/classes/' in outputs_path_pickle or '6_classes' in outputs_path_pickle:
-        class_mode = 'classes'
-    elif '/categories/' in outputs_path_pickle or '3_classes' in outputs_path_pickle:
-        class_mode = 'categories'
-    else:
-        pass
-        # raise ValueError("Could not determine class_mode from {}".format(outputs_path_pickle))
-    outputs_path_json = os.path.join(os.path.dirname(outputs_path_pickle), 'gpt_outputs.json')
-    patches_path = os.path.join(os.path.dirname(outputs_path_pickle), 'patches.json')
+def process(data_dir,
+            pickle_outputs_path):
+    # if '/classes/' in pickle_outputs_path or '6_classes' in pickle_outputs_path:
+    #     class_mode = 'classes'
+    # elif '/categories/' in pickle_outputs_path or '3_classes' in pickle_outputs_path:
+    #     class_mode = 'categories'
+    # else:
+    #     pass
+        # raise ValueError("Could not determine class_mode from {}".format(pickle_outputs_path))
+    output_dir = os.path.dirname(pickle_outputs_path)
+    outputs_path_json = os.path.join(output_dir, 'gpt_outputs.json')
+    patches_path = os.path.join(output_dir, 'patches.json')
+    label_dictionary_path = os.path.join(output_dir, 'label_dictionary.json')
     class_list_path = os.path.join(data_dir, 'classes.txt')
+
     # class_list = read_file(class_list_path)
     # allow_none = True
     # Get gpt response type
-    if 'prediction' in outputs_path_pickle:
+    if 'prediction' in pickle_outputs_path:
         gpt_response_type = 'prediction'
-    elif 'probability_array' in outputs_path_pickle:
+    elif 'probability_array' in pickle_outputs_path:
         gpt_response_type = 'probability_array'
 
-    print("Results from outputs saved to {}".format(outputs_path_pickle))
+    print("Results from outputs saved to {}".format(pickle_outputs_path))
     # print("Class mode: {}".format(class_mode))
     # if allow_none:
     #     class_list.insert(-1, 'None')
-    output_df = _make_output_df(outputs_path=outputs_path_pickle)
+    output_df = _make_output_df(outputs_path=pickle_outputs_path)
     patch_dirty_outputs(
-        outputs_path=outputs_path_pickle,
+        outputs_path=pickle_outputs_path,
         output_df=output_df,
         class_list_path=class_list_path,
         patches_path=patches_path,
         gpt_response_type=gpt_response_type)
 
     descriptions, labels, predictions, logits = get_output_arrays(
-        outputs_path=outputs_path_pickle,
+        outputs_path=pickle_outputs_path,
         output_df=output_df,
         class_list_path=class_list_path,
         patches_path=patches_path,
@@ -210,7 +183,8 @@ if __name__ == "__main__":
     print("Recall: {:.3f}".format(recall))
 
     # Confusion matrix
-    cmat_labels = sorted(list(set(labels)))
+    cmat_labels = class_list
+    
     cmat_predictions = sorted(list(set(predictions)))
     if len(cmat_predictions) != len(cmat_labels):
         cmat_labels.append('None')
@@ -221,15 +195,36 @@ if __name__ == "__main__":
     
     # Read class list for labels, if any 'None's, add to class list
     
-    if len(np.unique(labels)) != len(class_list) or len(np.unique(predictions)) != len(class_list):
-        class_list.append('None')
+    # if len(np.unique(labels)) != len(class_list) or len(np.unique(predictions)) != len(class_list):
+    #     class_list.append('None')
 
     try:
-        disp = metrics.ConfusionMatrixDisplay(cmat, display_labels=class_list)
-        disp.plot()
-        cmat_save_path = os.path.join(os.path.dirname(outputs_path_pickle), 'cmat.png')
+        # If masked, replace the cmat labels with true labels for display
+        if os.path.exists(label_dictionary_path):
+            label_dictionary = read_file(label_dictionary_path)
+            for idx, label in enumerate(cmat_labels):
+                if label in label_dictionary:
+                    cmat_labels[idx] = label_dictionary[label]
+        disp = metrics.ConfusionMatrixDisplay(
+            cmat, 
+            display_labels=cmat_labels)
+        disp.plot(xticks_rotation=80)
+        plt.tight_layout()
+        cmat_save_path = os.path.join(os.path.dirname(pickle_outputs_path), 'cmat.png')
         plt.savefig(cmat_save_path)
     except Exception as e:
         print("Unable to make confusion matrix: {}".format(e))
+
+
+if __name__ == "__main__":
+    # class_mode = 'categories'  # 'classes' or 'categories'
+    # description_mode = 'combined'  # 'combined' or 'separate'
+    data_dir = 'data/data_splits/imagenet_captions/filter_lang_clean_html/top_20_classes/imagenet_captions_all_top_20/'  # Necessary for list of classes
+    pickle_outputs_path = 'saved/3_shot/use_system/imagenet_captions/imagenet_captions_all_top_20/title_column/20_classes/mask_alpha_lower/gpt-35-allison/multi_class/prediction/50_10_40/gpt_outputs.pickle'
+    
+    process(
+        data_dir=data_dir,
+        pickle_outputs_path=pickle_outputs_path
+    )
     # disp.plot()
     # plt.show()
