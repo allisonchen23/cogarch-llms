@@ -106,6 +106,20 @@ def split_csvs(csv_path,
 
     return train_df, val_df, test_df, unique_class_names
 
+def get_data_split_dir(csv_path, dataset_id):
+    '''
+    Given path to original CSV, return path to directory where CSVs per split are found
+
+    '''
+    if 'data_splits' in csv_path:
+        restore_dir = os.path.dirname(csv_path)
+    elif 'data/' in csv_path: # if in 'data' directory, copy subdirectory
+        relative_path = csv_path.split('data/', maxsplit=1)[1]
+        restore_dir = os.path.join('data', 'data_splits', relative_path.split('.')[0])
+    else:
+        restore_dir = os.path.join('data', 'data_splits', dataset_id)
+    return restore_dir
+
 def get_data_split(csv_path,
                    split_percents,
                    class_name_column,
@@ -120,13 +134,17 @@ def get_data_split(csv_path,
         csv_path : str
             path to full CSVs
     '''
-    if 'data_splits' in csv_path:
-        restore_dir = os.path.dirname(csv_path)
-    elif 'data/' in csv_path: # if in 'data' directory, copy subdirectory
-        relative_path = csv_path.split('data/', maxsplit=1)[1]
-        restore_dir = os.path.join('data', 'data_splits', relative_path.split('.')[0])
-    else:
-        restore_dir = os.path.join('data', 'data_splits', dataset_id)
+    # if 'data_splits' in csv_path:
+    #     restore_dir = os.path.dirname(csv_path)
+    # elif 'data/' in csv_path: # if in 'data' directory, copy subdirectory
+    #     relative_path = csv_path.split('data/', maxsplit=1)[1]
+    #     restore_dir = os.path.join('data', 'data_splits', relative_path.split('.')[0])
+    # else:
+    #     restore_dir = os.path.join('data', 'data_splits', dataset_id)
+    restore_dir = get_data_split_dir(
+        csv_path=csv_path,
+        dataset_id=dataset_id
+    )
     ensure_dir(restore_dir)
 
     split_str = ''
@@ -552,6 +570,18 @@ def k_shot_gpt_prompting(csv_path,
         seed=seed,
         overwrite=False)
 
+    # Get list of bad test idxs
+    data_split_dir = get_data_split_dir(
+        csv_path=csv_path,
+        dataset_id=dataset_id
+    )
+    omit_test_idxs_path = os.path.join(data_split_dir, 'omit_test_idxs.txt')
+    if os.path.exists(omit_test_idxs_path):
+        omit_test_idxs = read_file(omit_test_idxs_path)
+        # Convert values from str -> int and make into a set
+        omit_test_idxs = set([int(i) for i in omit_test_idxs]) 
+    else:
+        omit_test_idxs = set()
     # Get unique classes
     # unique_class_names = sorted(list(set(train_df['class_name'].to_list())))
     class_idx_dict = list_to_dict(unique_class_names)
@@ -563,8 +593,9 @@ def k_shot_gpt_prompting(csv_path,
     elif len(mask_class_mode) == 1:
         mask_str = 'mask_{}'.format(mask_class_mode[0])
     else:
-        mask_str = '_'.join(mask_class_mode)
-        mask_str = 'mask_{}'.format(mask_str)
+        # mask_str = '_'.join(mask_class_mode)
+        # mask_str = 'mask_{}'.format(mask_str)
+        mask_str = 'mask_custom'
     save_dir = os.path.join(
         'saved',
         '{}_shot'.format(k),
@@ -630,7 +661,7 @@ def k_shot_gpt_prompting(csv_path,
     # Save dictionary from masked_label -> original class name
     label_dictionary_save_path = os.path.join(save_dir, 'label_dictionary.json')
     write_file(reverse_label_dictionary, label_dictionary_save_path)
-    
+
     # Shuffle tags
     if shuffle_tags_mode == 'random':
         k_shot_train_df = shuffle_tags_fn(
@@ -730,11 +761,14 @@ def k_shot_gpt_prompting(csv_path,
         test_label = label_dictionary[test_df['class_name'].iloc[sample_idx]]
         # if mask_class_mode:
         #     test_label = str(class_idx_dict[test_label])
-        # Skip if we already have the output saved
+
+        # Skip if we already have the output saved or it is blacklisted
         if (sample_idx, test_description) in outputs_dictionary:
             informal_log("Sample {} already tested".format(sample_idx), log_path)
             continue
-
+        elif sample_idx in omit_test_idxs:
+            informal_log("Sample {} omitted".format(sample_idx))
+            continue
         # Update counter
         counter += 1
         # Log
@@ -742,46 +776,47 @@ def k_shot_gpt_prompting(csv_path,
             informal_log('Sample {}/{}: Index {} ({}): {}'.format(counter, n_test, sample_idx, test_label, test_description), log_path)
         
         if gpt_prompt_mode == 'single_class':
-            sample_probability_array = []
-            for prompt in tqdm(test_sample_prompt):
-                message = gpt_utils.build_messages(
-                    strings=[prompt],
-                    gpt_model=gpt_model)
-                if debug:
-                    probability = 0.0
-                else:
-                    # If unsucessful request (probably rate limit), wait and try again
-                    try:
-                        response = gpt_utils.submit_request_multi_tries(
-                            n_attempts=n_attempts,
-                            sleep_buffer=sleep_buffer,
-                            azure=azure,
-                            messages=message,
-                            model=gpt_model,
-                            temperature=temperature,
-                            log_path=log_path
-                        )
-                    except Exception as e:
-                        informal_log("{} See log for details".format(e), log_path)
-                        return
+            raise ValueError("{} gpt prompt mode no longer supported".format(gpt_prompt_mode))
+            # sample_probability_array = []
+            # for prompt in tqdm(test_sample_prompt):
+            #     message = gpt_utils.build_messages(
+            #         strings=[prompt],
+            #         gpt_model=gpt_model)
+            #     if debug:
+            #         probability = 0.0
+            #     else:
+            #         # If unsucessful request (probably rate limit), wait and try again
+            #         try:
+            #             response = gpt_utils.submit_request_multi_tries(
+            #                 n_attempts=n_attempts,
+            #                 sleep_buffer=sleep_buffer,
+            #                 azure=azure,
+            #                 messages=message,
+            #                 model=gpt_model,
+            #                 temperature=temperature,
+            #                 log_path=log_path
+            #             )
+            #         except Exception as e:
+            #             informal_log("{} See log for details".format(e), log_path)
+            #             return
 
-                    time.sleep(sleep_buffer)
-                    probability = gpt_utils.get_response_strings(
-                        response,
-                        gpt_model=gpt_model)[0]
-                    try:
-                        probability = float(probability)
-                    except:
-                        pass
-                    sample_probability_array.append(probability)
-            if len(sample_probability_array) == n_classes:
-                outputs_dictionary[(sample_idx, test_description)] = {
-                    'idx': sample_idx,
-                    'label': test_label,
-                    'logits': sample_probability_array
-                }
-            else:
-                informal_log("Sample {} has incomplete probability array ({} elements).".format(sample_idx, len(sample_probability_array)), log_path)
+            #         time.sleep(sleep_buffer)
+            #         probability = gpt_utils.get_response_strings(
+            #             response,
+            #             gpt_model=gpt_model)[0]
+            #         try:
+            #             probability = float(probability)
+            #         except:
+            #             pass
+            #         sample_probability_array.append(probability)
+            # if len(sample_probability_array) == n_classes:
+            #     outputs_dictionary[(sample_idx, test_description)] = {
+            #         'idx': sample_idx,
+            #         'label': test_label,
+            #         'logits': sample_probability_array
+            #     }
+            # else:
+            #     informal_log("Sample {} has incomplete probability array ({} elements).".format(sample_idx, len(sample_probability_array)), log_path)
         elif gpt_prompt_mode == 'multi_class':
             # Each test_sample_prompt is a string
             assert type(test_sample_prompt) == list
@@ -803,6 +838,15 @@ def k_shot_gpt_prompting(csv_path,
                         log_path=log_path
                     )
                 except Exception as e:
+                    # Prompt filtering error
+                    if 'filter' in str(e) and 'modify' in str(e):
+                        print("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
+                            sample_idx, test_sample_prompt)
+                        )
+                        counter -=1 # decrement counter 
+                        omit_test_idxs.add(sample_idx)  # add to blacklisted test idxs
+                        continue
+                    # Reaching here means a different type of error
                     informal_log('{} See log for details.'.format(e), log_path)
                     return
 
@@ -828,14 +872,16 @@ def k_shot_gpt_prompting(csv_path,
         else:
             raise ValueError("Prompt mode {} not supported.".format(gpt_prompt_mode))
 
-
+        # Periodically save outputs and blacklisted test idxs
         if trial_idx % save_frequency == 0:
             write_file(outputs_dictionary, outputs_save_path, overwrite=True)
+            write_file(list(omit_test_idxs), omit_test_idxs_path, overwrite=True)
 
         # Stopping condition
         if counter >= n_test:
             break
     # When finished, save again
     write_file(outputs_dictionary, outputs_save_path, overwrite=True)
+    write_file(list(omit_test_idxs), omit_test_idxs_path, overwrite=True)
     informal_log("Completed GPT prompting for {} test samples. Saved outputs to {}".format(n_test, outputs_save_path))
 

@@ -73,8 +73,11 @@ def write_lists(texts, filepath):
     '''
 
     with open(filepath, 'w') as o:
-        for idx in range(len(texts)):
-            o.write(texts[idx] + '\n')
+        for idx, text in enumerate(texts):
+            # if integer, convert to string to write
+            if type(text) == int:
+                text = str(text)
+            o.write(text + '\n')
 
 def append_lists(filepath, paths):
     '''

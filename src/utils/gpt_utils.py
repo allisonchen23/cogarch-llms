@@ -161,6 +161,7 @@ def submit_request_multi_tries(n_attempts,
     
     successful_request = False
     attempt_ctr = 0
+    exception = None
     while not successful_request and attempt_ctr < n_attempts:
         attempt_ctr += 1
         try:
@@ -177,9 +178,11 @@ def submit_request_multi_tries(n_attempts,
             return response
         except Exception as e:
             informal_log(e, log_path)
+            exception = e
             time.sleep(sleep_buffer)
     if not successful_request:
-        raise ValueError("Aborting. {} failed GPT request attempts.".format(n_attempts))
+        raise ValueError("Aborting. {} failed GPT request attempts. Most recent error: '{}'".format(
+            n_attempts, exception))
     
 
     
