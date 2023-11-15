@@ -170,6 +170,17 @@ def process(data_dir,
         patches_path=patches_path,
         gpt_response_type=gpt_response_type)
     
+    # Map labels and predictions from masked -> true classes
+    if os.path.exists(label_dictionary_path):
+        label_dictionary = read_file(label_dictionary_path)
+        labels = [label_dictionary[label] for label in labels]
+        predictions = [pred if pred not in label_dictionary else label_dictionary[pred] for pred in predictions]
+     # If masked, replace the cmat labels with true labels for display
+    # if os.path.exists(label_dictionary_path):
+    #     label_dictionary = read_file(label_dictionary_path)
+    #     for idx, label in enumerate(cmat_labels):
+    #         if label in label_dictionary:
+    #             cmat_labels[idx] = label_dictionary[label]
     class_list = sorted(list(set(labels)))
 
     accuracy = metrics.accuracy_score(labels, predictions)
@@ -186,7 +197,8 @@ def process(data_dir,
     cmat_labels = class_list
     
     cmat_predictions = sorted(list(set(predictions)))
-    if len(cmat_predictions) != len(cmat_labels):
+    # if len(cmat_predictions) != len(cmat_labels):
+    if 'None' in set(cmat_predictions):
         cmat_labels.append('None')
     cmat = metrics.confusion_matrix(labels, predictions, labels=cmat_labels)
 
@@ -199,12 +211,6 @@ def process(data_dir,
     #     class_list.append('None')
 
     try:
-        # If masked, replace the cmat labels with true labels for display
-        if os.path.exists(label_dictionary_path):
-            label_dictionary = read_file(label_dictionary_path)
-            for idx, label in enumerate(cmat_labels):
-                if label in label_dictionary:
-                    cmat_labels[idx] = label_dictionary[label]
         disp = metrics.ConfusionMatrixDisplay(
             cmat, 
             display_labels=cmat_labels)
@@ -219,8 +225,8 @@ def process(data_dir,
 if __name__ == "__main__":
     # class_mode = 'categories'  # 'classes' or 'categories'
     # description_mode = 'combined'  # 'combined' or 'separate'
-    data_dir = 'data/data_splits/imagenet_captions/filter_lang_clean_html/top_20_classes/imagenet_captions_all_top_20/'  # Necessary for list of classes
-    pickle_outputs_path = 'saved/3_shot/use_system/imagenet_captions/imagenet_captions_all_top_20/title_column/20_classes/mask_alpha_lower/gpt-35-allison/multi_class/prediction/50_10_40/gpt_outputs.pickle'
+    data_dir = 'data/data_splits/imagenet_captions/filter_lang_clean_html/10_birds/10_birds_imagenet_captions_all'  # Necessary for list of classes
+    pickle_outputs_path = 'saved/3_shot/use_system/imagenet_captions/10_birds_imagenet_captions_all/description_column/10_classes/mask_custom/gpt-35-allison/multi_class/prediction/50_10_40/gpt_outputs.pickle'
     
     process(
         data_dir=data_dir,
