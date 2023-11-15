@@ -582,10 +582,11 @@ def k_shot_gpt_prompting(csv_path,
         omit_test_idxs = set([int(i) for i in omit_test_idxs]) 
     else:
         omit_test_idxs = set()
-    # Get unique classes
-    # unique_class_names = sorted(list(set(train_df['class_name'].to_list())))
+
+    # Make dictionary of unique classes to index
     class_idx_dict = list_to_dict(unique_class_names)
     n_classes = len(unique_class_names)
+    
 
     # Make save directory
     if len(mask_class_mode) == 0:
@@ -614,11 +615,12 @@ def k_shot_gpt_prompting(csv_path,
     if debug:
         save_dir = os.path.join('debug', save_dir)
     
-    # Check if preprocessing has already been done
+    # Check if post-processing has already been done
     if os.path.exists(os.path.join(save_dir, 'cmat.png')):
         raise ValueError("Looks like directory {} has already been post-processed. If you wish to overwrite results, remove file 'cmat.png'. Otherwise provide new save directory.".format(
             save_dir
         ))
+    # Create save directory and log file
     ensure_dir(save_dir)
     log_dir = os.path.join(save_dir, 'logs')
     ensure_dir(log_dir)
@@ -628,7 +630,10 @@ def k_shot_gpt_prompting(csv_path,
         log_path = os.path.join(log_dir, '{}.txt'.format(datetime.now().strftime('%m%d%Y_%H%M%S')))
     informal_log("Created save directory at {}".format(save_dir), log_path)
 
-
+    # Save unique classes in save_dir
+    unique_classes_save_path = os.path.join(save_dir, 'classes.txt')
+    write_file(unique_class_names, unique_classes_save_path, overwrite=True)
+    
     # Obtain k-samples per class from training
     if random_sample_k_mode == 'seed':
         k_shot_train_df = get_k_samples(

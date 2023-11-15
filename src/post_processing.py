@@ -35,7 +35,7 @@ def _string_to_probability_array(string, n_classes):
             continue
 
 def _make_output_df(outputs_path,
-                    save=True):
+                    save_path=None):
     outputs = read_file(outputs_path)
     df_data = []
     for (sample_idx, description), metadata in outputs.items():
@@ -44,8 +44,7 @@ def _make_output_df(outputs_path,
         df_data.append(metadata)
     
     df = pd.DataFrame(df_data)
-    if save:
-        save_path = outputs_path.replace('.pickle', '.csv')
+    if save_path is not None:
         write_file(df, save_path, overwrite=True)
     return df
 
@@ -128,6 +127,23 @@ def get_output_arrays(outputs_path,
     else:
         raise ValueError("Prompt mode '{}' not supported".format(gpt_response_type))
 
+def map_labels(output_df,
+               label_dictionary):
+    '''
+    Given output dataframe from _make_output_df() and the mapping of masked -> true labels,
+        add columns for true label and true predictions
+    '''
+    def _get_label(masked_label):
+        if masked_label in label_dictionary:
+            return label_dictionary[masked_label]
+        else:
+            return 'None'
+    true_labels = output_df['label'].map(lambda x: _get_label(x))
+    true_predictions = output_df['prediction'].map(lambda x: _get_label(x))
+    output_df['orig_label'] = true_labels
+    output_df['orig_prediction'] = true_predictions
+    return output_df
+
 def process(data_dir,
             pickle_outputs_path):
     # if '/classes/' in pickle_outputs_path or '6_classes' in pickle_outputs_path:
@@ -141,7 +157,9 @@ def process(data_dir,
     outputs_path_json = os.path.join(output_dir, 'gpt_outputs.json')
     patches_path = os.path.join(output_dir, 'patches.json')
     label_dictionary_path = os.path.join(output_dir, 'label_dictionary.json')
-    class_list_path = os.path.join(data_dir, 'classes.txt')
+    class_list_path = os.path.join(output_dir, 'classes.txt')
+    if not os.path.exists(class_list_path):
+        class_list_path = os.path.join(data_dir, 'classes.txt')
 
     # class_list = read_file(class_list_path)
     # allow_none = True
@@ -155,7 +173,10 @@ def process(data_dir,
     # print("Class mode: {}".format(class_mode))
     # if allow_none:
     #     class_list.insert(-1, 'None')
-    output_df = _make_output_df(outputs_path=pickle_outputs_path)
+    output_df_save_path = pickle_outputs_path.replace('.pickle', '.csv')
+    output_df = _make_output_df(
+        outputs_path=pickle_outputs_path,
+        save_path=output_df_save_path)
     patch_dirty_outputs(
         outputs_path=pickle_outputs_path,
         output_df=output_df,
@@ -221,10 +242,15 @@ def process(data_dir,
     except Exception as e:
         print("Unable to make confusion matrix: {}".format(e))
 
+    # Add true labels and predictions to output_df
+    output_df = map_labels(
+        output_df=output_df,
+        label_dictionary=label_dictionary
+    )
+    write_file(output_df, output_df_save_path, overwrite=True)
+
 
 if __name__ == "__main__":
-    # class_mode = 'categories'  # 'classes' or 'categories'
-    # description_mode = 'combined'  # 'combined' or 'separate'
     data_dir = 'data/data_splits/imagenet_captions/filter_lang_clean_html/10_birds/10_birds_imagenet_captions_all'  # Necessary for list of classes
     pickle_outputs_path = 'saved/3_shot/use_system/imagenet_captions/10_birds_imagenet_captions_all/description_column/10_classes/mask_custom/gpt-35-allison/multi_class/prediction/50_10_40/gpt_outputs.pickle'
     
@@ -232,5 +258,3 @@ if __name__ == "__main__":
         data_dir=data_dir,
         pickle_outputs_path=pickle_outputs_path
     )
-    # disp.plot()
-    # plt.show()
