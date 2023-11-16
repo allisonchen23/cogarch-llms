@@ -16,7 +16,9 @@ python gpt_few_shot_fav.py \
 --gpt_prompt_mode multi_class \
 --gpt_response_type prediction \
 --gpt_model gpt-35-allison \
---mask_class_mode alpha_lower \
 --experiment_id imagenet_captions \
 --n_test 100 \
+--debug \
+--mask_class_mode oj ovistshing sloutly reede philitzes matcutious forminsting bithe bumbleaniston wattucturic camewho cholograilest eccenblim merint rewattler og rentatter hioffpo addictionary tribop \
+
 
