@@ -48,9 +48,19 @@ def _make_output_df(outputs_path,
         write_file(df, save_path, overwrite=True)
     return df
 
-def patch_dirty_outputs(outputs_path,
-                        output_df,
-                        class_list_path,
+def _effectively_none(output):
+    output = output.lower()
+    if "it is not possible" in output:
+        return True
+    elif "this description is not" in output:
+        return True
+    elif "it's unclear" in output:
+        return True
+    elif 'none' in output:
+        return True
+    return False
+
+def patch_dirty_outputs(output_df,
                         patches_path,
                         gpt_response_type='prediction'):
     '''
@@ -63,20 +73,42 @@ def patch_dirty_outputs(outputs_path,
     if os.path.exists(patches_path):
         patches = read_file(patches_path)
     else:
-        patches = {}
+        patches = {'None': 'None'}
 
+    n_patches_added = 0
     if gpt_response_type == 'prediction':
         for prediction in output_df['prediction'].to_list():
-            if prediction not in labels_set and prediction not in patches:
-                patches[prediction] = ""
+            
+            if prediction not in labels_set:
+                # Replace all the 'It is not possible' and similars with 'None'
+                if _effectively_none(prediction):
+                    output_df['prediction'] = output_df['prediction'].replace(
+                        to_replace=prediction,
+                        value='None'
+                    )
+                    
+                elif prediction not in patches:
+                    patches[prediction] = ""
+                    n_patches_added += 1
 
+        # If there are empty values in patches, alert user
+        if '' in patches.values():
+            write_file(patches, patches_path, overwrite=True)
+            raise Exception("patches contains unmapped keys. User input required".format(n_patches_added))
+        # If no empty values, go ahead and replace them
+        else:
+            for to_replace, value in patches.items():
+                output_df['prediction'] = output_df['prediction'].replace(
+                    to_replace=to_replace,
+                    value=value)
     else:
         raise ValueError("Prompt mode '{}' not supported".format(gpt_response_type))
     # Write patches to file
     write_file(patches, patches_path, overwrite=True)
 
-def get_output_arrays(outputs_path,
-                      output_df,
+    return output_df
+
+def get_output_arrays(output_df,
                       class_list_path,
                       patches_path,
                       gpt_response_type='prediction',
@@ -144,8 +176,8 @@ def map_labels(output_df,
     output_df['orig_prediction'] = true_predictions
     return output_df
 
-def process(data_dir,
-            pickle_outputs_path):
+def process(pickle_outputs_path,
+            data_dir=None):
     # if '/classes/' in pickle_outputs_path or '6_classes' in pickle_outputs_path:
     #     class_mode = 'classes'
     # elif '/categories/' in pickle_outputs_path or '3_classes' in pickle_outputs_path:
@@ -159,6 +191,7 @@ def process(data_dir,
     label_dictionary_path = os.path.join(output_dir, 'label_dictionary.json')
     class_list_path = os.path.join(output_dir, 'classes.txt')
     if not os.path.exists(class_list_path):
+        assert data_dir is not None, "No file found at {} and no data_dir passed in".format(class_list_path)
         class_list_path = os.path.join(data_dir, 'classes.txt')
 
     # class_list = read_file(class_list_path)
@@ -177,15 +210,13 @@ def process(data_dir,
     output_df = _make_output_df(
         outputs_path=pickle_outputs_path,
         save_path=output_df_save_path)
-    patch_dirty_outputs(
-        outputs_path=pickle_outputs_path,
+    output_df = patch_dirty_outputs(
         output_df=output_df,
-        class_list_path=class_list_path,
+        # class_list_path=class_list_path,
         patches_path=patches_path,
         gpt_response_type=gpt_response_type)
 
     descriptions, labels, predictions, logits = get_output_arrays(
-        outputs_path=pickle_outputs_path,
         output_df=output_df,
         class_list_path=class_list_path,
         patches_path=patches_path,
@@ -251,10 +282,10 @@ def process(data_dir,
 
 
 if __name__ == "__main__":
-    data_dir = 'data/data_splits/imagenet_captions/filter_lang_clean_html/10_birds/10_birds_imagenet_captions_all'  # Necessary for list of classes
-    pickle_outputs_path = 'saved/3_shot/use_system/imagenet_captions/10_birds_imagenet_captions_all/description_column/10_classes/mask_custom/gpt-35-allison/multi_class/prediction/50_10_40/gpt_outputs.pickle'
+    data_dir = None #'data/data_splits/imagenet_captions/filter_lang_clean_html/10_birds/10_birds_imagenet_captions_all'  # Necessary for list of classes
+    pickle_outputs_path = 'debug/saved/3_shot/use_system/imagenet_captions/imagenet_captions_all_top_20/tags_column/20_classes/mask_custom/gpt-35-allison/multi_class/prediction/50_10_40/gpt_outputs.pickle'
     
     process(
-        data_dir=data_dir,
-        pickle_outputs_path=pickle_outputs_path
+        pickle_outputs_path=pickle_outputs_path,
+        data_dir=data_dir
     )

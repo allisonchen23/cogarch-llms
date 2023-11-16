@@ -324,12 +324,14 @@ def _make_multi_class_train_prompt(train_samples_df,
     # Build instructions
     
     instructions = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} classes: {}. '.format(
-        n_classes, list(label_dictionary.values()))
+        n_classes, list(label_dictionary.values()) + ['None'])
     
     if response_type == 'prediction':
-        instructions += 'When presented with a new image description, predict the most probable class label.'
+        instructions += 'When presented with a new image description, predict the most probable class label. '
+        instructions += "If you are unsure, output the word'None'."
     elif response_type == 'probability_array':
-        instructions += 'When presented with a new image description, return a probability array with the likelihood that the new description belongs to each class.'
+        raise ValueError("Response type {} no longer supported".format(response_type))
+        # instructions += 'When presented with a new image description, return a probability array with the likelihood that the new description belongs to each class.'
     # Append instructions
     strings.append(instructions)
     roles.append('system')
@@ -506,9 +508,9 @@ def k_shot_gpt_prompting(csv_path,
                          n_attempts=3,
                          experiment_id='',
                          overwrite=False,
-                         debug=False):
+                         debug=False,
+                         no_gpt=False):
     '''
-
     Arg(s):
         csv_path : str
             path to raw data CSV
@@ -831,7 +833,7 @@ def k_shot_gpt_prompting(csv_path,
                     gpt_model=gpt_model)
             # message = gpt_utils.build_messages(strings=[test_sample_prompt])
 
-            if debug:
+            if no_gpt:
                 prediction = 'N/A'
             else:
                 try:
@@ -860,7 +862,7 @@ def k_shot_gpt_prompting(csv_path,
                     response,
                     gpt_model=gpt_model)[0]
 
-            if not debug:
+            if not no_gpt:
                 if gpt_response_type == 'prediction':
                     outputs_dictionary[(sample_idx, test_description)] = {
                         'idx': sample_idx,

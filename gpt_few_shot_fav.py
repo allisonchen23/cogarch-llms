@@ -11,7 +11,6 @@ if __name__ == "__main__":
 
     parser.add_argument('--mode', type=str, default='prompt', help="Choose one of 'prompt' or 'split_data'")
     parser.add_argument('--csv_path', type=str, required=True, help='Path to CSV')
-    parser.add_argument('--debug', action='store_true', help='If set, do not send OpenAI requests')
     parser.add_argument('--n_test', type=int, default=None, help='Number of samples to prompt GPT with')
     parser.add_argument('--mask_class_mode', type=str, nargs='+', default=[],
         help='If set, mask out class name in prompts')
@@ -28,6 +27,8 @@ if __name__ == "__main__":
         help='String to add to save path if desired to have experiment IDs')
     parser.add_argument('--overwrite', action='store_true', default=False,
         help='If set to true, overwrite prompts')
+    parser.add_argument('--debug', action='store_true', help='If set, create debug directory')
+    parser.add_argument('--no_gpt', action='store_true', help='If set, do not send OpenAI requests')
     
     args = parser.parse_args()
     # Parameters for data
@@ -70,9 +71,8 @@ if __name__ == "__main__":
     # seed = 0
 
     experiment_id = args.experiment_id
-    debug = args.debug
-    if debug:
-        n_test = 1
+    if args.debug and args.n_test > 10:
+        n_test = 10
     else:
         n_test = args.n_test
 
@@ -114,6 +114,7 @@ if __name__ == "__main__":
             seed=args.seed,
             experiment_id=experiment_id,
             overwrite=args.overwrite,
-            debug=debug)
+            debug=args.debug,
+            no_gpt=args.no_gpt)
     else:
         raise ValueError("Mode {} not supported".format(args.mode))
