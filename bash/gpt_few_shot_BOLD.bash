@@ -9,7 +9,7 @@
 #SBATCH -e slurm_logs/%j_%x_err.txt         # send stderr to errfile
 #SBATCH -t 72:00:00           # time requested in hour:minute:second
 
-python gpt_few_shot_fav.py \
+python run_gpt_few_shot.py \
 --mode prompt \
 --csv_path data/data_splits/tags/BOLD5k/bird_clothing_dog_feline_food_insect_musical_instrument_primate_wheeled_vehicle.csv \
 --gpt_prompt_mode multi_class \

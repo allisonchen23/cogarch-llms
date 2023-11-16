@@ -2,25 +2,26 @@ import argparse
 import os, sys
 sys.path.insert(0, 'src')
 
-
-sys.path.insert(0, 'src')
+from utils import utils
 from gpt_few_shot import get_data_split, k_shot_gpt_prompting
+from post_processing import process
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
 
     parser.add_argument('--mode', type=str, default='prompt', help="Choose one of 'prompt' or 'split_data'")
     parser.add_argument('--csv_path', type=str, required=True, help='Path to CSV')
-    parser.add_argument('--debug', action='store_true', help='If set, do not send OpenAI requests')
     parser.add_argument('--n_test', type=int, default=None, help='Number of samples to prompt GPT with')
     parser.add_argument('--mask_class_mode', type=str, nargs='+', default=[],
         help='If set, mask out class name in prompts')
+    parser.add_argument('--mask_class_seed', type=int, default=0, help='Seed for reproducibility for selecting class name')
     parser.add_argument('--text_column', type=str, default='description',
         help="Name of column to pull text descriptions. Default: 'description'")
     parser.add_argument('--gpt_prompt_mode', type=str, default='single_class',
         help='Single or multi-class training prompts (default: single)')
     parser.add_argument('--gpt_response_type', type=str, default='prediction',
         help='GPT response type (either \'prediction\' or \'probability_array\')')
+    # parser.add_argument('--prompt_none', action='store_true', help="If set, prompt GPT to predict 'None' if unsure.")
     parser.add_argument('--gpt_model', type=str, default='gpt-35-allison',
         help="Name of GPT model. Choose from ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']")
     parser.add_argument('--seed', type=int, default=0, help='Seed for reproducibility')
@@ -28,6 +29,8 @@ if __name__ == "__main__":
         help='String to add to save path if desired to have experiment IDs')
     parser.add_argument('--overwrite', action='store_true', default=False,
         help='If set to true, overwrite prompts')
+    parser.add_argument('--debug', action='store_true', help='If set, create debug directory')
+    parser.add_argument('--no_gpt', action='store_true', help='If set, do not send OpenAI requests')
     
     args = parser.parse_args()
     # Parameters for data
@@ -53,12 +56,14 @@ if __name__ == "__main__":
     if args.gpt_prompt_mode == 'single_class':
         args.gpt_response_type = 'probability_array'
 
+    # assert args.prompt_none  # for now, always prompt none
+    prompt_none = True
     # GPT API related parameters
     azure = True
     assert args.gpt_model in ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']
 
     if 'gpt-35' in args.gpt_model:
-        sleep_buffer = 0.25
+        sleep_buffer = 0.2
     else:
         sleep_buffer = 2
     temperature = 0
@@ -70,9 +75,8 @@ if __name__ == "__main__":
     # seed = 0
 
     experiment_id = args.experiment_id
-    debug = args.debug
-    if debug:
-        n_test = 1
+    if args.debug and args.n_test > 10:
+        n_test = 10
     else:
         n_test = args.n_test
 
@@ -87,7 +91,7 @@ if __name__ == "__main__":
             overwrite=True)
 
     elif args.mode == 'prompt':
-        k_shot_gpt_prompting(
+        outputs_save_path = k_shot_gpt_prompting(
             csv_path=csv_path,
             split_percents=split_percents,
             class_name_column=class_name_column,
@@ -96,6 +100,7 @@ if __name__ == "__main__":
             k=k,
             random_sample_k_mode=random_sample_k_mode,
             mask_class_mode=args.mask_class_mode,
+            mask_class_seed=args.mask_class_seed,
             azure=azure,
             dataset_id=dataset_id,
             shuffle_tags_mode=shuffle_tags_mode,
@@ -104,6 +109,7 @@ if __name__ == "__main__":
             gpt_prompt_mode=args.gpt_prompt_mode,
             # description_mode=description_mode,
             gpt_response_type=args.gpt_response_type,
+            prompt_none=prompt_none,
             # GPT parameters
             gpt_model=args.gpt_model,
             sleep_buffer=sleep_buffer,
@@ -114,6 +120,11 @@ if __name__ == "__main__":
             seed=args.seed,
             experiment_id=experiment_id,
             overwrite=args.overwrite,
-            debug=debug)
+            debug=args.debug,
+            no_gpt=args.no_gpt)
+        
+        process(
+            pickle_outputs_path=outputs_save_path
+        )
     else:
         raise ValueError("Mode {} not supported".format(args.mode))

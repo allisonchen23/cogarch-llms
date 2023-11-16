@@ -48,9 +48,21 @@ def _make_output_df(outputs_path,
         write_file(df, save_path, overwrite=True)
     return df
 
-def patch_dirty_outputs(outputs_path,
-                        output_df,
-                        class_list_path,
+def _effectively_none(output):
+    output = output.lower()
+    if "it is not possible" in output:
+        return True
+    elif "this description is not" in output:
+        return True
+    elif "it's unclear" in output:
+        return True
+    elif "it is difficult" in output:
+        return True
+    elif 'none' in output:
+        return True
+    return False
+
+def patch_dirty_outputs(output_df,
                         patches_path,
                         gpt_response_type='prediction'):
     '''
@@ -63,20 +75,43 @@ def patch_dirty_outputs(outputs_path,
     if os.path.exists(patches_path):
         patches = read_file(patches_path)
     else:
-        patches = {}
-
+        patches = {'None': 'None'}
+    output_df['raw_prediction'] = output_df['prediction']
+    n_patches_added = 0
+    # output_df['patched_prediction'] = output_df['prediction']
     if gpt_response_type == 'prediction':
         for prediction in output_df['prediction'].to_list():
-            if prediction not in labels_set and prediction not in patches:
-                patches[prediction] = ""
+            
+            if prediction not in labels_set:
+                # Replace all the 'It is not possible' and similars with 'None'
+                if _effectively_none(prediction):
+                    output_df['prediction'] = output_df['prediction'].replace(
+                        to_replace=prediction,
+                        value='None'
+                    )
+                    
+                elif prediction not in patches:
+                    patches[prediction] = ""
+                    n_patches_added += 1
 
+        # If there are empty values in patches, alert user
+        if '' in patches.values():
+            write_file(patches, patches_path, overwrite=True)
+            raise Exception("patches contains unmapped keys. User input required".format(n_patches_added))
+        # If no empty values, go ahead and replace them
+        else:
+            for to_replace, value in patches.items():
+                output_df['prediction'] = output_df['prediction'].replace(
+                    to_replace=to_replace,
+                    value=value)
     else:
         raise ValueError("Prompt mode '{}' not supported".format(gpt_response_type))
     # Write patches to file
     write_file(patches, patches_path, overwrite=True)
 
-def get_output_arrays(outputs_path,
-                      output_df,
+    return output_df
+
+def get_output_arrays(output_df,
                       class_list_path,
                       patches_path,
                       gpt_response_type='prediction',
@@ -144,8 +179,32 @@ def map_labels(output_df,
     output_df['orig_prediction'] = true_predictions
     return output_df
 
-def process(data_dir,
-            pickle_outputs_path):
+def calculate_metrics(labels,
+                      predictions,
+                      class_list,
+                      metric_names=['accuracy', 'precision', 'recall'],
+                      metrics_save_path=None):
+    '''
+    Given outputs and predictions, calculate metrics and save
+    '''
+    metric_dict = {}
+    
+    if 'accuracy' in metric_names:
+        accuracy = metrics.accuracy_score(labels, predictions)
+        metric_dict['accuracy'] = accuracy
+    if 'precision' in metric_names:
+        precision = metrics.precision_score(labels, predictions, labels=class_list, average='weighted', zero_division=np.nan)
+        metric_dict['precision'] = precision
+    if 'recall' in metric_names:
+        recall = metrics.recall_score(labels, predictions, labels=class_list, average='weighted', zero_division=np.nan)
+        metric_dict['recall'] = recall
+
+    if metrics_save_path is not None:
+        write_file(metric_dict, metrics_save_path, overwrite=True)
+    return metric_dict
+
+def process(pickle_outputs_path,
+            data_dir=None):
     # if '/classes/' in pickle_outputs_path or '6_classes' in pickle_outputs_path:
     #     class_mode = 'classes'
     # elif '/categories/' in pickle_outputs_path or '3_classes' in pickle_outputs_path:
@@ -159,6 +218,7 @@ def process(data_dir,
     label_dictionary_path = os.path.join(output_dir, 'label_dictionary.json')
     class_list_path = os.path.join(output_dir, 'classes.txt')
     if not os.path.exists(class_list_path):
+        assert data_dir is not None, "No file found at {} and no data_dir passed in".format(class_list_path)
         class_list_path = os.path.join(data_dir, 'classes.txt')
 
     # class_list = read_file(class_list_path)
@@ -177,15 +237,13 @@ def process(data_dir,
     output_df = _make_output_df(
         outputs_path=pickle_outputs_path,
         save_path=output_df_save_path)
-    patch_dirty_outputs(
-        outputs_path=pickle_outputs_path,
+    output_df = patch_dirty_outputs(
         output_df=output_df,
-        class_list_path=class_list_path,
+        # class_list_path=class_list_path,
         patches_path=patches_path,
         gpt_response_type=gpt_response_type)
 
     descriptions, labels, predictions, logits = get_output_arrays(
-        outputs_path=pickle_outputs_path,
         output_df=output_df,
         class_list_path=class_list_path,
         patches_path=patches_path,
@@ -196,27 +254,12 @@ def process(data_dir,
         label_dictionary = read_file(label_dictionary_path)
         labels = [label_dictionary[label] for label in labels]
         predictions = [pred if pred not in label_dictionary else label_dictionary[pred] for pred in predictions]
-     # If masked, replace the cmat labels with true labels for display
-    # if os.path.exists(label_dictionary_path):
-    #     label_dictionary = read_file(label_dictionary_path)
-    #     for idx, label in enumerate(cmat_labels):
-    #         if label in label_dictionary:
-    #             cmat_labels[idx] = label_dictionary[label]
+
     class_list = sorted(list(set(labels)))
-
-    accuracy = metrics.accuracy_score(labels, predictions)
-    precision = metrics.precision_score(labels, predictions, labels=class_list, average='macro', zero_division=np.nan)
-    recall = metrics.recall_score(labels, predictions, labels=class_list, average='macro', zero_division=np.nan)
-
     n_samples = len(labels)
-    print("Total samples: {}".format(n_samples))
-    print("Accuracy: {:.3f}".format(accuracy))
-    print("Precision: {:.3f}".format(precision))
-    print("Recall: {:.3f}".format(recall))
 
     # Confusion matrix
     cmat_labels = class_list
-    
     cmat_predictions = sorted(list(set(predictions)))
     # if len(cmat_predictions) != len(cmat_labels):
     if 'None' in set(cmat_predictions):
@@ -226,6 +269,18 @@ def process(data_dir,
     n_cmat = np.sum(cmat)
     assert n_cmat == n_samples, "{}/{} samples accounted for in confusion matrix. Check patches.json".format(n_cmat, n_samples)
     
+    # Calculate metrics
+    metrics_save_path = os.path.join(output_dir, 'metrics.json')
+    metric_dict = calculate_metrics(
+        labels=labels,
+        predictions=predictions,
+        class_list=class_list,
+        metrics_save_path=metrics_save_path
+    )
+    # Print metrics
+    print("Total samples: {}".format(n_samples))
+    for metric, value in metric_dict.items():
+        print("{}: {:.3f}".format(metric, value))
     # Read class list for labels, if any 'None's, add to class list
     
     # if len(np.unique(labels)) != len(class_list) or len(np.unique(predictions)) != len(class_list):
@@ -251,10 +306,13 @@ def process(data_dir,
 
 
 if __name__ == "__main__":
-    data_dir = 'data/data_splits/imagenet_captions/filter_lang_clean_html/10_birds/10_birds_imagenet_captions_all'  # Necessary for list of classes
-    pickle_outputs_path = 'saved/3_shot/use_system/imagenet_captions/10_birds_imagenet_captions_all/description_column/10_classes/mask_custom/gpt-35-allison/multi_class/prediction/50_10_40/gpt_outputs.pickle'
-    
-    process(
-        data_dir=data_dir,
-        pickle_outputs_path=pickle_outputs_path
-    )
+    data_dir = None #'data/data_splits/imagenet_captions/filter_lang_clean_html/10_birds/10_birds_imagenet_captions_all'  # Necessary for list of classes
+    pickle_outputs_paths = [
+        'saved/3_shot/use_system/imagenet_captions/coarse/bird-building-clothing-container-cooking_utensil-electronic_equipment-game_equipment-insect-jewelry-musical_instrument/description_column/10_classes/prompt_none/mask_none/gpt-35-allison/multi_class/prediction/50_10_40/gpt_outputs.pickle'
+    ]
+
+    for path in pickle_outputs_paths:
+        process(
+            pickle_outputs_path=path,
+            data_dir=data_dir
+        )
