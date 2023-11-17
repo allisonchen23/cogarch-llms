@@ -18,7 +18,8 @@ from utils import gpt_utils
 from utils.data_utils import get_class_names
 
 # Constants
-FAKE_CLASS_LIST_PATH = os.path.join('data', 'fake_classes.txt')
+FAKE_CLASS_GPT_PATH = os.path.join('data', 'fake_words_gpt.txt')
+FAKE_CLASS_CUSTOM_PATH = os.path.join('data', 'fake_words_custom.txt')
 
 '''
 Train/val/test split functions
@@ -395,11 +396,15 @@ def _get_labels(unique_class_names,
             return list(string.ascii_lowercase)[:n_classes]
         elif mask_class_mode[0] == 'alpha_upper':
             return list(string.ascii_uppercase)[:n_classes]
-        elif mask_class_mode[0] == 'fake':
-            class_list = read_file(FAKE_CLASS_LIST_PATH)
+        elif 'fake' in mask_class_mode[0]:
+            if mask_class_mode[0] == 'fake_gpt':
+                class_list = read_file(FAKE_CLASS_GPT_PATH)
+            elif mask_class_mode[0] == 'fake_custom':
+                class_list = read_file(FAKE_CLASS_CUSTOM_PATH)
+            else:
+                raise ValueError("Unsupported masking mode '{}'".format(mask_class_mode[0]))
             rng = np.random.RandomState(mask_class_seed)
             return rng.choice(class_list, size=n_classes, replace=False)
-
         else:
             raise ValueError("Unsupported masking mode '{}'".format(mask_class_mode[0]))
     else:

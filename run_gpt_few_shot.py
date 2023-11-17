@@ -21,6 +21,7 @@ if __name__ == "__main__":
         help='Single or multi-class training prompts (default: single)')
     parser.add_argument('--gpt_response_type', type=str, default='prediction',
         help='GPT response type (either \'prediction\' or \'probability_array\')')
+    parser.add_argument('--prompt_none', action='store_true', help="If set, prompt GPT to predict 'None' if unsure.")
     parser.add_argument('--gpt_model', type=str, default='gpt-35-allison',
         help="Name of GPT model. Choose from ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']")
     parser.add_argument('--seed', type=int, default=0, help='Seed for reproducibility')
@@ -106,6 +107,7 @@ if __name__ == "__main__":
             gpt_prompt_mode=args.gpt_prompt_mode,
             # description_mode=description_mode,
             gpt_response_type=args.gpt_response_type,
+            prompt_none=args.prompt_none,
             # GPT parameters
             gpt_model=args.gpt_model,
             sleep_buffer=sleep_buffer,
