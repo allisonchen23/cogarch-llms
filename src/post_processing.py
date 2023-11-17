@@ -56,6 +56,8 @@ def _effectively_none(output):
         return True
     elif "it's unclear" in output:
         return True
+    elif "it is difficult" in output:
+        return True
     elif 'none' in output:
         return True
     return False
@@ -74,8 +76,9 @@ def patch_dirty_outputs(output_df,
         patches = read_file(patches_path)
     else:
         patches = {'None': 'None'}
-
+    output_df['raw_prediction'] = output_df['prediction']
     n_patches_added = 0
+    # output_df['patched_prediction'] = output_df['prediction']
     if gpt_response_type == 'prediction':
         for prediction in output_df['prediction'].to_list():
             
@@ -176,6 +179,29 @@ def map_labels(output_df,
     output_df['orig_prediction'] = true_predictions
     return output_df
 
+def calculate_metrics(labels,
+                      predictions,
+                      class_list,
+                      metric_names=['accuracy', 'precision', 'recall'],
+                      metrics_save_path=None):
+    '''
+    Given outputs and predictions, calculate metrics and save
+    '''
+    metric_dict = {}
+    if 'accuracy' in metric_names:
+        accuracy = metrics.accuracy_score(labels, predictions)
+        metric_dict['accuracy'] = accuracy
+    if 'precision' in metric_names:
+        precision = metrics.precision_score(labels, predictions, labels=class_list, average='macro', zero_division=np.nan)
+        metric_dict['precision'] = precision
+    if 'recall' in metric_names:
+        recall = metrics.recall_score(labels, predictions, labels=class_list, average='macro', zero_division=np.nan)
+        metric_dict['recall'] = recall
+
+    if metrics_save_path is not None:
+        write_file(metric_dict, metrics_save_path, overwrite=True)
+    return metric_dict
+
 def process(pickle_outputs_path,
             data_dir=None):
     # if '/classes/' in pickle_outputs_path or '6_classes' in pickle_outputs_path:
@@ -227,23 +253,20 @@ def process(pickle_outputs_path,
         label_dictionary = read_file(label_dictionary_path)
         labels = [label_dictionary[label] for label in labels]
         predictions = [pred if pred not in label_dictionary else label_dictionary[pred] for pred in predictions]
-     # If masked, replace the cmat labels with true labels for display
-    # if os.path.exists(label_dictionary_path):
-    #     label_dictionary = read_file(label_dictionary_path)
-    #     for idx, label in enumerate(cmat_labels):
-    #         if label in label_dictionary:
-    #             cmat_labels[idx] = label_dictionary[label]
+
     class_list = sorted(list(set(labels)))
-
-    accuracy = metrics.accuracy_score(labels, predictions)
-    precision = metrics.precision_score(labels, predictions, labels=class_list, average='macro', zero_division=np.nan)
-    recall = metrics.recall_score(labels, predictions, labels=class_list, average='macro', zero_division=np.nan)
-
     n_samples = len(labels)
+    metrics_save_path = os.path.join(output_dir, 'metrics.json')
+    metric_dict = calculate_metrics(
+        labels=labels,
+        predictions=predictions,
+        class_list=class_list,
+        metrics_save_path=metrics_save_path
+    )
+    # Print metrics
     print("Total samples: {}".format(n_samples))
-    print("Accuracy: {:.3f}".format(accuracy))
-    print("Precision: {:.3f}".format(precision))
-    print("Recall: {:.3f}".format(recall))
+    for metric, value in metric_dict.items():
+        print("{}: {:.3f}".format(metric, value))
 
     # Confusion matrix
     cmat_labels = class_list
@@ -283,9 +306,16 @@ def process(pickle_outputs_path,
 
 if __name__ == "__main__":
     data_dir = None #'data/data_splits/imagenet_captions/filter_lang_clean_html/10_birds/10_birds_imagenet_captions_all'  # Necessary for list of classes
-    pickle_outputs_path = 'debug/saved/3_shot/use_system/imagenet_captions/imagenet_captions_all_top_20/tags_column/20_classes/mask_custom/gpt-35-allison/multi_class/prediction/50_10_40/gpt_outputs.pickle'
-    
-    process(
-        pickle_outputs_path=pickle_outputs_path,
-        data_dir=data_dir
-    )
+    pickle_outputs_paths = [
+        'saved/3_shot/use_system/imagenet_captions/coarse/bird-building-clothing-container-cooking_utensil-electronic_equipment-game_equipment-insect-jewelry-musical_instrument/description_column/10_classes/mask_fake_0/gpt-35-allison/multi_class/prediction/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/coarse/bird-building-clothing-container-cooking_utensil-electronic_equipment-game_equipment-insect-jewelry-musical_instrument/description_column/10_classes/mask_fake_1/gpt-35-allison/multi_class/prediction/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/coarse/bird-building-clothing-container-cooking_utensil-electronic_equipment-game_equipment-insect-jewelry-musical_instrument/description_column/10_classes/mask_fake_2/gpt-35-allison/multi_class/prediction/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/coarse/bird-building-clothing-container-cooking_utensil-electronic_equipment-game_equipment-insect-jewelry-musical_instrument/description_column/10_classes/mask_fake_3/gpt-35-allison/multi_class/prediction/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/coarse/bird-building-clothing-container-cooking_utensil-electronic_equipment-game_equipment-insect-jewelry-musical_instrument/description_column/10_classes/mask_fake_4/gpt-35-allison/multi_class/prediction/50_10_40/gpt_outputs.pickle',
+    ]
+
+    for path in pickle_outputs_paths:
+        process(
+            pickle_outputs_path=path,
+            data_dir=data_dir
+        )

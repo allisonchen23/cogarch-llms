@@ -17,6 +17,8 @@ from utils.utils import ensure_dir, list_to_dict, read_file, read_lists, informa
 from utils import gpt_utils
 from utils.data_utils import get_class_names
 
+# Constants
+FAKE_CLASS_LIST_PATH = os.path.join('data', 'fake_classes.txt')
 '''
 Train/val/test split functions
 '''
@@ -439,7 +441,8 @@ def make_gpt_prompts(train_samples_df,
         raise ValueError("Prompt mode {} not yet supported".format(prompt_mode))
 
 def _get_labels(unique_class_names,
-                mask_class_mode):
+                mask_class_mode,
+                mask_class_seed=0):
     '''
     Given unique class names and masking strategy, return a list of labels corresponding to each label in unique_class_names
 
@@ -459,6 +462,11 @@ def _get_labels(unique_class_names,
             return list(string.ascii_lowercase)[:n_classes]
         elif mask_class_mode[0] == 'alpha_upper':
             return list(string.ascii_uppercase)[:n_classes]
+        elif mask_class_mode[0] == 'fake':
+            class_list = read_file(FAKE_CLASS_LIST_PATH)
+            rng = np.random.RandomState(mask_class_seed)
+            return rng.choice(class_list, size=n_classes, replace=False)
+
         else:
             raise ValueError("Unsupported masking mode '{}'".format(mask_class_mode[0]))
     else:
@@ -494,6 +502,7 @@ def k_shot_gpt_prompting(csv_path,
                          gpt_prompt_mode,
                          gpt_response_type,
                          mask_class_mode,
+                         mask_class_seed,
                          shuffle_tags_mode,
                          shuffle_train_mode,
                          shuffle_test_mode,
@@ -595,6 +604,8 @@ def k_shot_gpt_prompting(csv_path,
         mask_str = 'mask_none'
     elif len(mask_class_mode) == 1:
         mask_str = 'mask_{}'.format(mask_class_mode[0])
+        if mask_class_mode[0] == 'fake':
+            mask_str += '_{}'.format(mask_class_seed)
     else:
         # mask_str = '_'.join(mask_class_mode)
         # mask_str = 'mask_{}'.format(mask_str)
@@ -658,7 +669,8 @@ def k_shot_gpt_prompting(csv_path,
     # Make dictionary for original class names -> masked class names
     masked_labels = _get_labels(
         unique_class_names=unique_class_names,
-        mask_class_mode=mask_class_mode)
+        mask_class_mode=mask_class_mode,
+        mask_class_seed=mask_class_seed)
     label_dictionary = {}
     reverse_label_dictionary = {}
     for class_name, masked_label in zip(unique_class_names, masked_labels):
@@ -737,6 +749,7 @@ def k_shot_gpt_prompting(csv_path,
         
         if n_tested >= n_test:
             print("Already have {} outputs, only requested to test {} samples. Aborting".format(n_tested, n_test))
+            return outputs_save_path
     else:
         outputs_dictionary = {}
         n_tested = 0
@@ -842,6 +855,7 @@ def k_shot_gpt_prompting(csv_path,
                         sleep_buffer=sleep_buffer,
                         messages=message,
                         model=gpt_model,
+                        temperature=temperature,
                         log_path=log_path
                     )
                 except Exception as e:
@@ -892,3 +906,4 @@ def k_shot_gpt_prompting(csv_path,
     write_file(list(omit_test_idxs), omit_test_idxs_path, overwrite=True)
     informal_log("Completed GPT prompting for {} test samples. Saved outputs to {}".format(n_test, outputs_save_path))
 
+    return outputs_save_path
