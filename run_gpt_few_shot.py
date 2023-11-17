@@ -2,9 +2,9 @@ import argparse
 import os, sys
 sys.path.insert(0, 'src')
 
-
-sys.path.insert(0, 'src')
+from utils import utils
 from gpt_few_shot import get_data_split, k_shot_gpt_prompting
+from post_processing import process
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -14,6 +14,7 @@ if __name__ == "__main__":
     parser.add_argument('--n_test', type=int, default=None, help='Number of samples to prompt GPT with')
     parser.add_argument('--mask_class_mode', type=str, nargs='+', default=[],
         help='If set, mask out class name in prompts')
+    parser.add_argument('--mask_class_seed', type=int, default=0, help='Seed for reproducibility for selecting class name')
     parser.add_argument('--text_column', type=str, default='description',
         help="Name of column to pull text descriptions. Default: 'description'")
     parser.add_argument('--gpt_prompt_mode', type=str, default='single_class',
@@ -87,7 +88,7 @@ if __name__ == "__main__":
             overwrite=True)
 
     elif args.mode == 'prompt':
-        k_shot_gpt_prompting(
+        outputs_save_path = k_shot_gpt_prompting(
             csv_path=csv_path,
             split_percents=split_percents,
             class_name_column=class_name_column,
@@ -96,6 +97,7 @@ if __name__ == "__main__":
             k=k,
             random_sample_k_mode=random_sample_k_mode,
             mask_class_mode=args.mask_class_mode,
+            mask_class_seed=args.mask_class_seed,
             azure=azure,
             dataset_id=dataset_id,
             shuffle_tags_mode=shuffle_tags_mode,
@@ -116,5 +118,9 @@ if __name__ == "__main__":
             overwrite=args.overwrite,
             debug=args.debug,
             no_gpt=args.no_gpt)
+        
+        process(
+            pickle_outputs_path=outputs_save_path
+        )
     else:
         raise ValueError("Mode {} not supported".format(args.mode))
