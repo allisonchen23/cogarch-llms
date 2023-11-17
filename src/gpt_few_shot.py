@@ -220,6 +220,7 @@ Functions for converting train and test DataFrames into GPT prompts
 def _make_multi_class_train_prompt(train_samples_df, 
                                    label_dictionary,
                                    response_type,
+                                   prompt_none=True,
                                    text_column='description'):
     '''
     Given a DataFrame of k training samples for each class, craft a training prompt for LLM
@@ -255,7 +256,8 @@ def _make_multi_class_train_prompt(train_samples_df,
     
     if response_type == 'prediction':
         instructions += 'When presented with a new image description, predict the most probable class label. '
-        instructions += "If you are unsure, output the word'None'."
+        if prompt_none:
+            instructions += "If you are unsure, output the word 'None'."
     elif response_type == 'probability_array':
         raise ValueError("Response type {} no longer supported".format(response_type))
     # Append instructions
@@ -263,15 +265,23 @@ def _make_multi_class_train_prompt(train_samples_df,
     roles.append('system')
 
     # Add examples
-    for original_class_name, masked_class_name in label_dictionary.items():
-        class_rows = train_samples_df[train_samples_df['class_name'] == original_class_name]
-        for _, row in class_rows.iterrows():
-            description = 'Description: {}'.format(row[text_column])
-            strings.append(description)
-            roles.append('user')
-            # Add the class label
-            strings.append(masked_class_name)
-            roles.append('assistant')
+    # for original_class_name, masked_class_name in label_dictionary.items():
+    #     class_rows = train_samples_df[train_samples_df['class_name'] == original_class_name]
+    #     for _, row in class_rows.iterrows():
+    #         description = 'Description: {}'.format(row[text_column])
+    #         strings.append(description)
+    #         roles.append('user')
+    #         # Add the class label
+    #         strings.append(masked_class_name)
+    #         roles.append('assistant')
+    for _, row in train_samples_df.iterrows():
+        description = 'Description: {}'.format(row[text_column])
+        class_name = row['class_name']
+        strings.append(description)
+        roles.append('user')
+        # Add the (masked) class label
+        strings.append(label_dictionary[class_name])
+        roles.append('assistant')
 
     return strings, roles
 
@@ -279,7 +289,8 @@ def _make_multi_class_prompt(train_samples_df,
                              test_samples_df,
                              label_dictionary,
                              response_type='prediction',
-                             text_column='description'):
+                             text_column='description',
+                             prompt_none=True):
     '''
     Given training and test samples, return list of strings for prompts for each test sample
 
@@ -303,7 +314,8 @@ def _make_multi_class_prompt(train_samples_df,
         train_samples_df, 
         label_dictionary=label_dictionary,
         response_type=response_type,
-        text_column=text_column)
+        text_column=text_column,
+        prompt_none=prompt_none)
     
     test_role = 'user'
 
@@ -319,11 +331,11 @@ def _make_multi_class_prompt(train_samples_df,
 
 def make_gpt_prompts(train_samples_df,
                      test_samples_df,
-                    #  unique_class_names,
                      label_dictionary,
                      prompt_mode,
                      response_type='prediction',
-                     text_column='description'):
+                     text_column='description',
+                     prompt_none=True):
     '''
     Given all the train and test samples, return array of prompts or single prompt for each test sample.
 
@@ -355,7 +367,8 @@ def make_gpt_prompts(train_samples_df,
             test_samples_df,
             label_dictionary=label_dictionary,
             response_type=response_type,
-            text_column=text_column)
+            text_column=text_column,
+            prompt_none=prompt_none)
         return test_prompts, test_roles
     else:
         raise ValueError("Prompt mode {} not yet supported".format(prompt_mode))
@@ -421,6 +434,7 @@ def k_shot_gpt_prompting(csv_path,
                          dataset_id,
                          gpt_prompt_mode,
                          gpt_response_type,
+                         prompt_none,
                          mask_class_mode,
                          mask_class_seed,
                          shuffle_tags_mode,
@@ -538,6 +552,7 @@ def k_shot_gpt_prompting(csv_path,
         dataset_id,  # e.g. various, fruit,
         '{}_column'.format(text_column),
         '{}_classes'.format(n_classes),
+        'prompt_none' if prompt_none else 'no_none',
         mask_str,  # mask_none, mask_numeric, mask_upper, mask_lower, mask_custom
         gpt_model, # gpt-35-allison, gpt-35-instruct-allison, gpt-4
         gpt_prompt_mode,  # single_class, multi_class
@@ -649,7 +664,8 @@ def k_shot_gpt_prompting(csv_path,
             label_dictionary=label_dictionary,
             prompt_mode=gpt_prompt_mode,
             response_type=gpt_response_type,
-            text_column=text_column)
+            text_column=text_column,
+            prompt_none=prompt_none)
         assert len(test_prompts) == len(test_roles)
         prompts = {
             'prompts': test_prompts,
