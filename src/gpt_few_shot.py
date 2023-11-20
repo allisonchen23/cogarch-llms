@@ -543,7 +543,7 @@ def k_shot_gpt_prompting(csv_path,
         mask_str = 'mask_none'
     elif len(mask_class_mode) == 1:
         mask_str = 'mask_{}'.format(mask_class_mode[0])
-        if mask_class_mode[0] == 'fake':
+        if 'fake' in mask_class_mode[0]:
             mask_str += '_{}'.format(mask_class_seed)
     else:
         # mask_str = '_'.join(mask_class_mode)

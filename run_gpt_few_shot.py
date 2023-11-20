@@ -21,7 +21,7 @@ if __name__ == "__main__":
         help='Single or multi-class training prompts (default: single)')
     parser.add_argument('--gpt_response_type', type=str, default='prediction',
         help='GPT response type (either \'prediction\' or \'probability_array\')')
-    parser.add_argument('--prompt_none', action='store_true', help="If set, prompt GPT to predict 'None' if unsure.")
+    # parser.add_argument('--prompt_none', action='store_true', help="If set, prompt GPT to predict 'None' if unsure.")
     parser.add_argument('--gpt_model', type=str, default='gpt-35-allison',
         help="Name of GPT model. Choose from ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']")
     parser.add_argument('--seed', type=int, default=0, help='Seed for reproducibility')
@@ -56,12 +56,14 @@ if __name__ == "__main__":
     if args.gpt_prompt_mode == 'single_class':
         args.gpt_response_type = 'probability_array'
 
+    # assert args.prompt_none  # for now, always prompt none
+    prompt_none = True
     # GPT API related parameters
     azure = True
     assert args.gpt_model in ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']
 
     if 'gpt-35' in args.gpt_model:
-        sleep_buffer = 0.25
+        sleep_buffer = 0.2
     else:
         sleep_buffer = 2
     temperature = 0
@@ -107,7 +109,7 @@ if __name__ == "__main__":
             gpt_prompt_mode=args.gpt_prompt_mode,
             # description_mode=description_mode,
             gpt_response_type=args.gpt_response_type,
-            prompt_none=args.prompt_none,
+            prompt_none=prompt_none,
             # GPT parameters
             gpt_model=args.gpt_model,
             sleep_buffer=sleep_buffer,

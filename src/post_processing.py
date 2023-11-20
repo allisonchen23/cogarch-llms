@@ -188,14 +188,15 @@ def calculate_metrics(labels,
     Given outputs and predictions, calculate metrics and save
     '''
     metric_dict = {}
+    
     if 'accuracy' in metric_names:
         accuracy = metrics.accuracy_score(labels, predictions)
         metric_dict['accuracy'] = accuracy
     if 'precision' in metric_names:
-        precision = metrics.precision_score(labels, predictions, labels=class_list, average='macro', zero_division=np.nan)
+        precision = metrics.precision_score(labels, predictions, labels=class_list, average='weighted', zero_division=np.nan)
         metric_dict['precision'] = precision
     if 'recall' in metric_names:
-        recall = metrics.recall_score(labels, predictions, labels=class_list, average='macro', zero_division=np.nan)
+        recall = metrics.recall_score(labels, predictions, labels=class_list, average='weighted', zero_division=np.nan)
         metric_dict['recall'] = recall
 
     if metrics_save_path is not None:
@@ -256,6 +257,19 @@ def process(pickle_outputs_path,
 
     class_list = sorted(list(set(labels)))
     n_samples = len(labels)
+
+    # Confusion matrix
+    cmat_labels = class_list
+    cmat_predictions = sorted(list(set(predictions)))
+    # if len(cmat_predictions) != len(cmat_labels):
+    if 'None' in set(cmat_predictions):
+        cmat_labels.append('None')
+    cmat = metrics.confusion_matrix(labels, predictions, labels=cmat_labels)
+
+    n_cmat = np.sum(cmat)
+    assert n_cmat == n_samples, "{}/{} samples accounted for in confusion matrix. Check patches.json".format(n_cmat, n_samples)
+    
+    # Calculate metrics
     metrics_save_path = os.path.join(output_dir, 'metrics.json')
     metric_dict = calculate_metrics(
         labels=labels,
@@ -267,19 +281,6 @@ def process(pickle_outputs_path,
     print("Total samples: {}".format(n_samples))
     for metric, value in metric_dict.items():
         print("{}: {:.3f}".format(metric, value))
-
-    # Confusion matrix
-    cmat_labels = class_list
-    
-    cmat_predictions = sorted(list(set(predictions)))
-    # if len(cmat_predictions) != len(cmat_labels):
-    if 'None' in set(cmat_predictions):
-        cmat_labels.append('None')
-    cmat = metrics.confusion_matrix(labels, predictions, labels=cmat_labels)
-
-    n_cmat = np.sum(cmat)
-    assert n_cmat == n_samples, "{}/{} samples accounted for in confusion matrix. Check patches.json".format(n_cmat, n_samples)
-    
     # Read class list for labels, if any 'None's, add to class list
     
     # if len(np.unique(labels)) != len(class_list) or len(np.unique(predictions)) != len(class_list):
@@ -307,11 +308,7 @@ def process(pickle_outputs_path,
 if __name__ == "__main__":
     data_dir = None #'data/data_splits/imagenet_captions/filter_lang_clean_html/10_birds/10_birds_imagenet_captions_all'  # Necessary for list of classes
     pickle_outputs_paths = [
-        'saved/3_shot/use_system/imagenet_captions/coarse/bird-building-clothing-container-cooking_utensil-electronic_equipment-game_equipment-insect-jewelry-musical_instrument/description_column/10_classes/mask_fake_0/gpt-35-allison/multi_class/prediction/50_10_40/gpt_outputs.pickle',
-        'saved/3_shot/use_system/imagenet_captions/coarse/bird-building-clothing-container-cooking_utensil-electronic_equipment-game_equipment-insect-jewelry-musical_instrument/description_column/10_classes/mask_fake_1/gpt-35-allison/multi_class/prediction/50_10_40/gpt_outputs.pickle',
-        'saved/3_shot/use_system/imagenet_captions/coarse/bird-building-clothing-container-cooking_utensil-electronic_equipment-game_equipment-insect-jewelry-musical_instrument/description_column/10_classes/mask_fake_2/gpt-35-allison/multi_class/prediction/50_10_40/gpt_outputs.pickle',
-        'saved/3_shot/use_system/imagenet_captions/coarse/bird-building-clothing-container-cooking_utensil-electronic_equipment-game_equipment-insect-jewelry-musical_instrument/description_column/10_classes/mask_fake_3/gpt-35-allison/multi_class/prediction/50_10_40/gpt_outputs.pickle',
-        'saved/3_shot/use_system/imagenet_captions/coarse/bird-building-clothing-container-cooking_utensil-electronic_equipment-game_equipment-insect-jewelry-musical_instrument/description_column/10_classes/mask_fake_4/gpt-35-allison/multi_class/prediction/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/coarse/bird-building-clothing-container-cooking_utensil-electronic_equipment-game_equipment-insect-jewelry-musical_instrument/description_column/10_classes/prompt_none/mask_none/gpt-35-allison/multi_class/prediction/50_10_40/gpt_outputs.pickle'
     ]
 
     for path in pickle_outputs_paths:

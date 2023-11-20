@@ -15,10 +15,10 @@ python run_gpt_few_shot.py \
 --text_column description \
 --gpt_prompt_mode multi_class \
 --gpt_response_type prediction \
---gpt_model gpt-35-allison \
+--gpt_model gpt-4 \
 --experiment_id imagenet_captions \
 --n_test 150 \
+# --mask_class_mode fake_custom \
 # --mask_class_mode fake \
 # --mask_class_seed 0 \
-# --mask_class_mode oj ovistshing sloutly reede philitzes matcutious forminsting bithe bumbleaniston wattucturic \
 # --gpt_model gpt-35-allison gpt-4 \
