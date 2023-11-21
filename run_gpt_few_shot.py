@@ -9,30 +9,37 @@ from post_processing import process
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
 
+    # General information
     parser.add_argument('--mode', type=str, default='prompt', help="Choose one of 'prompt' or 'split_data'")
     parser.add_argument('--csv_path', type=str, required=True, help='Path to CSV')
     parser.add_argument('--n_test', type=int, default=None, help='Number of samples to prompt GPT with')
-    parser.add_argument('--mask_class_mode', type=str, nargs='+', default=[],
-        help='If set, mask out class name in prompts')
-    parser.add_argument('--mask_class_seed', type=int, default=0, help='Seed for reproducibility for selecting class name')
-    parser.add_argument('--text_column', type=str, default='description',
-        help="Name of column to pull text descriptions. Default: 'description'")
-    parser.add_argument('--gpt_prompt_mode', type=str, default='single_class',
-        help='Single or multi-class training prompts (default: single)')
-    parser.add_argument('--gpt_response_type', type=str, default='prediction',
-        help='GPT response type (either \'prediction\' or \'probability_array\')')
-    # parser.add_argument('--prompt_none', action='store_true', help="If set, prompt GPT to predict 'None' if unsure.")
-    parser.add_argument('--gpt_model', type=str, default='gpt-35-allison',
-        help="Name of GPT model. Choose from ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']")
     parser.add_argument('--seed', type=int, default=0, help='Seed for reproducibility')
     parser.add_argument('--experiment_id', type=str, default='',
         help='String to add to save path if desired to have experiment IDs')
     parser.add_argument('--overwrite', action='store_true', default=False,
         help='If set to true, overwrite prompts')
+    # Masking parameters
+    parser.add_argument('--mask_label_in_description', action='store_true', help='If set, mask instances of label in descriptions')
+    parser.add_argument('--mask_class_mode', type=str, nargs='+', default=[],
+        help='If set, mask out class name in prompts')
+    parser.add_argument('--mask_class_seed', type=int, default=0, help='Seed for reproducibility for selecting class name')
+    # Data and prompting parameters
+    parser.add_argument('--text_column', type=str, default='description',
+        help="Name of column to pull text descriptions. Default: 'description'")
+    # parser.add_argument('--gpt_prompt_mode', type=str, default='multi_class',
+    #     help='Single or multi-class training prompts (default: multi)')
+    # parser.add_argument('--gpt_response_type', type=str, default='prediction',
+    #     help='GPT response type (either \'prediction\' or \'probability_array\')')
+    # parser.add_argument('--prompt_none', action='store_true', help="If set, prompt GPT to predict 'None' if unsure.")
+    parser.add_argument('--gpt_model', type=str, default='gpt-35-allison',
+        help="Name of GPT model. Choose from ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']")
+    
+    # Debugging related parameters
     parser.add_argument('--debug', action='store_true', help='If set, create debug directory')
     parser.add_argument('--no_gpt', action='store_true', help='If set, do not send OpenAI requests')
     
     args = parser.parse_args()
+
     # Parameters for data
     csv_path = args.csv_path # 'data/neurips_caption_datasets/automobiles_captions_imcapautv2.csv'
     dataset_id = os.path.basename(csv_path).split('.csv')[0]
@@ -41,6 +48,10 @@ if __name__ == "__main__":
     class_name_column = 'class_name'
     class_name_extraction_fn = None
 
+    # These parameters haven't changed in months
+    gpt_response_type = 'prediction'
+    gpt_prompt_mode = 'multi_class'
+
     # k-shot parameters & randomness
     k = 3
     random_sample_k_mode = 'seed'
@@ -48,13 +59,6 @@ if __name__ == "__main__":
     shuffle_tags_mode = None
     shuffle_test_mode = 'seed'  # how to shuffle test data
     # description_mode = 'combined'  # 'combined' or 'separate'
-
-    # Parameter verification
-    assert args.gpt_prompt_mode in ['single_class', 'multi_class']
-    assert args.gpt_response_type in ['prediction', 'probability_array']
-    # single_class must use probability_array
-    if args.gpt_prompt_mode == 'single_class':
-        args.gpt_response_type = 'probability_array'
 
     # assert args.prompt_none  # for now, always prompt none
     prompt_none = True
@@ -99,6 +103,7 @@ if __name__ == "__main__":
             text_column=args.text_column,
             k=k,
             random_sample_k_mode=random_sample_k_mode,
+            do_mask_label_in_description=args.mask_label_in_description,
             mask_class_mode=args.mask_class_mode,
             mask_class_seed=args.mask_class_seed,
             azure=azure,
@@ -106,9 +111,9 @@ if __name__ == "__main__":
             shuffle_tags_mode=shuffle_tags_mode,
             shuffle_train_mode=shuffle_train_mode,
             shuffle_test_mode=shuffle_test_mode,
-            gpt_prompt_mode=args.gpt_prompt_mode,
+            gpt_prompt_mode=gpt_prompt_mode,
             # description_mode=description_mode,
-            gpt_response_type=args.gpt_response_type,
+            gpt_response_type=gpt_response_type,
             prompt_none=prompt_none,
             # GPT parameters
             gpt_model=args.gpt_model,
@@ -123,8 +128,9 @@ if __name__ == "__main__":
             debug=args.debug,
             no_gpt=args.no_gpt)
         
-        process(
-            pickle_outputs_path=outputs_save_path
-        )
+        if not args.debug:
+            process(
+                pickle_outputs_path=outputs_save_path
+            )
     else:
         raise ValueError("Mode {} not supported".format(args.mode))

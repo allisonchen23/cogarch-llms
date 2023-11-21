@@ -214,6 +214,40 @@ def get_k_samples(df,
 
     return samples
 
+def mask_label_in_description(sample_df,
+                      text_column='description',
+                      mask_string='[OMIT]'):
+    '''
+    Given a dataframe, replace all instances of the class label in the descriptions with the mask_string variable
+
+    Arg(s):
+        sample_df : pd.DataFrame
+        text_column : str
+            name of column containing description
+        mask_string : str
+            replacement string
+
+    '''
+    def _replace_word(description, word):
+        # orig_string = string
+        # Replace instances of word with mask
+        description = description.replace(word, mask_string)
+
+        # Potentially word consists of multiple words
+        if '_' in word:
+            words = word.split('_')
+            # Replace instances of words joined by spaces with the mask
+            description = description.replace(' '.join(words), mask_string)
+            # Replace instances of any word from words with mask
+            for word in words:
+                description = description.replace(word, mask_string)
+        return description
+    
+    sample_df[text_column] = sample_df.apply(lambda x: _replace_word(x[text_column], x['class_name']), axis=1)
+
+    return sample_df
+    
+
 '''
 Functions for converting train and test DataFrames into GPT prompts
 '''
@@ -222,7 +256,8 @@ def _make_multi_class_train_prompt(train_samples_df,
                                    label_dictionary,
                                    response_type,
                                    prompt_none=True,
-                                   text_column='description'):
+                                   text_column='description',
+                                   do_mask_label_in_description=False):
     '''
     Given a DataFrame of k training samples for each class, craft a training prompt for LLM
 
@@ -255,6 +290,8 @@ def _make_multi_class_train_prompt(train_samples_df,
     instructions = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} classes: {}. '.format(
         n_classes, list(label_dictionary.values()) + ['None'])
     
+    if do_mask_label_in_description:
+        instructions += "Instances of the true class name in the description will be replaced with the word '[OMIT]'. "
     if response_type == 'prediction':
         instructions += 'When presented with a new image description, predict the most probable class label. '
         if prompt_none:
@@ -265,16 +302,7 @@ def _make_multi_class_train_prompt(train_samples_df,
     strings.append(instructions)
     roles.append('system')
 
-    # Add examples
-    # for original_class_name, masked_class_name in label_dictionary.items():
-    #     class_rows = train_samples_df[train_samples_df['class_name'] == original_class_name]
-    #     for _, row in class_rows.iterrows():
-    #         description = 'Description: {}'.format(row[text_column])
-    #         strings.append(description)
-    #         roles.append('user')
-    #         # Add the class label
-    #         strings.append(masked_class_name)
-    #         roles.append('assistant')
+    # Add training samples (in order that they are in train_samples_df). If shuffling desired, done outside this function
     for _, row in train_samples_df.iterrows():
         description = 'Description: {}'.format(row[text_column])
         class_name = row['class_name']
@@ -291,7 +319,8 @@ def _make_multi_class_prompt(train_samples_df,
                              label_dictionary,
                              response_type='prediction',
                              text_column='description',
-                             prompt_none=True):
+                             prompt_none=True,
+                             do_mask_label_in_description=False):
     '''
     Given training and test samples, return list of strings for prompts for each test sample
 
@@ -316,7 +345,8 @@ def _make_multi_class_prompt(train_samples_df,
         label_dictionary=label_dictionary,
         response_type=response_type,
         text_column=text_column,
-        prompt_none=prompt_none)
+        prompt_none=prompt_none,
+        do_mask_label_in_description=do_mask_label_in_description)
     
     test_role = 'user'
 
@@ -440,6 +470,7 @@ def k_shot_gpt_prompting(csv_path,
                          gpt_prompt_mode,
                          gpt_response_type,
                          prompt_none,
+                         do_mask_label_in_description,
                          mask_class_mode,
                          mask_class_seed,
                          shuffle_tags_mode,
@@ -475,6 +506,8 @@ def k_shot_gpt_prompting(csv_path,
             whether to randomly sample the k-shot examples (use seed or not)
         azure : bool
             whether to use Azure authentication or not
+        mask_label_in_description : bool
+            if True, mask all instances of the label in each description for k-shot training and testing
         mask_class_mode : list[str]
             If empty, use stored class labels
         shuffle_train : bool
@@ -520,6 +553,7 @@ def k_shot_gpt_prompting(csv_path,
         seed=seed,
         overwrite=False)
 
+    
     # Get list of bad test idxs
     data_split_dir = get_data_split_dir(
         csv_path=csv_path,
@@ -546,15 +580,17 @@ def k_shot_gpt_prompting(csv_path,
         if 'fake' in mask_class_mode[0]:
             mask_str += '_{}'.format(mask_class_seed)
     else:
-        # mask_str = '_'.join(mask_class_mode)
-        # mask_str = 'mask_{}'.format(mask_str)
         mask_str = 'mask_custom'
+    
+    if do_mask_label_in_description:
+        mask_str += '-label_in_text'
+
     save_dir = os.path.join(
         'saved',
         '{}_shot'.format(k),
         'use_system',
         experiment_id,  # user defined additional strings
-        dataset_id,  # e.g. various, fruit,
+        dataset_id,  # name of CSV file
         '{}_column'.format(text_column),
         '{}_classes'.format(n_classes),
         'prompt_none' if prompt_none else 'no_none',
@@ -582,6 +618,7 @@ def k_shot_gpt_prompting(csv_path,
     else:
         log_path = os.path.join(log_dir, '{}.txt'.format(datetime.now().strftime('%m%d%Y_%H%M%S')))
     informal_log("Created save directory at {}".format(save_dir), log_path)
+    informal_log("Data CSV path: {}".format(csv_path))
 
     # Save unique classes in save_dir
     unique_classes_save_path = os.path.join(save_dir, 'classes.txt')
@@ -605,6 +642,16 @@ def k_shot_gpt_prompting(csv_path,
             random_sample_k_mode
         ))
 
+    # If desired, mask the class name from the k-shot training data and the test data
+    if do_mask_label_in_description:
+        k_shot_train_df = mask_label_in_description(
+            sample_df=k_shot_train_df,
+            text_column=text_column,
+        )
+        test_df = mask_label_in_description(
+            sample_df=test_df,
+            text_column=text_column,
+        )
 
     # Make dictionary for original class names -> masked class names
     masked_labels = _get_labels(
