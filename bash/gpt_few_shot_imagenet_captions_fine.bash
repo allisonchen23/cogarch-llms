@@ -17,6 +17,8 @@ python run_gpt_few_shot.py \
 --experiment_id imagenet_captions/clean_filter_lang \
 --n_test 150 \
 --mask_label_in_description \
+--class_name_column synset_name \
+--debug
 # --mask_class_mode fake_custom \
 # --mask_class_mode fake \
 # --mask_class_seed 0 \

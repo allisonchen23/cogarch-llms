@@ -61,7 +61,7 @@ def split_csvs(csv_path,
         extraction_fn=class_name_extraction_fn)
 
     unique_class_names = sorted(list(set(class_names)))
-    df['class_name'] = class_names
+    df[class_name_column] = class_names
 
     # Empty lists to hold the rows for dataframe
     train_dfs = []
@@ -70,7 +70,7 @@ def split_csvs(csv_path,
 
     # Iterate through classes and extract same % of samples from each class
     for class_name in unique_class_names:
-        class_df = df[df['class_name'] == class_name]
+        class_df = df[df[class_name_column] == class_name]
         # shuffle rows
         class_df = class_df.sample(frac=1, random_state=seed)
 
@@ -184,6 +184,7 @@ Helpers for k-shot sampling
 '''
 def get_k_samples(df,
                   k,
+                  class_name_column,
                   class_name=None,
                   seed=None):
     '''
@@ -193,20 +194,22 @@ def get_k_samples(df,
         df : pd.DataFrame
         k : int
             Number of samples/class to learn from
+        class_name_column : str
+            name of column that stores the class name
         class_name : str or None
             if None, return k samples per class
     '''
     assert type(k) == int and k > 0
 
     if class_name is not None:
-        df = df[df['class_name'] == class_name]
+        df = df[df[class_name_column] == class_name]
         samples = df.sample(n=k, random_state=seed)
         return samples
 
     samples = []
-    unique_class_names = sorted(list(set(df['class_name'].to_list())))
+    unique_class_names = sorted(list(set(df[class_name_column].to_list())))
     for class_name in unique_class_names:
-        class_df = df[df['class_name'] == class_name]
+        class_df = df[df[class_name_column] == class_name]
 
         class_samples = class_df.sample(n=k, random_state=seed)
         samples.append(class_samples)
@@ -215,13 +218,16 @@ def get_k_samples(df,
     return samples
 
 def mask_label_in_description(sample_df,
-                      text_column='description',
-                      mask_string='[OMIT]'):
+                              class_name_column,
+                              text_column='description',
+                              mask_string='[OMIT]'):
     '''
     Given a dataframe, replace all instances of the class label in the descriptions with the mask_string variable
 
     Arg(s):
         sample_df : pd.DataFrame
+        class_name_column : str
+            name of column containing class names
         text_column : str
             name of column containing description
         mask_string : str
@@ -243,7 +249,7 @@ def mask_label_in_description(sample_df,
                 description = description.replace(word, mask_string)
         return description
     
-    sample_df[text_column] = sample_df.apply(lambda x: _replace_word(x[text_column], x['class_name']), axis=1)
+    sample_df[text_column] = sample_df.apply(lambda x: _replace_word(x[text_column], x[class_name_column]), axis=1)
 
     return sample_df
     
@@ -255,6 +261,7 @@ Functions for converting train and test DataFrames into GPT prompts
 def _make_multi_class_train_prompt(train_samples_df, 
                                    label_dictionary,
                                    response_type,
+                                   class_name_column,
                                    prompt_none=True,
                                    text_column='description',
                                    do_mask_label_in_description=False):
@@ -264,8 +271,8 @@ def _make_multi_class_train_prompt(train_samples_df,
     Arg(s):
         train_samples_df : pd.DataFrame
             training samples for each class
-        unique_class_names : list[str]
-            Sorted list of unique classes
+        class_name_column : str
+            name of column containing class names
         response_type : str
             Either 'prediction' or 'probability array' depending on type of GPT response requested.
         mask_class_mode : list[str]
@@ -279,7 +286,7 @@ def _make_multi_class_train_prompt(train_samples_df,
     k = len(train_samples_df) / n_classes
     # Assert same number of samples per class
     for class_name in label_dictionary.keys():
-        n_rows = len(train_samples_df[train_samples_df['class_name'] == class_name])
+        n_rows = len(train_samples_df[train_samples_df[class_name_column] == class_name])
         if n_rows != k:
             raise AssertionError("Class {} has {} rows. Expected {}".format(class_name, n_rows, k))
 
@@ -305,7 +312,7 @@ def _make_multi_class_train_prompt(train_samples_df,
     # Add training samples (in order that they are in train_samples_df). If shuffling desired, done outside this function
     for _, row in train_samples_df.iterrows():
         description = 'Description: {}'.format(row[text_column])
-        class_name = row['class_name']
+        class_name = row[class_name_column]
         strings.append(description)
         roles.append('user')
         # Add the (masked) class label
@@ -317,6 +324,7 @@ def _make_multi_class_train_prompt(train_samples_df,
 def _make_multi_class_prompt(train_samples_df,
                              test_samples_df,
                              label_dictionary,
+                             class_name_column,
                              response_type='prediction',
                              text_column='description',
                              prompt_none=True,
@@ -329,8 +337,8 @@ def _make_multi_class_prompt(train_samples_df,
             DataFrame with all the samples used for training
         test_samples_df : pd.DataFrame
             DataFrame with test samples to evaluate LLM on
-        unique_class_names : list[str]
-            Sorted list of unique classes
+        class_name_column : str
+            name of column with class names
         response_type : str
             choose from 'prediction' or 'probability_array'
         mask_class_mode : list[str]
@@ -344,6 +352,7 @@ def _make_multi_class_prompt(train_samples_df,
         train_samples_df, 
         label_dictionary=label_dictionary,
         response_type=response_type,
+        class_name_column=class_name_column,
         text_column=text_column,
         prompt_none=prompt_none,
         do_mask_label_in_description=do_mask_label_in_description)
@@ -364,6 +373,7 @@ def make_gpt_prompts(train_samples_df,
                      test_samples_df,
                      label_dictionary,
                      prompt_mode,
+                     class_name_column,
                      response_type='prediction',
                      text_column='description',
                      prompt_none=True):
@@ -376,8 +386,8 @@ def make_gpt_prompts(train_samples_df,
     Arg(s):
         train_samples_df : pd.DataFrame
         test_samples_df : pd.DataFrame
-        unique_class_names : list[str]
-            Sorted list of unique classes
+        class_name_column : str
+            name of column with class names
         prompt_mode : str
         response_type : str
             Denotes if asking GPT for predicted class or a probability array. Only applicable for multi_class prompt_mode
@@ -397,6 +407,7 @@ def make_gpt_prompts(train_samples_df,
             train_samples_df,
             test_samples_df,
             label_dictionary=label_dictionary,
+            class_name_column=class_name_column,
             response_type=response_type,
             text_column=text_column,
             prompt_none=prompt_none)
@@ -629,12 +640,14 @@ def k_shot_gpt_prompting(csv_path,
         k_shot_train_df = get_k_samples(
             df=train_df,
             k=k,
+            class_name_column=class_name_column,
             seed=seed,
             class_name=None)
     elif random_sample_k_mode == 'random':
         k_shot_train_df = get_k_samples(
             df=train_df,
             k=k,
+            class_name_column=class_name_column,
             seed=None,
             class_name=None)
     else:
@@ -646,10 +659,12 @@ def k_shot_gpt_prompting(csv_path,
     if do_mask_label_in_description:
         k_shot_train_df = mask_label_in_description(
             sample_df=k_shot_train_df,
+            class_name_column=class_name_column,
             text_column=text_column,
         )
         test_df = mask_label_in_description(
             sample_df=test_df,
+            class_name_column=class_name_column,
             text_column=text_column,
         )
 
@@ -714,6 +729,7 @@ def k_shot_gpt_prompting(csv_path,
             train_samples_df=k_shot_train_df,
             test_samples_df=test_df,
             label_dictionary=label_dictionary,
+            class_name_column=class_name_column,
             prompt_mode=gpt_prompt_mode,
             response_type=gpt_response_type,
             text_column=text_column,
@@ -762,7 +778,7 @@ def k_shot_gpt_prompting(csv_path,
         test_role_list = test_roles[sample_idx]
 
         test_description = test_df[text_column].iloc[sample_idx]
-        test_label = label_dictionary[test_df['class_name'].iloc[sample_idx]]
+        test_label = label_dictionary[test_df[class_name_column].iloc[sample_idx]]
 
 
         # Skip if we already have the output saved or it is blacklisted

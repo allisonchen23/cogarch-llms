@@ -24,6 +24,8 @@ if __name__ == "__main__":
         help='If set, mask out class name in prompts')
     parser.add_argument('--mask_class_seed', type=int, default=0, help='Seed for reproducibility for selecting class name')
     # Data and prompting parameters
+    parser.add_argument('--class_name_column', type=str, default='class_name',
+        help="Name of column to pull class names. Default: 'class_name'")
     parser.add_argument('--text_column', type=str, default='description',
         help="Name of column to pull text descriptions. Default: 'description'")
     # parser.add_argument('--gpt_prompt_mode', type=str, default='multi_class',
@@ -45,7 +47,7 @@ if __name__ == "__main__":
     dataset_id = os.path.basename(csv_path).split('.csv')[0]
     split_percents = [0.5, 0.1, 0.4]
 
-    class_name_column = 'class_name'
+    # class_name_column = 'class_name'
     class_name_extraction_fn = None
 
     # These parameters haven't changed in months
@@ -88,7 +90,7 @@ if __name__ == "__main__":
         get_data_split(
             csv_path=csv_path,
             split_percents=split_percents,
-            class_name_column=class_name_column,
+            class_name_column=args.class_name_column,
             dataset_id=dataset_id,
             class_name_extraction_fn=class_name_extraction_fn,
             seed=args.seed,
@@ -98,7 +100,7 @@ if __name__ == "__main__":
         outputs_save_path = k_shot_gpt_prompting(
             csv_path=csv_path,
             split_percents=split_percents,
-            class_name_column=class_name_column,
+            class_name_column=args.class_name_column,
             class_name_extraction_fn=class_name_extraction_fn,
             text_column=args.text_column,
             k=k,
