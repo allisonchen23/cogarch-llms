@@ -10,10 +10,11 @@
 #SBATCH --array=0-2%1           # number of trials % number of simultaneous runs
 python run_gpt_few_shot.py \
 --mode prompt \
---csv_path data/imagenet_captions/clean_filter_lang/10_birds/10_birds_imagenet_captions_all.csv \
+--csv_path data/imagenet_captions/clean_filter_lang/10_coarse/bird-building-clothing-container-cooking_utensil-electronic_equipment-game_equipment-insect-jewelry-musical_instrument.csv \
+--gpt_model gpt-4 \
 --text_column description \
---gpt_model gpt-35-allison \
---experiment_id imagenet_captions/clean_filter_lang \
+--experiment_id imagenet_captions/clean_filter_lang/coarse \
 --n_test 150 \
 --mask_class_mode fake_gpt \
 --mask_class_seed $SLURM_ARRAY_TASK_ID \
+
