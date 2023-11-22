@@ -256,7 +256,8 @@ def _make_multi_class_train_prompt(train_samples_df,
                                    label_dictionary,
                                    response_type,
                                    prompt_none=True,
-                                   text_column='description'):
+                                   text_column='description',
+                                   do_mask_label_in_description=False):
     '''
     Given a DataFrame of k training samples for each class, craft a training prompt for LLM
 
@@ -289,6 +290,8 @@ def _make_multi_class_train_prompt(train_samples_df,
     instructions = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} classes: {}. '.format(
         n_classes, list(label_dictionary.values()) + ['None'])
     
+    if do_mask_label_in_description:
+        instructions += "Instances of the true class name in the description will be replaced with the word '[OMIT]'. "
     if response_type == 'prediction':
         instructions += 'When presented with a new image description, predict the most probable class label. '
         if prompt_none:
@@ -316,7 +319,8 @@ def _make_multi_class_prompt(train_samples_df,
                              label_dictionary,
                              response_type='prediction',
                              text_column='description',
-                             prompt_none=True):
+                             prompt_none=True,
+                             do_mask_label_in_description=False):
     '''
     Given training and test samples, return list of strings for prompts for each test sample
 
@@ -341,7 +345,8 @@ def _make_multi_class_prompt(train_samples_df,
         label_dictionary=label_dictionary,
         response_type=response_type,
         text_column=text_column,
-        prompt_none=prompt_none)
+        prompt_none=prompt_none,
+        do_mask_label_in_description=do_mask_label_in_description)
     
     test_role = 'user'
 
@@ -576,6 +581,10 @@ def k_shot_gpt_prompting(csv_path,
             mask_str += '_{}'.format(mask_class_seed)
     else:
         mask_str = 'mask_custom'
+    
+    if do_mask_label_in_description:
+        mask_str += '-label_in_text'
+
     save_dir = os.path.join(
         'saved',
         '{}_shot'.format(k),

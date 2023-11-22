@@ -188,6 +188,7 @@ def calculate_metrics(labels,
     Given outputs and predictions, calculate metrics and save
     '''
     metric_dict = {}
+    metric_dict['n_samples'] = len(labels)
     
     if 'accuracy' in metric_names:
         accuracy = metrics.accuracy_score(labels, predictions)
