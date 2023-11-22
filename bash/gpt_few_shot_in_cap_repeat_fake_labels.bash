@@ -16,5 +16,5 @@ python run_gpt_few_shot.py \
 --experiment_id imagenet_captions/clean_filter_lang \
 --n_test 150 \
 --mask_class_mode fake_custom \
---mask_class_seed $SLURM_ARRAY_TASK_ID \
+--mask_class_seed 2 \
 
