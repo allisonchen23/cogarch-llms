@@ -254,8 +254,8 @@ def mask_label_in_description(sample_df,
                 description = description.replace(word, mask_string)
         return description
     
-    def _drop_word(tags, word):
-        tags = tags.split(', ')
+    def _drop_word(tags, word, delim=', '):
+        tags = tags.split(delim)
         if '_' in word:
             words = [word.replace('_', ' '),] + word.split('_')
         else: 
@@ -738,7 +738,7 @@ def k_shot_gpt_prompting(csv_path,
 
     # Make GPT prompts for testing data
     # TODO: verify we want to load if it exists
-    test_prompts_save_path = os.path.join(save_dir, 'test_prompts.json')
+    test_prompts_save_path = os.path.join(save_dir, 'test_prompts.pickle')
     if os.path.exists(test_prompts_save_path) and not overwrite:
         prompts = read_file(test_prompts_save_path)
         test_prompts = prompts['prompts']
@@ -761,6 +761,12 @@ def k_shot_gpt_prompting(csv_path,
         }
         write_file(prompts, test_prompts_save_path, overwrite=True)
         informal_log("Created and saved test prompts to {}".format(test_prompts_save_path), log_path)
+        sample_prompt = {
+            'prompt': test_prompts[0],
+            'roles': test_roles[0]
+        }
+        sample_test_prompt_path = os.path.join(save_dir, 'sample_test_prompt.json')
+        write_file(sample_prompt, sample_test_prompt_path)
 
     # Load dictionary to keep track of outputs
     outputs_save_path = os.path.join(save_dir, 'gpt_outputs.pickle')

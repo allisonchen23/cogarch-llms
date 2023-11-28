@@ -66,11 +66,19 @@ if __name__ == "__main__":
     prompt_none = True
     # GPT API related parameters
     azure = True
-    assert args.gpt_model in ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']
-
-    if 'gpt-35' in args.gpt_model:
-        sleep_buffer = 0.2
-    else:
+    assert args.gpt_model in [
+        'gpt-35-allison', 
+        'gpt-35-instruct-allison', 
+        'gpt-35-16k-allison',
+        'gpt-4', 
+        'gpt-4-32k']
+    if args.gpt_model == 'gpt-35-16k-allison':
+        sleep_buffer = 0.15
+    elif args.gpt_model == 'gpt-35-allison':
+        sleep_buffer = 0.1
+    elif args.gpt_model == 'gpt-4':
+        sleep_buffer = 2
+    elif args.gpt_model == 'gpt-4-32k':
         sleep_buffer = 2
     temperature = 0
 
@@ -130,7 +138,8 @@ if __name__ == "__main__":
             debug=args.debug,
             no_gpt=args.no_gpt)
         
-        if not args.debug:
+        # if not args.debug:
+        if outputs_save_path is not None:
             process(
                 pickle_outputs_path=outputs_save_path
             )
