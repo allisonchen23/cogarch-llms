@@ -178,8 +178,8 @@ def map_labels(output_df,
             return 'None'
     true_labels = output_df['label'].map(lambda x: _get_label(x))
     true_predictions = output_df['prediction'].map(lambda x: _get_label(x))
-    output_df['orig_label'] = true_labels
-    output_df['orig_prediction'] = true_predictions
+    output_df['real_label'] = true_labels
+    output_df['real_prediction'] = true_predictions
     return output_df
 
 def calculate_metrics(labels,
@@ -207,6 +207,81 @@ def calculate_metrics(labels,
         write_file(metric_dict, metrics_save_path, overwrite=True)
     return metric_dict
 
+def word_is_in(word, description):
+    # Make both lowercase
+    word = word.lower()
+    description = description.lower()
+    
+    # If entire word in description, return True
+    if word in description:
+        return True
+    
+    if '_' in word:
+        words = word.split('_')
+        # If words separated by spaces occurs in string, return True
+        if ' '.join(words) in description:
+            return True
+        # If part of the word in description, return True
+        for word in words:
+            if word in description:
+                return True
+    
+    # Everything failed, return False
+    return False
+
+def contamination_analysis(output_df,
+                           word=None):
+    results = {}
+    # Add column for whether class name appears in description
+    if word == None: # Default is use class label
+        try:
+            output_df['class_in_description'] = output_df.apply(lambda x: word_is_in(x['label'], x['description']), axis=1)
+        except:
+            output_df['class_in_description'] = output_df.apply(lambda x: word_is_in(x['real_label'], x['description']), axis=1)
+    else:
+        output_df['class_in_description'] = output_df.apply(lambda x: word_is_in(word, x['description']), axis=1)
+    # How many of correct contain class label in description?
+    try:
+        correct_df = output_df[output_df['label'] == output_df['prediction']]
+    except:
+        correct_df = output_df[output_df['real_label'] == output_df['real_prediction']]
+    num = len(correct_df[correct_df['class_in_description'] == True])
+    denom = len(correct_df)
+    print("{:.2f}% ({}/{}) of correctly classified descriptions have class label in description".format(
+        100 * num / denom, num, denom))
+
+    # Add numbers to results
+    results['n_samples'] = len(output_df)
+    results['n_correct'] = denom
+    results['n_correct_class_in_description'] = num
+    results['n_class_in_description'] = len(output_df[output_df['class_in_description'] == True])
+
+    # How many of incorrectly classified contain class label in description?
+    try:
+        incorrect_df = output_df[output_df['label'] != output_df['prediction']]
+    except:
+        incorrect_df = output_df[output_df['real_label'] != output_df['real_prediction']]
+    num = len(incorrect_df[incorrect_df['class_in_description'] == True]) 
+    denom = len(incorrect_df)
+    print("{:.2f}% ({}/{}) of incorrectly classified descriptions have class label in description".format(
+        100 * num / denom, num, denom))
+    results['n_incorrect'] = denom
+    results['n_incorrect_class_in_description'] = num
+    # Class name not in description
+    # clean_df = df[df['class_in_description'] == False]
+    # Print labels and descriptions for samples marked as clean
+    # for class_name, description in zip(clean_df['orig_label'], clean_df['description']):
+    #     print("Label: {}".format(class_name))
+    #     print("Description: {}".format(description))
+
+    # Print labels and descriptions for samples predicted incorrectly
+    # for class_name, description in zip(incorrect_df['orig_label'], incorrect_df['description']):
+    #     print("Label: {}".format(class_name))
+    #     print("Description: {}".format(description))
+    # print(incorrect_df['prediction'])
+
+    return results
+
 def process(pickle_outputs_path,
             data_dir=None):
     # if '/classes/' in pickle_outputs_path or '6_classes' in pickle_outputs_path:
@@ -221,11 +296,17 @@ def process(pickle_outputs_path,
     patches_path = os.path.join(output_dir, 'patches.json')
     label_dictionary_path = os.path.join(output_dir, 'label_dictionary.json')
     class_list_path = os.path.join(output_dir, 'classes.txt')
+
+    if os.path.exists(label_dictionary_path):
+        label_dictionary = read_file(label_dictionary_path)
+
     class_set = set(read_file(class_list_path))
     class_list = sorted(list(class_set))
     if not os.path.exists(class_list_path):
         assert data_dir is not None, "No file found at {} and no data_dir passed in".format(class_list_path)
         class_list_path = os.path.join(data_dir, 'classes.txt')
+
+    
 
     # class_list = read_file(class_list_path)
     # allow_none = True
@@ -245,19 +326,25 @@ def process(pickle_outputs_path,
         save_path=output_df_save_path)
     output_df = patch_dirty_outputs(
         output_df=output_df,
-        class_set=class_set,
+        class_set=set(label_dictionary.keys()),
         patches_path=patches_path)
         # gpt_response_type=gpt_response_type)
 
+    # Add true labels and predictions to output_df
+    output_df = map_labels(
+        output_df=output_df,
+        label_dictionary=label_dictionary
+    )
+   
     descriptions, labels, predictions, logits = get_output_arrays(
         output_df=output_df,
-        class_set=class_set,
+        class_set=set(label_dictionary.keys()),
         patches_path=patches_path)
         # gpt_response_type=gpt_response_type)
     
     # Map labels and predictions from masked -> true classes
     if os.path.exists(label_dictionary_path):
-        label_dictionary = read_file(label_dictionary_path)
+        # label_dictionary = read_file(label_dictionary_path)
         labels = [label_dictionary[label] for label in labels]
         predictions = [pred if pred not in label_dictionary else label_dictionary[pred] for pred in predictions]
 
@@ -280,9 +367,22 @@ def process(pickle_outputs_path,
     metric_dict = calculate_metrics(
         labels=labels,
         predictions=predictions,
-        class_list=class_list,
-        metrics_save_path=metrics_save_path
+        class_list=class_list
+        # metrics_save_path=metrics_save_path
     )
+
+    # Calculate contamination
+    if 'label_in_text' in pickle_outputs_path:
+        contamination_word = '[OMIT]'
+    else:
+        contamination_word = None
+    metric_dict.update(contamination_analysis(
+        output_df=output_df,
+        word=contamination_word
+    ))
+    # Write metrics to file
+    write_file(metric_dict, metrics_save_path, overwrite=True)
+
     # Print metrics
     print("Total samples: {}".format(n_samples))
     for metric, value in metric_dict.items():
@@ -303,18 +403,18 @@ def process(pickle_outputs_path,
     except Exception as e:
         print("Unable to make confusion matrix: {}".format(e))
 
-    # Add true labels and predictions to output_df
-    output_df = map_labels(
-        output_df=output_df,
-        label_dictionary=label_dictionary
-    )
+    # # Add true labels and predictions to output_df
+    # output_df = map_labels(
+    #     output_df=output_df,
+    #     label_dictionary=label_dictionary
+    # )
     write_file(output_df, output_df_save_path, overwrite=True)
 
 
 if __name__ == "__main__":
     data_dir = None #'data/data_splits/imagenet_captions/filter_lang_clean_html/10_birds/10_birds_imagenet_captions_all'  # Necessary for list of classes
     pickle_outputs_paths = [
-        'debug/saved/3_shot/use_system/imagenet_captions/clean_filter_lang/10_birds_imagenet_captions_all/description_column/11_classes/class_col_synset_name/prompt_none/mask_none/gpt-35-allison/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_8-c2_22-c3_85/tags_column/85_classes/class_col_category3/prompt_none/mask_none-label_in_text/gpt-4-32k/50_10_40/gpt_outputs.pickle'
     ]
 
     for path in pickle_outputs_paths:
