@@ -55,13 +55,14 @@ def split_csvs(csv_path,
     assert len(split_percents) == 3
     assert np.sum(split_percents) == 1.0
     df = pd.read_csv(csv_path)
-    class_names = get_class_names(
+    _, unique_class_names = get_class_names(
         df=df,
         column_name=class_name_column,
-        extraction_fn=class_name_extraction_fn)
+        extraction_fn=class_name_extraction_fn,
+        return_unique=True)
 
-    unique_class_names = sorted(list(set(class_names)))
-    df[class_name_column] = class_names
+    # unique_class_names = sorted(list(set(class_names)))
+    # df[class_name_column] = class_names
 
     # Empty lists to hold the rows for dataframe
     train_dfs = []
@@ -146,20 +147,24 @@ def get_data_split(csv_path,
     train_save_path = os.path.join(restore_dir, split_str, 'train_split.csv')
     val_save_path = os.path.join(restore_dir, split_str, 'val_split.csv')
     test_save_path = os.path.join(restore_dir, split_str, 'test_split.csv')
-    classes_save_path = os.path.join(restore_dir, 'classes.txt')
+    # classes_save_path = os.path.join(restore_dir, 'classes_{}.txt'.format(class_name_column))
 
     if not overwrite and os.path.exists(train_save_path) and \
         os.path.exists(val_save_path) and \
-        os.path.exists(test_save_path) and \
-        os.path.exists(classes_save_path):
+        os.path.exists(test_save_path): # and \
+        # os.path.exists(classes_save_path):
 
         train_df = pd.read_csv(train_save_path)
         val_df = pd.read_csv(val_save_path)
         test_df = pd.read_csv(test_save_path)
-        unique_class_names = read_file(classes_save_path)
+        # unique_class_names = read_file(classes_save_path)
 
         print("Restored CSVs for train/val/test from {}".format(os.path.dirname(train_save_path)))
-
+        _, unique_class_names = get_class_names(
+            df=train_df,
+            column_name=class_name_column,
+            extraction_fn=class_name_extraction_fn
+        )
     else:
         ensure_dir(os.path.join(restore_dir, split_str))
 
@@ -174,7 +179,7 @@ def get_data_split(csv_path,
         write_file(train_df, train_save_path, overwrite=True)
         write_file(val_df, val_save_path, overwrite=True)
         write_file(test_df, test_save_path, overwrite=True)
-        write_file(unique_class_names, classes_save_path, overwrite=True)
+        # write_file(unique_class_names, classes_save_path, overwrite=True)
         print("Saved CSVs for train/val/test to {}".format(os.path.dirname(train_save_path)))
 
     return train_df, val_df, test_df, unique_class_names
@@ -249,6 +254,16 @@ def mask_label_in_description(sample_df,
                 description = description.replace(word, mask_string)
         return description
     
+    def _drop_word(tags, word):
+        tags = tags.split(', ')
+        if '_' in word:
+            words = [word.replace('_', ' '),] + word.split('_')
+        else: 
+            words = [word]
+        for word in words:
+            while word in tags:
+                tags.remove(word)
+
     sample_df[text_column] = sample_df.apply(lambda x: _replace_word(x[text_column], x[class_name_column]), axis=1)
 
     return sample_df
@@ -295,7 +310,7 @@ def _make_multi_class_train_prompt(train_samples_df,
     # Build instructions
     
     instructions = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} classes: {}. '.format(
-        n_classes, list(label_dictionary.values()) + ['None'])
+        n_classes, list(label_dictionary.values())) # + ['None'])
     
     if do_mask_label_in_description:
         instructions += "Instances of the true class name in the description will be replaced with the word '[OMIT]'. "
@@ -444,6 +459,10 @@ def _get_labels(unique_class_names,
                 class_list = read_file(FAKE_CLASS_CUSTOM_PATH)
             else:
                 raise ValueError("Unsupported masking mode '{}'".format(mask_class_mode[0]))
+            
+            assert len(class_list) >= n_classes, "Have {} classes, but fake class list only contains {} names".format(
+                n_classes, len(class_list)
+            )
             rng = np.random.RandomState(mask_class_seed)
             return rng.choice(class_list, size=n_classes, replace=False)
         else:
@@ -604,12 +623,13 @@ def k_shot_gpt_prompting(csv_path,
         dataset_id,  # name of CSV file
         '{}_column'.format(text_column),
         '{}_classes'.format(n_classes),
+        'class_col_{}'.format(class_name_column),
         'prompt_none' if prompt_none else 'no_none',
         mask_str,  # mask_none, mask_numeric, mask_upper, mask_lower, mask_custom
         gpt_model, # gpt-35-allison, gpt-35-instruct-allison, gpt-4
-        gpt_prompt_mode,  # single_class, multi_class
+        # gpt_prompt_mode,  # single_class, multi_class
         # description_mode,  # 'combined', 'separate'
-        gpt_response_type,  # prediction, probability_array
+        # gpt_response_type,  # prediction, probability_array
         split_str,  # train_val_test
         )  
     if debug:
@@ -718,9 +738,9 @@ def k_shot_gpt_prompting(csv_path,
 
     # Make GPT prompts for testing data
     # TODO: verify we want to load if it exists
-    test_prompts_save_path = os.path.join(save_dir, 'test_prompts.pickle')
+    test_prompts_save_path = os.path.join(save_dir, 'test_prompts.json')
     if os.path.exists(test_prompts_save_path) and not overwrite:
-        prompts = read_pickle(test_prompts_save_path)
+        prompts = read_file(test_prompts_save_path)
         test_prompts = prompts['prompts']
         test_roles = prompts['roles']
         informal_log("Loaded test prompts from {}".format(test_prompts_save_path), log_path)
