@@ -148,7 +148,6 @@ def submit_request(messages,
     return response
 
 def submit_request_multi_tries(n_attempts,
-                               sleep_buffer,
                                messages,
                                model,
                                azure=True,
@@ -157,6 +156,7 @@ def submit_request_multi_tries(n_attempts,
                                n_choices=1,
                                presence_penalty=0,
                                frequency_penalty=0,
+                               retry_timeout=30,
                                log_path=None):
     
     successful_request = False
@@ -179,7 +179,7 @@ def submit_request_multi_tries(n_attempts,
         except Exception as e:
             informal_log(e, log_path)
             exception = e
-            time.sleep(sleep_buffer)
+            time.sleep(retry_timeout)
     if not successful_request:
         raise ValueError("Aborting. {} failed GPT request attempts. Most recent error: '{}'".format(
             n_attempts, exception))

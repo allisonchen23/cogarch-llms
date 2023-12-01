@@ -79,7 +79,7 @@ if __name__ == "__main__":
     elif args.gpt_model == 'gpt-4':
         sleep_buffer = 2
     elif args.gpt_model == 'gpt-4-32k':
-        sleep_buffer = 2
+        sleep_buffer = 10
     temperature = 0
 
     # Number of test samples in between logging and saving

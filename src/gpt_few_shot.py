@@ -15,7 +15,7 @@ from tqdm import tqdm
 sys.path.insert(0, 'src')
 from utils.utils import ensure_dir, list_to_dict, read_file, read_lists, informal_log, read_pickle, write_file
 from utils import gpt_utils
-from utils.data_utils import get_class_names
+from utils.data_utils import get_class_names, remove_tags
 
 # Constants
 FAKE_CLASS_GPT_PATH = os.path.join('data', 'fake_words_gpt.txt')
@@ -255,17 +255,27 @@ def mask_label_in_description(sample_df,
         return description
     
     def _drop_word(tags, word, delim=', '):
-        tags = tags.split(delim)
+        # tags = tags.split(delim)
         if '_' in word:
             words = [word.replace('_', ' '),] + word.split('_')
         else: 
             words = [word]
-        for word in words:
-            while word in tags:
-                tags.remove(word)
+        tags = remove_tags(
+            tags=tags,
+            remove_tags=words,
+            delim=delim,
+            exact_match=False
+        )
+        return tags
+        # for word in words:
+        #     while word in tags:
+        #         tags.remove(word)
 
-    sample_df[text_column] = sample_df.apply(lambda x: _replace_word(x[text_column], x[class_name_column]), axis=1)
-
+    if mask_string is not None:
+        sample_df[text_column] = sample_df.apply(lambda x: _replace_word(x[text_column], x[class_name_column]), axis=1)
+    else: # Drop words
+        sample_df[text_column] = sample_df.apply(lambda x: _drop_word(x[text_column, x[class_name_column]]), axis=1)
+    
     return sample_df
     
 
@@ -836,10 +846,11 @@ def k_shot_gpt_prompting(csv_path,
                 try:
                     response = gpt_utils.submit_request_multi_tries(
                         n_attempts=n_attempts,
-                        sleep_buffer=sleep_buffer,
+                        # sleep_buffer=sleep_buffer,
                         messages=message,
                         model=gpt_model,
                         temperature=temperature,
+                        retry_timeout=30,
                         log_path=log_path
                     )
                 except Exception as e:
