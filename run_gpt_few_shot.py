@@ -12,6 +12,7 @@ if __name__ == "__main__":
     # General information
     parser.add_argument('--mode', type=str, default='prompt', help="Choose one of 'prompt' or 'split_data'")
     parser.add_argument('--csv_path', type=str, required=True, help='Path to CSV')
+    parser.add_argument('--k', type=int, default=3, help='Number of samples per class in prompting')
     parser.add_argument('--n_test', type=int, default=None, help='Number of samples to prompt GPT with')
     parser.add_argument('--seed', type=int, default=0, help='Seed for reproducibility')
     parser.add_argument('--experiment_id', type=str, default='',
@@ -20,6 +21,8 @@ if __name__ == "__main__":
         help='If set to true, overwrite prompts')
     # Masking parameters
     parser.add_argument('--mask_label_in_description', action='store_true', help='If set, mask instances of label in descriptions')
+    parser.add_argument('--mask_string', type=str, default=None,
+        help='If mask_label_in_description is True, this is string to mask labels with')
     parser.add_argument('--mask_class_mode', type=str, nargs='+', default=[],
         help='If set, mask out class name in prompts')
     parser.add_argument('--mask_class_seed', type=int, default=0, help='Seed for reproducibility for selecting class name')
@@ -55,7 +58,8 @@ if __name__ == "__main__":
     gpt_prompt_mode = 'multi_class'
 
     # k-shot parameters & randomness
-    k = 3
+    # k = 3
+    assert args.k >= 0
     random_sample_k_mode = 'seed'
     shuffle_train_mode = 'seed'
     shuffle_tags_mode = None
@@ -79,7 +83,7 @@ if __name__ == "__main__":
     elif args.gpt_model == 'gpt-4':
         sleep_buffer = 2
     elif args.gpt_model == 'gpt-4-32k':
-        sleep_buffer = 10
+        sleep_buffer = 5
     temperature = 0
 
     # Number of test samples in between logging and saving
@@ -111,9 +115,10 @@ if __name__ == "__main__":
             class_name_column=args.class_name_column,
             class_name_extraction_fn=class_name_extraction_fn,
             text_column=args.text_column,
-            k=k,
+            k=args.k,
             random_sample_k_mode=random_sample_k_mode,
             do_mask_label_in_description=args.mask_label_in_description,
+            mask_string=args.mask_string,
             mask_class_mode=args.mask_class_mode,
             mask_class_seed=args.mask_class_seed,
             azure=azure,

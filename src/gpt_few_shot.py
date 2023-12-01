@@ -204,7 +204,12 @@ def get_k_samples(df,
         class_name : str or None
             if None, return k samples per class
     '''
-    assert type(k) == int and k > 0
+    
+    assert type(k) == int
+
+    # Zero shot case
+    if k == 0:
+        return pd.DataFrame(columns=df.columns)  # return empty dataframe with same columns as df
 
     if class_name is not None:
         df = df[df[class_name_column] == class_name]
@@ -274,7 +279,7 @@ def mask_label_in_description(sample_df,
     if mask_string is not None:
         sample_df[text_column] = sample_df.apply(lambda x: _replace_word(x[text_column], x[class_name_column]), axis=1)
     else: # Drop words
-        sample_df[text_column] = sample_df.apply(lambda x: _drop_word(x[text_column, x[class_name_column]]), axis=1)
+        sample_df[text_column] = sample_df.apply(lambda x: _drop_word(x[text_column], x[class_name_column]), axis=1)
     
     return sample_df
     
@@ -309,40 +314,49 @@ def _make_multi_class_train_prompt(train_samples_df,
     '''
     n_classes = len(label_dictionary)
     k = len(train_samples_df) / n_classes
-    # Assert same number of samples per class
-    for class_name in label_dictionary.keys():
-        n_rows = len(train_samples_df[train_samples_df[class_name_column] == class_name])
-        if n_rows != k:
-            raise AssertionError("Class {} has {} rows. Expected {}".format(class_name, n_rows, k))
-
-    strings = []
-    roles = []
-    # Build instructions
+    if k == 0:
+        instructions = 'You will be shown text descriptions corresponding to images of one of the following {} classes: {}. '.format(
+            n_classes, list(label_dictionary.values()))
+        instructions += "When given a description, respond with the class label exactly as it appeared in the list above. If you are unsure, output the word 'None'."
+        
+        strings = [instructions]
+        roles = ['system']
     
-    instructions = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} classes: {}. '.format(
-        n_classes, list(label_dictionary.values())) # + ['None'])
-    
-    if do_mask_label_in_description:
-        instructions += "Instances of the true class name in the description will be replaced with the word '[OMIT]'. "
-    if response_type == 'prediction':
-        instructions += 'When presented with a new image description, predict the most probable class label. '
-        if prompt_none:
-            instructions += "If you are unsure, output the word 'None'."
-    elif response_type == 'probability_array':
-        raise ValueError("Response type {} no longer supported".format(response_type))
-    # Append instructions
-    strings.append(instructions)
-    roles.append('system')
+    elif k > 0:
+        # Assert same number of samples per class
+        for class_name in label_dictionary.keys():
+            n_rows = len(train_samples_df[train_samples_df[class_name_column] == class_name])
+            if n_rows != k:
+                raise AssertionError("Class {} has {} rows. Expected {}".format(class_name, n_rows, k))
 
-    # Add training samples (in order that they are in train_samples_df). If shuffling desired, done outside this function
-    for _, row in train_samples_df.iterrows():
-        description = 'Description: {}'.format(row[text_column])
-        class_name = row[class_name_column]
-        strings.append(description)
-        roles.append('user')
-        # Add the (masked) class label
-        strings.append(label_dictionary[class_name])
-        roles.append('assistant')
+        strings = []
+        roles = []
+        # Build instructions
+        
+        instructions = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} classes: {}. '.format(
+            n_classes, list(label_dictionary.values())) # + ['None'])
+        
+        if do_mask_label_in_description:
+            instructions += "Instances of the true class name in the description will be replaced with the word '[OMIT]'. "
+        if response_type == 'prediction':
+            instructions += 'When presented with a new image description, predict the most probable class label. '
+            if prompt_none:
+                instructions += "If you are unsure, output the word 'None'."
+        elif response_type == 'probability_array':
+            raise ValueError("Response type {} no longer supported".format(response_type))
+        # Append instructions
+        strings.append(instructions)
+        roles.append('system')
+
+        # Add training samples (in order that they are in train_samples_df). If shuffling desired, done outside this function
+        for _, row in train_samples_df.iterrows():
+            description = 'Description: {}'.format(row[text_column])
+            class_name = row[class_name_column]
+            strings.append(description)
+            roles.append('user')
+            # Add the (masked) class label
+            strings.append(label_dictionary[class_name])
+            roles.append('assistant')
 
     return strings, roles
 
@@ -511,6 +525,7 @@ def k_shot_gpt_prompting(csv_path,
                          gpt_response_type,
                          prompt_none,
                          do_mask_label_in_description,
+                         mask_string,
                          mask_class_mode,
                          mask_class_seed,
                          shuffle_tags_mode,
@@ -623,7 +638,7 @@ def k_shot_gpt_prompting(csv_path,
         mask_str = 'mask_custom'
     
     if do_mask_label_in_description:
-        mask_str += '-label_in_text'
+        mask_str += '-label_{}'.format(mask_string)
 
     save_dir = os.path.join(
         'saved',
@@ -687,15 +702,18 @@ def k_shot_gpt_prompting(csv_path,
 
     # If desired, mask the class name from the k-shot training data and the test data
     if do_mask_label_in_description:
-        k_shot_train_df = mask_label_in_description(
-            sample_df=k_shot_train_df,
-            class_name_column=class_name_column,
-            text_column=text_column,
-        )
+        if k > 0:
+            k_shot_train_df = mask_label_in_description(
+                sample_df=k_shot_train_df,
+                class_name_column=class_name_column,
+                text_column=text_column,
+                mask_string=mask_string
+            )
         test_df = mask_label_in_description(
             sample_df=test_df,
             class_name_column=class_name_column,
             text_column=text_column,
+            mask_string=mask_string,
         )
 
     # Make dictionary for original class names -> masked class names
@@ -715,28 +733,30 @@ def k_shot_gpt_prompting(csv_path,
 
     # Shuffle tags
     if shuffle_tags_mode == 'random':
-        k_shot_train_df = shuffle_tags_fn(
-            df=k_shot_train_df,
-            text_column=text_column,
-            seed=None)
+        if k > 0:
+            k_shot_train_df = shuffle_tags_fn(
+                df=k_shot_train_df,
+                text_column=text_column,
+                seed=None)
         test_df = shuffle_tags_fn(
             df=test_df,
             text_column=text_column,
             seed=None)
     elif shuffle_tags_mode == 'seed':
-        k_shot_train_df = shuffle_tags_fn(
-            df=k_shot_train_df,
-            text_column=text_column,
-            seed=seed)
+        if k > 0:
+            k_shot_train_df = shuffle_tags_fn(
+                df=k_shot_train_df,
+                text_column=text_column,
+                seed=seed)
         test_df = shuffle_tags_fn(
             df=test_df,
             text_column=text_column,
             seed=seed)
     
     # Shuffle order of training samples
-    if shuffle_train_mode == 'seed':  # shuffle order of training samples
+    if shuffle_train_mode == 'seed' and k > 0:  # shuffle order of training samples
         k_shot_train_df = k_shot_train_df.sample(n=len(k_shot_train_df), replace=False, random_state=seed)
-    elif shuffle_train_mode == 'random':
+    elif shuffle_train_mode == 'random' and k > 0:
         k_shot_train_df = k_shot_train_df.sample(n=len(k_shot_train_df), replace=False, random_state=None)
 
     # Save train_df, test_df, and k_shot_train_df

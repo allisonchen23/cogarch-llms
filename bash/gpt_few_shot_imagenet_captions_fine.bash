@@ -18,6 +18,7 @@ python run_gpt_few_shot.py \
 --n_test 150 \
 --mask_label_in_description \
 --class_name_column synset_name \
+--mask_string [OMIT] \
 --debug
 # --mask_class_mode fake_custom \
 # --mask_class_mode fake \
