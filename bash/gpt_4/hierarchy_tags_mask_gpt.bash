@@ -12,7 +12,7 @@ python run_gpt_few_shot.py \
 --mode prompt \
 --csv_path data/imagenet_captions/clean_filter_lang/hierarchy/85_classes/c0_2-c1_8-c2_22-c3_85.csv \
 --text_column tags \
---gpt_model gpt-4-32k \
+--gpt_model gpt-4 \
 --experiment_id imagenet_captions/clean_filter_lang/hierarchy \
 --n_test 150 \
 --class_name_column category$((${SLURM_ARRAY_TASK_ID}/3)) \

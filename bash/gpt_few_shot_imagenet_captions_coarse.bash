@@ -17,6 +17,7 @@ python run_gpt_few_shot.py \
 --experiment_id imagenet_captions/clean_filter_lang/coarse \
 --n_test 150 \
 --mask_label_in_description \
+--mask_string [OMIT] \
 # --mask_class_mode fake \
 # --mask_class_seed 0 \
 # --gpt_model gpt-35-allison gpt-4 \

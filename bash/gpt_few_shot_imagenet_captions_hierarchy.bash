@@ -11,12 +11,17 @@
 
 python run_gpt_few_shot.py \
 --mode prompt \
---csv_path data/imagenet_captions/clean_filter_lang/hierarchy/85_classes/c0_2-c1_8-c2_22-c3_85.csv \
+--csv_path data/imagenet_captions/clean_filter_lang/hierarchy/85_classes/c0_2-c1_8-c2_22-c3_85-12_02_2023.csv \
+--k 3 \
 --text_column tags \
---gpt_model gpt-35-16k-allison \
+--gpt_model gpt-4 \
 --experiment_id imagenet_captions/clean_filter_lang/hierarchy \
 --n_test 150 \
 --class_name_column category3 \
+--mask_label_in_description \
+--mask_string [OMIT] \
+--debug
 # --gpt_model gpt-35-allison gpt-4 \
 # --mask_class_mode fake_gpt \
 # --mask_class_seed 0 \
+# --mask_string [OMIT] \
