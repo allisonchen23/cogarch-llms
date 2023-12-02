@@ -315,9 +315,9 @@ def _make_multi_class_train_prompt(train_samples_df,
     n_classes = len(label_dictionary)
     k = len(train_samples_df) / n_classes
     if k == 0:
-        instructions = 'You will be shown text descriptions corresponding to images of one of the following {} classes: {}. '.format(
+        instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
             n_classes, list(label_dictionary.values()))
-        instructions += "When given a description, respond with the class label exactly as it appeared in the list above. If you are unsure, output the word 'None'."
+        instructions += "When given a description, respond with the most probable category label exactly as it appeared in the list above. If you are unsure, output the word 'None'."
         
         strings = [instructions]
         roles = ['system']
@@ -333,13 +333,13 @@ def _make_multi_class_train_prompt(train_samples_df,
         roles = []
         # Build instructions
         
-        instructions = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} classes: {}. '.format(
+        instructions = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} categories: {}. '.format(
             n_classes, list(label_dictionary.values())) # + ['None'])
         
         if do_mask_label_in_description:
             instructions += "Instances of the true class name in the description will be replaced with the word '[OMIT]'. "
         if response_type == 'prediction':
-            instructions += 'When presented with a new image description, predict the most probable class label. '
+            instructions += 'When presented with a new image description, predict the most probable category label exactly as it appeared in the list above. '
             if prompt_none:
                 instructions += "If you are unsure, output the word 'None'."
         elif response_type == 'probability_array':
@@ -519,6 +519,7 @@ def k_shot_gpt_prompting(csv_path,
                          text_column,
                          k,
                          random_sample_k_mode,
+                         random_sample_k_seed,
                          azure,
                          dataset_id,
                          gpt_prompt_mode,
@@ -591,7 +592,7 @@ def k_shot_gpt_prompting(csv_path,
             if True, do not send requests to OpenAI API, return 0.0
 
     '''
-
+    func_params = locals()
     # Create a save directory
     split_str = ''
     for percent in split_percents:
@@ -652,6 +653,7 @@ def k_shot_gpt_prompting(csv_path,
         'prompt_none' if prompt_none else 'no_none',
         mask_str,  # mask_none, mask_numeric, mask_upper, mask_lower, mask_custom
         gpt_model, # gpt-35-allison, gpt-35-instruct-allison, gpt-4
+        'sample_k_{}'.format('{}_{}'.format(random_sample_k_mode, random_sample_k_seed) if random_sample_k_mode == 'seed' else random_sample_k_mode),
         # gpt_prompt_mode,  # single_class, multi_class
         # description_mode,  # 'combined', 'separate'
         # gpt_response_type,  # prediction, probability_array
@@ -661,14 +663,18 @@ def k_shot_gpt_prompting(csv_path,
         save_dir = os.path.join('debug', save_dir)
     
     # Check if post-processing has already been done
-    if os.path.exists(os.path.join(save_dir, 'cmat.png')):
-        raise ValueError("Looks like directory {} has already been post-processed. If you wish to overwrite results, remove file 'cmat.png'. Otherwise provide new save directory.".format(
+    if os.path.exists(os.path.join(save_dir, 'metrics.json')):
+        raise ValueError("Looks like directory {} has already been post-processed. If you wish to overwrite results, remove file 'metrics.json'. Otherwise provide new save directory.".format(
             save_dir
         ))
     # Create save directory and log file
     ensure_dir(save_dir)
     log_dir = os.path.join(save_dir, 'logs')
     ensure_dir(log_dir)
+
+    # Save function parameters
+    params_save_path = os.path.join(log_dir, 'parameters.json')
+    write_file(func_params, params_save_path)
     if debug:
         log_path = os.path.join(log_dir, '{}_debug.txt'.format(datetime.now().strftime('%m%d%Y_%H%M%S')))
     else:
@@ -686,7 +692,7 @@ def k_shot_gpt_prompting(csv_path,
             df=train_df,
             k=k,
             class_name_column=class_name_column,
-            seed=seed,
+            seed=random_sample_k_seed,
             class_name=None)
     elif random_sample_k_mode == 'random':
         k_shot_train_df = get_k_samples(

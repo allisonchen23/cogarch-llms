@@ -14,15 +14,18 @@ if __name__ == "__main__":
     parser.add_argument('--csv_path', type=str, required=True, help='Path to CSV')
     parser.add_argument('--k', type=int, default=3, help='Number of samples per class in prompting')
     parser.add_argument('--n_test', type=int, default=None, help='Number of samples to prompt GPT with')
+    
     parser.add_argument('--seed', type=int, default=0, help='Seed for reproducibility')
     parser.add_argument('--experiment_id', type=str, default='',
         help='String to add to save path if desired to have experiment IDs')
     parser.add_argument('--overwrite', action='store_true', default=False,
         help='If set to true, overwrite prompts')
+    # Sampling training parameters
+    parser.add_argument('--random_sample_k_seed', type=int, default=None, help='Seed value for selecting training samples')
     # Masking parameters
     parser.add_argument('--mask_label_in_description', action='store_true', help='If set, mask instances of label in descriptions')
     parser.add_argument('--mask_string', type=str, default=None,
-        help='If mask_label_in_description is True, this is string to mask labels with')
+        help='If mask_label_in_description is True, this is string to mask labels with. None means drop word')
     parser.add_argument('--mask_class_mode', type=str, nargs='+', default=[],
         help='If set, mask out class name in prompts')
     parser.add_argument('--mask_class_seed', type=int, default=0, help='Seed for reproducibility for selecting class name')
@@ -61,6 +64,8 @@ if __name__ == "__main__":
     # k = 3
     assert args.k >= 0
     random_sample_k_mode = 'seed'
+    if args.random_sample_k_seed is None:
+        args.random_sample_k_seed = args.seed
     shuffle_train_mode = 'seed'
     shuffle_tags_mode = None
     shuffle_test_mode = 'seed'  # how to shuffle test data
@@ -117,6 +122,7 @@ if __name__ == "__main__":
             text_column=args.text_column,
             k=args.k,
             random_sample_k_mode=random_sample_k_mode,
+            random_sample_k_seed=args.random_sample_k_seed,
             do_mask_label_in_description=args.mask_label_in_description,
             mask_string=args.mask_string,
             mask_class_mode=args.mask_class_mode,
