@@ -81,14 +81,13 @@ if __name__ == "__main__":
         'gpt-35-16k-allison',
         'gpt-4', 
         'gpt-4-32k']
-    if args.gpt_model == 'gpt-35-16k-allison':
-        sleep_buffer = 0.15
-    elif args.gpt_model == 'gpt-35-allison':
-        sleep_buffer = 0.1
-    elif args.gpt_model == 'gpt-4':
-        sleep_buffer = 2
-    elif args.gpt_model == 'gpt-4-32k':
-        sleep_buffer = 5
+    sleep_buffer_dict = {
+        'gpt-35-16k-allison': 0.15,
+        'gpt-35-allison': 0.1,
+        'gpt-4': 2,
+        'gpt-4-32k': 2
+    }
+    sleep_buffer = sleep_buffer_dict[args.gpt_model]
     temperature = 0
 
     # Number of test samples in between logging and saving
@@ -149,6 +148,51 @@ if __name__ == "__main__":
             debug=args.debug,
             no_gpt=args.no_gpt)
         
+        # If running into token limits and not using long-range models, set GPT model to long range and run again
+        if "This model's maximum context length is" in outputs_save_path: # Not actually output, error message about maxing out token limit
+            if args.gpt_model == 'gpt-35-allison':
+                args.gpt_model = 'gpt-35-16k-allison'
+            elif args.gpt_model == 'gpt-4':
+                args.gpt_model = 'gpt-4-32k'
+            else:
+                args.gpt_model = None
+
+            if args.gpt_model is not None:
+                sleep_buffer = sleep_buffer_dict[args.gpt_model]
+                outputs_save_path = k_shot_gpt_prompting(
+                    csv_path=csv_path,
+                    split_percents=split_percents,
+                    class_name_column=args.class_name_column,
+                    class_name_extraction_fn=class_name_extraction_fn,
+                    text_column=args.text_column,
+                    k=args.k,
+                    random_sample_k_mode=random_sample_k_mode,
+                    random_sample_k_seed=args.random_sample_k_seed,
+                    do_mask_label_in_description=args.mask_label_in_description,
+                    mask_string=args.mask_string,
+                    mask_class_mode=args.mask_class_mode,
+                    mask_class_seed=args.mask_class_seed,
+                    azure=azure,
+                    dataset_id=dataset_id,
+                    shuffle_tags_mode=shuffle_tags_mode,
+                    shuffle_train_mode=shuffle_train_mode,
+                    shuffle_test_mode=shuffle_test_mode,
+                    gpt_prompt_mode=gpt_prompt_mode,
+                    # description_mode=description_mode,
+                    gpt_response_type=gpt_response_type,
+                    prompt_none=prompt_none,
+                    # GPT parameters
+                    gpt_model=args.gpt_model,
+                    sleep_buffer=sleep_buffer,
+                    temperature=temperature,
+                    log_frequency=log_frequency,
+                    save_frequency=save_frequency,
+                    n_test=n_test,
+                    seed=args.seed,
+                    experiment_id=experiment_id,
+                    overwrite=args.overwrite,
+                    debug=args.debug,
+                    no_gpt=args.no_gpt)
         # if not args.debug:
         if outputs_save_path is not None:
             process(

@@ -890,7 +890,7 @@ def k_shot_gpt_prompting(csv_path,
                         continue
                     # Reaching here means a different type of error
                     informal_log('{} See log for details.'.format(e), log_path)
-                    return
+                    return e
 
                 time.sleep(sleep_buffer)
                 prediction = gpt_utils.get_response_strings(
