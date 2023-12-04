@@ -149,7 +149,8 @@ if __name__ == "__main__":
             no_gpt=args.no_gpt)
         
         # If running into token limits and not using long-range models, set GPT model to long range and run again
-        if "This model's maximum context length is" in outputs_save_path: # Not actually output, error message about maxing out token limit
+        if type(outputs_save_path) == ValueError and \
+            "This model's maximum context length is" in str(outputs_save_path): # Not actually output, error message about maxing out token limit
             if args.gpt_model == 'gpt-35-allison':
                 args.gpt_model = 'gpt-35-16k-allison'
             elif args.gpt_model == 'gpt-4':
