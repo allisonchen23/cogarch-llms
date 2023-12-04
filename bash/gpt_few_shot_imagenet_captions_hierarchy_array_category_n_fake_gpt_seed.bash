@@ -16,7 +16,7 @@ python run_gpt_few_shot.py \
 --k 3 \
 --random_sample_k_seed 0 \
 --text_column tags \
---gpt_model gpt-35-16k-allison \
+--gpt_model gpt-4 \
 --experiment_id imagenet_captions/clean_filter_lang/hierarchy \
 --n_test 150 \
 --class_name_column category$((${SLURM_ARRAY_TASK_ID}/3)) \
