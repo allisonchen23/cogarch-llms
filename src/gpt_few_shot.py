@@ -190,7 +190,7 @@ Helpers for k-shot sampling
 def get_k_samples(df,
                   k,
                   class_name_column,
-                  class_name=None,
+                  class_subset=None,
                   seed=None):
     '''
     Given path to training CSV and a value of k, return descriptions and labels for sampled data.
@@ -201,8 +201,12 @@ def get_k_samples(df,
             Number of samples/class to learn from
         class_name_column : str
             name of column that stores the class name
-        class_name : str or None
-            if None, return k samples per class
+        class_subset : list[str] or None
+            if None, return k samples per class.
+            Otherwise return k samples per class in class_subset
+
+    Returns:
+        pd.DataFrame : training samples
     '''
     
     assert type(k) == int
@@ -211,21 +215,33 @@ def get_k_samples(df,
     if k == 0:
         return pd.DataFrame(columns=df.columns)  # return empty dataframe with same columns as df
 
-    if class_name is not None:
-        df = df[df[class_name_column] == class_name]
-        samples = df.sample(n=k, random_state=seed)
-        return samples
-
     samples = []
-    unique_class_names = sorted(list(set(df[class_name_column].to_list())))
+    if class_subset is not None:
+        unique_class_names = class_subset
+    else:
+        unique_class_names = sorted(list(set(df[class_name_column].to_list())))
+
     for class_name in unique_class_names:
         class_df = df[df[class_name_column] == class_name]
-
         class_samples = class_df.sample(n=k, random_state=seed)
         samples.append(class_samples)
     samples = pd.concat(samples)
-
     return samples
+    # df = df[df[class_name_column] == class_name]
+    # samples = df.sample(n=k, random_state=seed)
+    # return samples
+
+    # else:
+        
+    #     # unique_class_names = sorted(list(set(df[class_name_column].to_list())))
+    #     for class_name in unique_class_names:
+    #         class_df = df[df[class_name_column] == class_name]
+
+    #         class_samples = class_df.sample(n=k, random_state=seed)
+    #         samples.append(class_samples)
+    #     samples = pd.concat(samples)
+
+    #     return samples
 
 def mask_label_in_description(sample_df,
                               class_name_column,
@@ -629,7 +645,7 @@ def k_shot_gpt_prompting(csv_path,
         omit_test_idxs = set()
 
     # Make dictionary of unique classes to index
-    class_idx_dict = list_to_dict(unique_class_names)
+    # class_idx_dict = list_to_dict(unique_class_names)
     n_classes = len(unique_class_names)
     
 
@@ -697,7 +713,10 @@ def k_shot_gpt_prompting(csv_path,
 
     # Save unique classes in save_dir
     unique_classes_save_path = os.path.join(save_dir, 'classes.txt')
-    write_file(unique_class_names, unique_classes_save_path, overwrite=True)
+    if class_subset is not None:
+        write_file(class_subset, unique_classes_save_path, overwrite=True)    
+    else:
+        write_file(unique_class_names, unique_classes_save_path, overwrite=True)
     
     # Obtain k-samples per class from training
     if random_sample_k_mode == 'seed':
@@ -706,14 +725,14 @@ def k_shot_gpt_prompting(csv_path,
             k=k,
             class_name_column=class_name_column,
             seed=random_sample_k_seed,
-            class_name=None)
+            class_subset=class_subset)
     elif random_sample_k_mode == 'random':
         k_shot_train_df = get_k_samples(
             df=train_df,
             k=k,
             class_name_column=class_name_column,
             seed=None,
-            class_name=None)
+            class_subset=class_subset)
     else:
         raise ValueError("Unsupported value '{}' for random_sample_k_mode. Expected 'seed' or 'random'".forma(
             random_sample_k_mode
