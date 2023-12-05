@@ -32,6 +32,10 @@ if __name__ == "__main__":
     # Data and prompting parameters
     parser.add_argument('--class_name_column', type=str, default='class_name',
         help="Name of column to pull class names. Default: 'class_name'")
+    parser.add_argument('--class_subset_id', type=str, default=None, 
+        help='Value of subset ID in the class_subset_dict_path')
+    # parser.add_argument('--class_subset_dict_path', type=str, default=None,
+    #     help='Path to dictionary mapping subset_ids to class_name_column to class names')
     parser.add_argument('--text_column', type=str, default='description',
         help="Name of column to pull text descriptions. Default: 'description'")
     # parser.add_argument('--gpt_prompt_mode', type=str, default='multi_class',
@@ -53,7 +57,16 @@ if __name__ == "__main__":
     dataset_id = os.path.basename(csv_path).split('.csv')[0]
     split_percents = [0.5, 0.1, 0.4]
 
+    # Obtain class subset
     # class_name_column = 'class_name'
+    if args.class_subset_id is not None:
+        subset_dict_path = os.path.join(os.path.dirname(args.csv_path), 'subset_dict.json')
+        if not os.path.exists(subset_dict_path):
+            raise ValueError("Subset dictionary not found at {}".format(subset_dict_path))
+        subset_dict = utils.read_file(subset_dict_path)
+        class_subset = subset_dict[args.class_subset_id][args.class_name_column]
+    else:
+        class_subset = None
     class_name_extraction_fn = None
 
     # These parameters haven't changed in months
@@ -118,6 +131,7 @@ if __name__ == "__main__":
             split_percents=split_percents,
             class_name_column=args.class_name_column,
             class_name_extraction_fn=class_name_extraction_fn,
+            class_subset=class_subset,
             text_column=args.text_column,
             k=args.k,
             random_sample_k_mode=random_sample_k_mode,
@@ -165,6 +179,7 @@ if __name__ == "__main__":
                     split_percents=split_percents,
                     class_name_column=args.class_name_column,
                     class_name_extraction_fn=class_name_extraction_fn,
+                    class_subset=class_subset,
                     text_column=args.text_column,
                     k=args.k,
                     random_sample_k_mode=random_sample_k_mode,

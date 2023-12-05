@@ -516,6 +516,7 @@ def k_shot_gpt_prompting(csv_path,
                          split_percents,
                          class_name_column,
                          class_name_extraction_fn,
+                         class_subset,
                          text_column,
                          k,
                          random_sample_k_mode,
@@ -592,12 +593,12 @@ def k_shot_gpt_prompting(csv_path,
             if True, do not send requests to OpenAI API, return 0.0
 
     '''
-    func_params = locals()
-    # Create a save directory
-    split_str = ''
-    for percent in split_percents:
-        split_str +='{}_'.format(int(percent * 100))
-    split_str = split_str[:-1]
+    func_params = locals().copy()
+
+    # split_str = ''
+    # for percent in split_percents:
+    #     split_str +='{}_'.format(int(percent * 100))
+    # split_str = split_str[:-1]
 
     # Obtain data splits
     train_df, val_df, test_df, unique_class_names = get_data_split(
@@ -609,6 +610,10 @@ def k_shot_gpt_prompting(csv_path,
         seed=seed,
         overwrite=False)
 
+    # Assert class_subset in unique_class_names
+    if class_subset is not None:
+        set_class_subset = set(class_subset)
+        assert set_class_subset.intersection(set(unique_class_names)) == set_class_subset
     
     # Get list of bad test idxs
     data_split_dir = get_data_split_dir(
@@ -629,6 +634,7 @@ def k_shot_gpt_prompting(csv_path,
     
 
     # Make save directory
+    # String for masking labels
     if len(mask_class_mode) == 0:
         mask_str = 'mask_none'
     elif len(mask_class_mode) == 1:
@@ -641,6 +647,12 @@ def k_shot_gpt_prompting(csv_path,
     if do_mask_label_in_description:
         mask_str += '-label_{}'.format(mask_string)
 
+    # String for train/val/test splits
+    split_str = ''
+    for percent in split_percents:
+        split_str +='{}_'.format(int(percent * 100))
+    split_str = split_str[:-1]
+
     save_dir = os.path.join(
         'saved',
         '{}_shot'.format(k),
@@ -650,6 +662,7 @@ def k_shot_gpt_prompting(csv_path,
         '{}_column'.format(text_column),
         '{}_classes'.format(n_classes),
         'class_col_{}'.format(class_name_column),
+        'subset_{}'.format('_'.join(class_subset) if class_subset is not None else 'all'),
         'prompt_none' if prompt_none else 'no_none',
         mask_str,  # mask_none, mask_numeric, mask_upper, mask_lower, mask_custom
         gpt_model, # gpt-35-allison, gpt-35-instruct-allison, gpt-4
