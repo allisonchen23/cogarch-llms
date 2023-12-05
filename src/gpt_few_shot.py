@@ -899,65 +899,65 @@ def k_shot_gpt_prompting(csv_path,
             informal_log('Sample {}/{}: Index {} ({} ({})): {}'.format(counter, n_test, sample_idx, true_test_label, masked_test_label, test_description), log_path)
         
         # Check if current test samples if part of class_subset; continue if not
-        if class_subset is not None:
-            if masked_test_label is None:
-                informal_log('\tLabel {} not part of class subset. Skipping'.format(true_test_label), log_path)
-                # Stopping condition
-                if counter >= n_test:
-                    break
-                continue
-        if gpt_prompt_mode == 'single_class':
-            raise ValueError("{} gpt prompt mode no longer supported".format(gpt_prompt_mode))
-        elif gpt_prompt_mode == 'multi_class':
-            # Each test_sample_prompt is a string
-            assert type(test_sample_prompt) == list
-            message = gpt_utils.build_messages(
-                    strings=test_sample_prompt,
-                    roles=test_role_list,
-                    gpt_model=gpt_model)
+        if class_subset is not None and masked_test_label is None:
+            informal_log('\tLabel {} not part of class subset. Skipping'.format(true_test_label), log_path)
+            # Stopping condition
+            # if counter >= n_test:
+            #     break
+            # continue
+        else: # Valid test example
+            if gpt_prompt_mode == 'single_class':
+                raise ValueError("{} gpt prompt mode no longer supported".format(gpt_prompt_mode))
+            elif gpt_prompt_mode == 'multi_class':
+                # Each test_sample_prompt is a string
+                assert type(test_sample_prompt) == list
+                message = gpt_utils.build_messages(
+                        strings=test_sample_prompt,
+                        roles=test_role_list,
+                        gpt_model=gpt_model)
 
-            if no_gpt:
-                prediction = 'N/A'
-            else:
-                try:
-                    response = gpt_utils.submit_request_multi_tries(
-                        n_attempts=n_attempts,
-                        # sleep_buffer=sleep_buffer,
-                        messages=message,
-                        model=gpt_model,
-                        temperature=temperature,
-                        retry_timeout=30,
-                        log_path=log_path
-                    )
-                except Exception as e:
-                    # Prompt filtering error
-                    if 'filter' in str(e) and 'modify' in str(e):
-                        print("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
-                            sample_idx, test_sample_prompt)
+                if no_gpt:
+                    prediction = 'N/A'
+                else:
+                    try:
+                        response = gpt_utils.submit_request_multi_tries(
+                            n_attempts=n_attempts,
+                            # sleep_buffer=sleep_buffer,
+                            messages=message,
+                            model=gpt_model,
+                            temperature=temperature,
+                            retry_timeout=30,
+                            log_path=log_path
                         )
-                        counter -=1 # decrement counter 
-                        omit_test_idxs.add(sample_idx)  # add to blacklisted test idxs
-                        continue
-                    # Reaching here means a different type of error
-                    informal_log('{} See log for details.'.format(e), log_path)
-                    return e
+                    except Exception as e:
+                        # Prompt filtering error
+                        if 'filter' in str(e) and 'modify' in str(e):
+                            print("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
+                                sample_idx, test_sample_prompt)
+                            )
+                            counter -=1 # decrement counter 
+                            omit_test_idxs.add(sample_idx)  # add to blacklisted test idxs
+                            continue
+                        # Reaching here means a different type of error
+                        informal_log('{} See log for details.'.format(e), log_path)
+                        return e
 
-                time.sleep(sleep_buffer)
-                prediction = gpt_utils.get_response_strings(
-                    response,
-                    gpt_model=gpt_model)[0]
+                    time.sleep(sleep_buffer)
+                    prediction = gpt_utils.get_response_strings(
+                        response,
+                        gpt_model=gpt_model)[0]
 
-            if not no_gpt:
-                if gpt_response_type == 'prediction':
-                    outputs_dictionary[(sample_idx, test_description)] = {
-                        'idx': sample_idx,
-                        'label': masked_test_label,
-                        'prediction': prediction
-                    }
-                elif gpt_response_type == 'probability_array':
-                    raise ValueError("gpt_response_type {} no longer supported".format(gpt_response_type))
-        else:
-            raise ValueError("Prompt mode {} not supported.".format(gpt_prompt_mode))
+                if not no_gpt:
+                    if gpt_response_type == 'prediction':
+                        outputs_dictionary[(sample_idx, test_description)] = {
+                            'idx': sample_idx,
+                            'label': masked_test_label,
+                            'prediction': prediction
+                        }
+                    elif gpt_response_type == 'probability_array':
+                        raise ValueError("gpt_response_type {} no longer supported".format(gpt_response_type))
+            else:
+                raise ValueError("Prompt mode {} not supported.".format(gpt_prompt_mode))
 
         # Periodically save outputs and blacklisted test idxs
         if trial_idx % save_frequency == 0:
