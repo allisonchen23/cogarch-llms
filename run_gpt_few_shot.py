@@ -209,10 +209,16 @@ if __name__ == "__main__":
                     overwrite=args.overwrite,
                     debug=args.debug,
                     no_gpt=args.no_gpt)
-        # if not args.debug:
+        
         if outputs_save_path is not None:
             process(
                 pickle_outputs_path=outputs_save_path
             )
+
+            # Store list of all directories that need to be processed in backlogs/backlogs.txt
+            backlog_path = os.path.join('backlogs', 'backlogs.txt')
+            utils.ensure_dir(os.path.dirname(backlog_path))
+            with open(backlog_path, 'a') as f:
+                f.write(outputs_save_path)
     else:
         raise ValueError("Mode {} not supported".format(args.mode))
