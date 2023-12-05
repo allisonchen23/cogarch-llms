@@ -20,6 +20,12 @@ from utils.data_utils import get_class_names, remove_tags
 # Constants
 FAKE_CLASS_GPT_PATH = os.path.join('data', 'fake_words_gpt.txt')
 FAKE_CLASS_CUSTOM_PATH = os.path.join('data', 'fake_words_custom.txt')
+TOKEN_LIMITS = {
+    'gpt-4': 20000,
+    'gpt-4-32k': 60000,
+    'gpt-35-allison': 240000,
+    'gpt-35-16k-allison': 240000
+}
 
 '''
 Train/val/test split functions
@@ -190,7 +196,7 @@ Helpers for k-shot sampling
 def get_k_samples(df,
                   k,
                   class_name_column,
-                  class_name=None,
+                  class_subset=None,
                   seed=None):
     '''
     Given path to training CSV and a value of k, return descriptions and labels for sampled data.
@@ -201,8 +207,12 @@ def get_k_samples(df,
             Number of samples/class to learn from
         class_name_column : str
             name of column that stores the class name
-        class_name : str or None
-            if None, return k samples per class
+        class_subset : list[str] or None
+            if None, return k samples per class.
+            Otherwise return k samples per class in class_subset
+
+    Returns:
+        pd.DataFrame : training samples
     '''
     
     assert type(k) == int
@@ -211,21 +221,33 @@ def get_k_samples(df,
     if k == 0:
         return pd.DataFrame(columns=df.columns)  # return empty dataframe with same columns as df
 
-    if class_name is not None:
-        df = df[df[class_name_column] == class_name]
-        samples = df.sample(n=k, random_state=seed)
-        return samples
-
     samples = []
-    unique_class_names = sorted(list(set(df[class_name_column].to_list())))
+    if class_subset is not None:
+        unique_class_names = class_subset
+    else:
+        unique_class_names = sorted(list(set(df[class_name_column].to_list())))
+
     for class_name in unique_class_names:
         class_df = df[df[class_name_column] == class_name]
-
         class_samples = class_df.sample(n=k, random_state=seed)
         samples.append(class_samples)
     samples = pd.concat(samples)
-
     return samples
+    # df = df[df[class_name_column] == class_name]
+    # samples = df.sample(n=k, random_state=seed)
+    # return samples
+
+    # else:
+        
+    #     # unique_class_names = sorted(list(set(df[class_name_column].to_list())))
+    #     for class_name in unique_class_names:
+    #         class_df = df[df[class_name_column] == class_name]
+
+    #         class_samples = class_df.sample(n=k, random_state=seed)
+    #         samples.append(class_samples)
+    #     samples = pd.concat(samples)
+
+    #     return samples
 
 def mask_label_in_description(sample_df,
                               class_name_column,
@@ -511,11 +533,41 @@ def shuffle_tags_fn(df,
     df[text_column] = df[text_column].map(_shuffle)
     return df
         
-        
+def calculate_sleep_buffer(sample_prompts,
+                           model,
+                           max_tokens_per_min):
+    '''
+    Given sample prompts and the maximum tokens per limit, calculate approximate minimum sleep buffer
+
+    Arg(s):
+        sample_prompts : dict[str : list[str]]
+            key prompts using 'prompts'
+        model : str
+            name of model
+        max_tokens_per_min : int
+            model limit of tokens per minute
+    
+    Returns:
+        float : approximated sleep buffer
+    '''
+
+    n_tokens_per_prompt = []
+    for prompt in sample_prompts:
+        n_tokens = gpt_utils.count_messages_tokens(
+            contents=prompt,
+            model='gpt-35-turbo-' if 'gpt-35' in model else model
+        )
+        n_tokens_per_prompt.append(n_tokens)
+    mean_tokens_per_prompt = np.max(n_tokens_per_prompt) * 2.25 # multiply by 1.75 for buffer
+
+    sleep_buffer = max(0.1, mean_tokens_per_prompt / max_tokens_per_min) # Minimum sleep buffer of 0.01 seconds
+    return sleep_buffer
+
 def k_shot_gpt_prompting(csv_path,
                          split_percents,
                          class_name_column,
                          class_name_extraction_fn,
+                         class_subset,
                          text_column,
                          k,
                          random_sample_k_mode,
@@ -592,12 +644,12 @@ def k_shot_gpt_prompting(csv_path,
             if True, do not send requests to OpenAI API, return 0.0
 
     '''
-    func_params = locals()
-    # Create a save directory
-    split_str = ''
-    for percent in split_percents:
-        split_str +='{}_'.format(int(percent * 100))
-    split_str = split_str[:-1]
+    func_params = locals().copy()
+
+    # split_str = ''
+    # for percent in split_percents:
+    #     split_str +='{}_'.format(int(percent * 100))
+    # split_str = split_str[:-1]
 
     # Obtain data splits
     train_df, val_df, test_df, unique_class_names = get_data_split(
@@ -609,6 +661,10 @@ def k_shot_gpt_prompting(csv_path,
         seed=seed,
         overwrite=False)
 
+    # Assert class_subset in unique_class_names
+    if class_subset is not None:
+        set_class_subset = set(class_subset)
+        assert set_class_subset.intersection(set(unique_class_names)) == set_class_subset
     
     # Get list of bad test idxs
     data_split_dir = get_data_split_dir(
@@ -624,11 +680,12 @@ def k_shot_gpt_prompting(csv_path,
         omit_test_idxs = set()
 
     # Make dictionary of unique classes to index
-    class_idx_dict = list_to_dict(unique_class_names)
+    # class_idx_dict = list_to_dict(unique_class_names)
     n_classes = len(unique_class_names)
     
 
     # Make save directory
+    # String for masking labels
     if len(mask_class_mode) == 0:
         mask_str = 'mask_none'
     elif len(mask_class_mode) == 1:
@@ -641,6 +698,12 @@ def k_shot_gpt_prompting(csv_path,
     if do_mask_label_in_description:
         mask_str += '-label_{}'.format(mask_string)
 
+    # String for train/val/test splits
+    split_str = ''
+    for percent in split_percents:
+        split_str +='{}_'.format(int(percent * 100))
+    split_str = split_str[:-1]
+
     save_dir = os.path.join(
         'saved',
         '{}_shot'.format(k),
@@ -650,6 +713,7 @@ def k_shot_gpt_prompting(csv_path,
         '{}_column'.format(text_column),
         '{}_classes'.format(n_classes),
         'class_col_{}'.format(class_name_column),
+        'subset_{}'.format('-'.join(class_subset) if class_subset is not None else 'all'),
         'prompt_none' if prompt_none else 'no_none',
         mask_str,  # mask_none, mask_numeric, mask_upper, mask_lower, mask_custom
         gpt_model, # gpt-35-allison, gpt-35-instruct-allison, gpt-4
@@ -684,7 +748,10 @@ def k_shot_gpt_prompting(csv_path,
 
     # Save unique classes in save_dir
     unique_classes_save_path = os.path.join(save_dir, 'classes.txt')
-    write_file(unique_class_names, unique_classes_save_path, overwrite=True)
+    if class_subset is not None:
+        write_file(class_subset, unique_classes_save_path, overwrite=True)    
+    else:
+        write_file(unique_class_names, unique_classes_save_path, overwrite=True)
     
     # Obtain k-samples per class from training
     if random_sample_k_mode == 'seed':
@@ -693,14 +760,14 @@ def k_shot_gpt_prompting(csv_path,
             k=k,
             class_name_column=class_name_column,
             seed=random_sample_k_seed,
-            class_name=None)
+            class_subset=class_subset)
     elif random_sample_k_mode == 'random':
         k_shot_train_df = get_k_samples(
             df=train_df,
             k=k,
             class_name_column=class_name_column,
             seed=None,
-            class_name=None)
+            class_subset=class_subset)
     else:
         raise ValueError("Unsupported value '{}' for random_sample_k_mode. Expected 'seed' or 'random'".forma(
             random_sample_k_mode
@@ -724,14 +791,19 @@ def k_shot_gpt_prompting(csv_path,
 
     # Make dictionary for original class names -> masked class names
     masked_labels = _get_labels(
-        unique_class_names=unique_class_names,
+        unique_class_names=unique_class_names if class_subset is None else class_subset,
         mask_class_mode=mask_class_mode,
         mask_class_seed=mask_class_seed)
     label_dictionary = {}
     reverse_label_dictionary = {}
-    for class_name, masked_label in zip(unique_class_names, masked_labels):
-        label_dictionary[class_name] = masked_label
-        reverse_label_dictionary[masked_label] = class_name
+    if class_subset is None:
+        for class_name, masked_label in zip(unique_class_names, masked_labels):
+            label_dictionary[class_name] = masked_label
+            reverse_label_dictionary[masked_label] = class_name
+    else:
+        for class_name, masked_label in zip(class_subset, masked_labels):
+            label_dictionary[class_name] = masked_label
+            reverse_label_dictionary[masked_label] = class_name
 
     # Save dictionary from masked_label -> original class name
     label_dictionary_save_path = os.path.join(save_dir, 'label_dictionary.json')
@@ -830,6 +902,15 @@ def k_shot_gpt_prompting(csv_path,
     elif shuffle_test_mode == 'random':  
         np.random.shuffle(test_idxs)
 
+    # If sleep_buffer is None, calculate it automatically based on limits and token lengths of first 5 prompts
+    if sleep_buffer is None or sleep_buffer < 0:
+        sample_prompts = [test_prompts[i] for i in test_idxs[:5]]
+        sleep_buffer = calculate_sleep_buffer(
+            sample_prompts=sample_prompts,
+            model=gpt_model,
+            max_tokens_per_min=TOKEN_LIMITS[gpt_model]
+        )
+        informal_log("Calculated sleep buffer: {}".format(sleep_buffer), log_path)
     # Authenticate API key
     gpt_utils.authenticate(azure=azure)
 
@@ -840,9 +921,12 @@ def k_shot_gpt_prompting(csv_path,
         test_role_list = test_roles[sample_idx]
 
         test_description = test_df[text_column].iloc[sample_idx]
-        test_label = label_dictionary[test_df[class_name_column].iloc[sample_idx]]
-
-
+        true_test_label = test_df[class_name_column].iloc[sample_idx]
+        try:
+            masked_test_label = label_dictionary[true_test_label]
+        except:
+            masked_test_label = None
+        
         # Skip if we already have the output saved or it is blacklisted
         if (sample_idx, test_description) in outputs_dictionary:
             informal_log("Sample {} already tested".format(sample_idx), log_path)
@@ -852,62 +936,72 @@ def k_shot_gpt_prompting(csv_path,
             continue
         # Update counter
         counter += 1
+
+        
         # Log
         if trial_idx % log_frequency == 0:
-            informal_log('Sample {}/{}: Index {} ({}): {}'.format(counter, n_test, sample_idx, test_label, test_description), log_path)
+            informal_log('Sample {}/{}: Index {} ({} ({})): {}'.format(counter, n_test, sample_idx, true_test_label, masked_test_label, test_description), log_path)
         
-        if gpt_prompt_mode == 'single_class':
-            raise ValueError("{} gpt prompt mode no longer supported".format(gpt_prompt_mode))
-        elif gpt_prompt_mode == 'multi_class':
-            # Each test_sample_prompt is a string
-            assert type(test_sample_prompt) == list
-            message = gpt_utils.build_messages(
-                    strings=test_sample_prompt,
-                    roles=test_role_list,
-                    gpt_model=gpt_model)
+        # Check if current test samples if part of class_subset; continue if not
+        if class_subset is not None and masked_test_label is None:
+            informal_log('\tLabel {} not part of class subset. Skipping'.format(true_test_label), log_path)
+            # Stopping condition
+            # if counter >= n_test:
+            #     break
+            # continue
+        else: # Valid test example
+            if gpt_prompt_mode == 'single_class':
+                raise ValueError("{} gpt prompt mode no longer supported".format(gpt_prompt_mode))
+            elif gpt_prompt_mode == 'multi_class':
+                # Each test_sample_prompt is a string
+                assert type(test_sample_prompt) == list
+                message = gpt_utils.build_messages(
+                        strings=test_sample_prompt,
+                        roles=test_role_list,
+                        gpt_model=gpt_model)
 
-            if no_gpt:
-                prediction = 'N/A'
-            else:
-                try:
-                    response = gpt_utils.submit_request_multi_tries(
-                        n_attempts=n_attempts,
-                        # sleep_buffer=sleep_buffer,
-                        messages=message,
-                        model=gpt_model,
-                        temperature=temperature,
-                        retry_timeout=30,
-                        log_path=log_path
-                    )
-                except Exception as e:
-                    # Prompt filtering error
-                    if 'filter' in str(e) and 'modify' in str(e):
-                        print("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
-                            sample_idx, test_sample_prompt)
+                if no_gpt:
+                    prediction = 'N/A'
+                else:
+                    try:
+                        response = gpt_utils.submit_request_multi_tries(
+                            n_attempts=n_attempts,
+                            # sleep_buffer=sleep_buffer,
+                            messages=message,
+                            model=gpt_model,
+                            temperature=temperature,
+                            retry_timeout=30,
+                            log_path=log_path
                         )
-                        counter -=1 # decrement counter 
-                        omit_test_idxs.add(sample_idx)  # add to blacklisted test idxs
-                        continue
-                    # Reaching here means a different type of error
-                    informal_log('{} See log for details.'.format(e), log_path)
-                    return e
+                    except Exception as e:
+                        # Prompt filtering error
+                        if 'filter' in str(e) and 'modify' in str(e):
+                            print("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
+                                sample_idx, test_sample_prompt)
+                            )
+                            counter -=1 # decrement counter 
+                            omit_test_idxs.add(sample_idx)  # add to blacklisted test idxs
+                            continue
+                        # Reaching here means a different type of error
+                        informal_log('{} See log for details.'.format(e), log_path)
+                        return e
 
-                time.sleep(sleep_buffer)
-                prediction = gpt_utils.get_response_strings(
-                    response,
-                    gpt_model=gpt_model)[0]
+                    time.sleep(sleep_buffer)
+                    prediction = gpt_utils.get_response_strings(
+                        response,
+                        gpt_model=gpt_model)[0]
 
-            if not no_gpt:
-                if gpt_response_type == 'prediction':
-                    outputs_dictionary[(sample_idx, test_description)] = {
-                        'idx': sample_idx,
-                        'label': test_label,
-                        'prediction': prediction
-                    }
-                elif gpt_response_type == 'probability_array':
-                    raise ValueError("gpt_response_type {} no longer supported".format(gpt_response_type))
-        else:
-            raise ValueError("Prompt mode {} not supported.".format(gpt_prompt_mode))
+                if not no_gpt:
+                    if gpt_response_type == 'prediction':
+                        outputs_dictionary[(sample_idx, test_description)] = {
+                            'idx': sample_idx,
+                            'label': masked_test_label,
+                            'prediction': prediction
+                        }
+                    elif gpt_response_type == 'probability_array':
+                        raise ValueError("gpt_response_type {} no longer supported".format(gpt_response_type))
+            else:
+                raise ValueError("Prompt mode {} not supported.".format(gpt_prompt_mode))
 
         # Periodically save outputs and blacklisted test idxs
         if trial_idx % save_frequency == 0:

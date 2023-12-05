@@ -32,6 +32,10 @@ if __name__ == "__main__":
     # Data and prompting parameters
     parser.add_argument('--class_name_column', type=str, default='class_name',
         help="Name of column to pull class names. Default: 'class_name'")
+    parser.add_argument('--class_subset_id', type=str, default=None, 
+        help='Value of subset ID in the class_subset_dict_path')
+    # parser.add_argument('--class_subset_dict_path', type=str, default=None,
+    #     help='Path to dictionary mapping subset_ids to class_name_column to class names')
     parser.add_argument('--text_column', type=str, default='description',
         help="Name of column to pull text descriptions. Default: 'description'")
     # parser.add_argument('--gpt_prompt_mode', type=str, default='multi_class',
@@ -53,7 +57,16 @@ if __name__ == "__main__":
     dataset_id = os.path.basename(csv_path).split('.csv')[0]
     split_percents = [0.5, 0.1, 0.4]
 
+    # Obtain class subset
     # class_name_column = 'class_name'
+    if args.class_subset_id is not None:
+        subset_dict_path = os.path.join(os.path.dirname(args.csv_path), 'subset_dict.json')
+        if not os.path.exists(subset_dict_path):
+            raise ValueError("Subset dictionary not found at {}".format(subset_dict_path))
+        subset_dict = utils.read_file(subset_dict_path)
+        class_subset = subset_dict[args.class_subset_id][args.class_name_column]
+    else:
+        class_subset = None
     class_name_extraction_fn = None
 
     # These parameters haven't changed in months
@@ -81,13 +94,14 @@ if __name__ == "__main__":
         'gpt-35-16k-allison',
         'gpt-4', 
         'gpt-4-32k']
-    sleep_buffer_dict = {
-        'gpt-35-16k-allison': 0.15,
-        'gpt-35-allison': 0.1,
-        'gpt-4': 2,
-        'gpt-4-32k': 2
-    }
-    sleep_buffer = sleep_buffer_dict[args.gpt_model]
+    # sleep_buffer_dict = {
+    #     'gpt-35-16k-allison': 0.15,
+    #     'gpt-35-allison': 0.1,
+    #     'gpt-4': 0.5,
+    #     'gpt-4-32k': 2
+    # }
+    # sleep_buffer = sleep_buffer_dict[args.gpt_model]
+    sleep_buffer = None
     temperature = 0
 
     # Number of test samples in between logging and saving
@@ -118,6 +132,7 @@ if __name__ == "__main__":
             split_percents=split_percents,
             class_name_column=args.class_name_column,
             class_name_extraction_fn=class_name_extraction_fn,
+            class_subset=class_subset,
             text_column=args.text_column,
             k=args.k,
             random_sample_k_mode=random_sample_k_mode,
@@ -159,12 +174,13 @@ if __name__ == "__main__":
                 args.gpt_model = None
 
             if args.gpt_model is not None:
-                sleep_buffer = sleep_buffer_dict[args.gpt_model]
+                # sleep_buffer = sleep_buffer_dict[args.gpt_model]
                 outputs_save_path = k_shot_gpt_prompting(
                     csv_path=csv_path,
                     split_percents=split_percents,
                     class_name_column=args.class_name_column,
                     class_name_extraction_fn=class_name_extraction_fn,
+                    class_subset=class_subset,
                     text_column=args.text_column,
                     k=args.k,
                     random_sample_k_mode=random_sample_k_mode,
@@ -194,10 +210,21 @@ if __name__ == "__main__":
                     overwrite=args.overwrite,
                     debug=args.debug,
                     no_gpt=args.no_gpt)
-        # if not args.debug:
+        
         if outputs_save_path is not None:
-            process(
-                pickle_outputs_path=outputs_save_path
-            )
+            # Store list of all directories that need to be processed in backlogs/backlogs.txt
+            backlog_path = os.path.join('backlogs', 'backlogs.txt')
+            utils.ensure_dir(os.path.dirname(backlog_path))
+            with open(backlog_path, 'a') as f:
+                f.write("{}\n".format(outputs_save_path))
+            
+            # Run post-processing
+            try:
+                process(
+                    pickle_outputs_path=outputs_save_path
+                )
+            except:
+                exit
+            
     else:
         raise ValueError("Mode {} not supported".format(args.mode))
