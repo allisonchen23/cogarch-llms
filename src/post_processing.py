@@ -1,4 +1,4 @@
-# from datetime import datetime
+from datetime import datetime
 # import math
 import json
 import numpy as np
@@ -15,7 +15,7 @@ import sklearn.metrics as metrics
 
 
 sys.path.insert(0, 'src')
-from utils.utils import read_file, write_file, list_to_dict
+from utils.utils import read_file, write_file, list_to_dict, informal_log
 
 def _string_to_probability_array(string, n_classes):
     '''
@@ -235,7 +235,8 @@ def word_is_in(word, description):
     return False
 
 def contamination_analysis(output_df,
-                           word=None):
+                           word=None,
+                           log_path=None):
     results = {}
     # Add column for whether class name appears in description
     if word == None: # Default is use class label
@@ -252,8 +253,8 @@ def contamination_analysis(output_df,
         correct_df = output_df[output_df['real_label'] == output_df['real_prediction']]
     num = len(correct_df[correct_df['class_in_description'] == True])
     denom = len(correct_df)
-    print("{:.2f}% ({}/{}) of correctly classified descriptions have class label in description".format(
-        100 * num / denom if denom != 0 else 0, num, denom))
+    informal_log("{:.2f}% ({}/{}) of correctly classified descriptions have class label in description".format(
+        100 * num / denom if denom != 0 else 0, num, denom), log_path)
 
     # Add numbers to results
     results['n_samples'] = len(output_df)
@@ -268,8 +269,8 @@ def contamination_analysis(output_df,
         incorrect_df = output_df[output_df['real_label'] != output_df['real_prediction']]
     num = len(incorrect_df[incorrect_df['class_in_description'] == True]) 
     denom = len(incorrect_df)
-    print("{:.2f}% ({}/{}) of incorrectly classified descriptions have class label in description".format(
-        100 * num / denom if denom != 0 else 0, num, denom))
+    informal_log("{:.2f}% ({}/{}) of incorrectly classified descriptions have class label in description".format(
+        100 * num / denom if denom != 0 else 0, num, denom), log_path)
     results['n_incorrect'] = denom
     results['n_incorrect_class_in_description'] = num
     # Class name not in description
@@ -296,8 +297,10 @@ def process(pickle_outputs_path,
     # else:
     #     pass
         # raise ValueError("Could not determine class_mode from {}".format(pickle_outputs_path))
+    
     output_dir = os.path.dirname(pickle_outputs_path)
-    outputs_path_json = os.path.join(output_dir, 'gpt_outputs.json')
+    log_path = os.path.join(output_dir, 'logs', '{}_post_processing.txt'.format(datetime.now().strftime('%m%d%Y_%H%M%S')))
+    # outputs_path_json = os.path.join(output_dir, 'gpt_outputs.json')
     patches_path = os.path.join(output_dir, 'patches.json')
     label_dictionary_path = os.path.join(output_dir, 'label_dictionary.json')
     class_list_path = os.path.join(output_dir, 'classes.txt')
@@ -321,7 +324,7 @@ def process(pickle_outputs_path,
     # elif 'probability_array' in pickle_outputs_path:
     #     gpt_response_type = 'probability_array'
 
-    print("Results from outputs saved to {}".format(pickle_outputs_path))
+    informal_log("Results from outputs saved to {}".format(pickle_outputs_path), log_path)
     # print("Class mode: {}".format(class_mode))
     # if allow_none:
     #     class_list.insert(-1, 'None')
@@ -383,15 +386,16 @@ def process(pickle_outputs_path,
         contamination_word = None
     metric_dict.update(contamination_analysis(
         output_df=output_df,
-        word=contamination_word
+        word=contamination_word,
+        log_path=log_path
     ))
     # Write metrics to file
     write_file(metric_dict, metrics_save_path, overwrite=True)
 
     # Print metrics
-    print("Total samples: {}".format(n_samples))
+    informal_log("Total samples: {}".format(n_samples), log_path)
     for metric, value in metric_dict.items():
-        print("{}: {:.3f}".format(metric, value))
+        informal_log("{}: {:.3f}".format(metric, value), log_path)
     # Read class list for labels, if any 'None's, add to class list
     
     # if len(np.unique(labels)) != len(class_list) or len(np.unique(predictions)) != len(class_list):
@@ -414,7 +418,7 @@ def process(pickle_outputs_path,
         cmat_save_path = os.path.join(os.path.dirname(pickle_outputs_path), 'cmat.png')
         plt.savefig(cmat_save_path)
     except Exception as e:
-        print("Unable to make confusion matrix: {}".format(e))
+        informal_log("Unable to make confusion matrix: {}".format(e), log_path)
 
     # # Add true labels and predictions to output_df
     # output_df = map_labels(
