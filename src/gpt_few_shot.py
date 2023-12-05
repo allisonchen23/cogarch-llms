@@ -756,14 +756,19 @@ def k_shot_gpt_prompting(csv_path,
 
     # Make dictionary for original class names -> masked class names
     masked_labels = _get_labels(
-        unique_class_names=unique_class_names,
+        unique_class_names=unique_class_names if class_subset is None else class_subset,
         mask_class_mode=mask_class_mode,
         mask_class_seed=mask_class_seed)
     label_dictionary = {}
     reverse_label_dictionary = {}
-    for class_name, masked_label in zip(unique_class_names, masked_labels):
-        label_dictionary[class_name] = masked_label
-        reverse_label_dictionary[masked_label] = class_name
+    if class_subset is None:
+        for class_name, masked_label in zip(unique_class_names, masked_labels):
+            label_dictionary[class_name] = masked_label
+            reverse_label_dictionary[masked_label] = class_name
+    else:
+        for class_name, masked_label in zip(class_subset, masked_labels):
+            label_dictionary[class_name] = masked_label
+            reverse_label_dictionary[masked_label] = class_name
 
     # Save dictionary from masked_label -> original class name
     label_dictionary_save_path = os.path.join(save_dir, 'label_dictionary.json')
@@ -872,9 +877,12 @@ def k_shot_gpt_prompting(csv_path,
         test_role_list = test_roles[sample_idx]
 
         test_description = test_df[text_column].iloc[sample_idx]
-        test_label = label_dictionary[test_df[class_name_column].iloc[sample_idx]]
-
-
+        true_test_label = test_df[class_name_column].iloc[sample_idx]
+        try:
+            masked_test_label = label_dictionary[true_test_label]
+        except:
+            masked_test_label = None
+        
         # Skip if we already have the output saved or it is blacklisted
         if (sample_idx, test_description) in outputs_dictionary:
             informal_log("Sample {} already tested".format(sample_idx), log_path)
@@ -884,10 +892,20 @@ def k_shot_gpt_prompting(csv_path,
             continue
         # Update counter
         counter += 1
+
+        
         # Log
         if trial_idx % log_frequency == 0:
-            informal_log('Sample {}/{}: Index {} ({}): {}'.format(counter, n_test, sample_idx, test_label, test_description), log_path)
+            informal_log('Sample {}/{}: Index {} ({} ({})): {}'.format(counter, n_test, sample_idx, true_test_label, masked_test_label, test_description), log_path)
         
+        # Check if current test samples if part of class_subset; continue if not
+        if class_subset is not None:
+            if masked_test_label is None:
+                informal_log('\tLabel {} not part of class subset. Skipping'.format(true_test_label), log_path)
+                # Stopping condition
+                if counter >= n_test:
+                    break
+                continue
         if gpt_prompt_mode == 'single_class':
             raise ValueError("{} gpt prompt mode no longer supported".format(gpt_prompt_mode))
         elif gpt_prompt_mode == 'multi_class':
@@ -933,7 +951,7 @@ def k_shot_gpt_prompting(csv_path,
                 if gpt_response_type == 'prediction':
                     outputs_dictionary[(sample_idx, test_description)] = {
                         'idx': sample_idx,
-                        'label': test_label,
+                        'label': masked_test_label,
                         'prediction': prediction
                     }
                 elif gpt_response_type == 'probability_array':

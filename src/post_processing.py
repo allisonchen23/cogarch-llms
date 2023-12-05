@@ -253,7 +253,7 @@ def contamination_analysis(output_df,
     num = len(correct_df[correct_df['class_in_description'] == True])
     denom = len(correct_df)
     print("{:.2f}% ({}/{}) of correctly classified descriptions have class label in description".format(
-        100 * num / denom, num, denom))
+        100 * num / denom if denom != 0 else 0, num, denom))
 
     # Add numbers to results
     results['n_samples'] = len(output_df)
@@ -269,7 +269,7 @@ def contamination_analysis(output_df,
     num = len(incorrect_df[incorrect_df['class_in_description'] == True]) 
     denom = len(incorrect_df)
     print("{:.2f}% ({}/{}) of incorrectly classified descriptions have class label in description".format(
-        100 * num / denom, num, denom))
+        100 * num / denom if denom != 0 else 0, num, denom))
     results['n_incorrect'] = denom
     results['n_incorrect_class_in_description'] = num
     # Class name not in description
