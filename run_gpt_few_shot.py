@@ -94,13 +94,14 @@ if __name__ == "__main__":
         'gpt-35-16k-allison',
         'gpt-4', 
         'gpt-4-32k']
-    sleep_buffer_dict = {
-        'gpt-35-16k-allison': 0.15,
-        'gpt-35-allison': 0.1,
-        'gpt-4': 2,
-        'gpt-4-32k': 2
-    }
-    sleep_buffer = sleep_buffer_dict[args.gpt_model]
+    # sleep_buffer_dict = {
+    #     'gpt-35-16k-allison': 0.15,
+    #     'gpt-35-allison': 0.1,
+    #     'gpt-4': 0.5,
+    #     'gpt-4-32k': 2
+    # }
+    # sleep_buffer = sleep_buffer_dict[args.gpt_model]
+    sleep_buffer = None
     temperature = 0
 
     # Number of test samples in between logging and saving
@@ -173,7 +174,7 @@ if __name__ == "__main__":
                 args.gpt_model = None
 
             if args.gpt_model is not None:
-                sleep_buffer = sleep_buffer_dict[args.gpt_model]
+                # sleep_buffer = sleep_buffer_dict[args.gpt_model]
                 outputs_save_path = k_shot_gpt_prompting(
                     csv_path=csv_path,
                     split_percents=split_percents,
@@ -211,14 +212,19 @@ if __name__ == "__main__":
                     no_gpt=args.no_gpt)
         
         if outputs_save_path is not None:
-            process(
-                pickle_outputs_path=outputs_save_path
-            )
-
             # Store list of all directories that need to be processed in backlogs/backlogs.txt
             backlog_path = os.path.join('backlogs', 'backlogs.txt')
             utils.ensure_dir(os.path.dirname(backlog_path))
             with open(backlog_path, 'a') as f:
-                f.write(outputs_save_path)
+                f.write("{}\n".format(outputs_save_path))
+            
+            # Run post-processing
+            try:
+                process(
+                    pickle_outputs_path=outputs_save_path
+                )
+            except:
+                exit
+            
     else:
         raise ValueError("Mode {} not supported".format(args.mode))

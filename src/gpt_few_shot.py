@@ -20,6 +20,12 @@ from utils.data_utils import get_class_names, remove_tags
 # Constants
 FAKE_CLASS_GPT_PATH = os.path.join('data', 'fake_words_gpt.txt')
 FAKE_CLASS_CUSTOM_PATH = os.path.join('data', 'fake_words_custom.txt')
+TOKEN_LIMITS = {
+    'gpt-4': 20000,
+    'gpt-4-32k': 60000,
+    'gpt-35-allison': 240000,
+    'gpt-35-16k-allison': 240000
+}
 
 '''
 Train/val/test split functions
@@ -527,7 +533,36 @@ def shuffle_tags_fn(df,
     df[text_column] = df[text_column].map(_shuffle)
     return df
         
-        
+def calculate_sleep_buffer(sample_prompts,
+                           model,
+                           max_tokens_per_min):
+    '''
+    Given sample prompts and the maximum tokens per limit, calculate approximate minimum sleep buffer
+
+    Arg(s):
+        sample_prompts : dict[str : list[str]]
+            key prompts using 'prompts'
+        model : str
+            name of model
+        max_tokens_per_min : int
+            model limit of tokens per minute
+    
+    Returns:
+        float : approximated sleep buffer
+    '''
+
+    n_tokens_per_prompt = []
+    for prompt in sample_prompts:
+        n_tokens = gpt_utils.count_messages_tokens(
+            contents=prompt,
+            model='gpt-35-turbo-' if 'gpt-35' in model else model
+        )
+        n_tokens_per_prompt.append(n_tokens)
+    mean_tokens_per_prompt = np.max(n_tokens_per_prompt) * 2.25 # multiply by 1.75 for buffer
+
+    sleep_buffer = max(0.1, mean_tokens_per_prompt / max_tokens_per_min) # Minimum sleep buffer of 0.01 seconds
+    return sleep_buffer
+
 def k_shot_gpt_prompting(csv_path,
                          split_percents,
                          class_name_column,
@@ -678,7 +713,7 @@ def k_shot_gpt_prompting(csv_path,
         '{}_column'.format(text_column),
         '{}_classes'.format(n_classes),
         'class_col_{}'.format(class_name_column),
-        'subset_{}'.format('_'.join(class_subset) if class_subset is not None else 'all'),
+        'subset_{}'.format('-'.join(class_subset) if class_subset is not None else 'all'),
         'prompt_none' if prompt_none else 'no_none',
         mask_str,  # mask_none, mask_numeric, mask_upper, mask_lower, mask_custom
         gpt_model, # gpt-35-allison, gpt-35-instruct-allison, gpt-4
@@ -867,6 +902,15 @@ def k_shot_gpt_prompting(csv_path,
     elif shuffle_test_mode == 'random':  
         np.random.shuffle(test_idxs)
 
+    # If sleep_buffer is None, calculate it automatically based on limits and token lengths of first 5 prompts
+    if sleep_buffer is None or sleep_buffer < 0:
+        sample_prompts = [test_prompts[i] for i in test_idxs[:5]]
+        sleep_buffer = calculate_sleep_buffer(
+            sample_prompts=sample_prompts,
+            model=gpt_model,
+            max_tokens_per_min=TOKEN_LIMITS[gpt_model]
+        )
+        informal_log("Calculated sleep buffer: {}".format(sleep_buffer), log_path)
     # Authenticate API key
     gpt_utils.authenticate(azure=azure)
 
