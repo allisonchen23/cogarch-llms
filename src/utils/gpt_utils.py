@@ -52,7 +52,24 @@ def get_token_length(string,
         return token_lengths
             
             
-        
+def count_messages_tokens(contents,
+                          model):
+    '''
+    Given list of strings, calculate number of tokens for all strings
+
+    Arg(s):
+        contents : list[str]
+            list of strings of messages
+
+    Returns: 
+        int : number of tokens
+    '''       
+
+    n_tokens = 0
+    for content in contents:
+        n_tokens += get_token_length(content, model=model)
+
+    return n_tokens
 
 def build_messages(strings,
                    gpt_model,

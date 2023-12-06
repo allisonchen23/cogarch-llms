@@ -431,7 +431,7 @@ def process(pickle_outputs_path,
 if __name__ == "__main__":
     data_dir = None #'data/data_splits/imagenet_captions/filter_lang_clean_html/10_birds/10_birds_imagenet_captions_all'  # Necessary for list of classes
     pickle_outputs_paths = [
-        'saved/0_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_8-c2_22-c3_85-12_02_2023/tags_column/85_classes/class_col_category3/prompt_none/mask_none-label_[OMIT]/gpt-4-32k/sample_k_seed_0/50_10_40/gpt_outputs.pickle'
+        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_8-c2_22-c3_85-12_02_2023/tags_column/85_classes/class_col_category3/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-4-32k/sample_k_seed_0/50_10_40/gpt_outputs.pickle'
     ]
 
     for path in pickle_outputs_paths:
