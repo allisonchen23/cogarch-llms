@@ -118,6 +118,23 @@ def patch_dirty_outputs(output_df,
 
     return output_df
 
+def map_labels(output_df,
+               label_dictionary):
+    '''
+    Given output dataframe from _make_output_df() and the mapping of masked -> true labels,
+        add columns for true label and true predictions
+    '''
+    def _get_label(masked_label):
+        if masked_label in label_dictionary:
+            return label_dictionary[masked_label]
+        else:
+            return 'None'
+    true_labels = output_df['label'].map(lambda x: _get_label(x))
+    true_predictions = output_df['prediction'].map(lambda x: _get_label(x))
+    output_df['real_label'] = true_labels
+    output_df['real_prediction'] = true_predictions
+    return output_df
+
 def get_output_arrays(output_df,
                       class_set,
                       patches_path,
@@ -170,22 +187,7 @@ def get_output_arrays(output_df,
     # else:
     #     raise ValueError("Prompt mode '{}' not supported".format(gpt_response_type))
 
-def map_labels(output_df,
-               label_dictionary):
-    '''
-    Given output dataframe from _make_output_df() and the mapping of masked -> true labels,
-        add columns for true label and true predictions
-    '''
-    def _get_label(masked_label):
-        if masked_label in label_dictionary:
-            return label_dictionary[masked_label]
-        else:
-            return 'None'
-    true_labels = output_df['label'].map(lambda x: _get_label(x))
-    true_predictions = output_df['prediction'].map(lambda x: _get_label(x))
-    output_df['real_label'] = true_labels
-    output_df['real_prediction'] = true_predictions
-    return output_df
+
 
 def calculate_metrics(labels,
                       predictions,
@@ -234,6 +236,29 @@ def word_is_in(word, description):
     # Everything failed, return False
     return False
 
+def add_hierarchy_labels(output_df,
+                         test_split_df,
+                         column_names):
+    '''
+    Given the test_split dataframe, extract labels from different hierarchy levels and add as columns to output_df
+
+    Arg(s):
+        output_df : pd.DataFrame
+        test_split_df : pd.DataFrame
+        column_names : list[str]
+
+    '''
+    for column_name in column_names:
+        assert column_name in test_split_df.columns, "Column '{}' not found in test_split_df.columns".format(column_name)
+
+        # Add labels from each column to the output_df
+        if column_name not in output_df.columns:
+            test_set_ids = output_df['test_split_idx']
+            test_set_level_labels = test_split_df.iloc[test_set_ids][column_name]
+            output_df = output_df.merge(test_set_level_labels, left_on='test_split_idx', right_index=True)
+
+    return output_df
+    
 def contamination_analysis(output_df,
                            word=None,
                            log_path=None):
@@ -273,18 +298,6 @@ def contamination_analysis(output_df,
         100 * num / denom if denom != 0 else 0, num, denom), log_path)
     results['n_incorrect'] = denom
     results['n_incorrect_class_in_description'] = num
-    # Class name not in description
-    # clean_df = df[df['class_in_description'] == False]
-    # Print labels and descriptions for samples marked as clean
-    # for class_name, description in zip(clean_df['orig_label'], clean_df['description']):
-    #     print("Label: {}".format(class_name))
-    #     print("Description: {}".format(description))
-
-    # Print labels and descriptions for samples predicted incorrectly
-    # for class_name, description in zip(incorrect_df['orig_label'], incorrect_df['description']):
-    #     print("Label: {}".format(class_name))
-    #     print("Description: {}".format(description))
-    # print(incorrect_df['prediction'])
 
     return results
 
@@ -314,24 +327,14 @@ def process(pickle_outputs_path,
         assert data_dir is not None, "No file found at {} and no data_dir passed in".format(class_list_path)
         class_list_path = os.path.join(data_dir, 'classes.txt')
 
-    
-
-    # class_list = read_file(class_list_path)
-    # allow_none = True
-    # Get gpt response type
-    # if 'prediction' in pickle_outputs_path:
-    #     gpt_response_type = 'prediction'
-    # elif 'probability_array' in pickle_outputs_path:
-    #     gpt_response_type = 'probability_array'
-
     informal_log("Results from outputs saved to {}".format(pickle_outputs_path), log_path)
-    # print("Class mode: {}".format(class_mode))
-    # if allow_none:
-    #     class_list.insert(-1, 'None')
+    # Create output DF
     output_df_save_path = pickle_outputs_path.replace('.pickle', '.csv')
     output_df = _make_output_df(
         outputs_path=pickle_outputs_path,
         save_path=output_df_save_path)
+    
+    # Patch outputs using patches.json
     output_df = patch_dirty_outputs(
         output_df=output_df,
         class_set=set(label_dictionary.keys()),
@@ -343,7 +346,17 @@ def process(pickle_outputs_path,
         output_df=output_df,
         label_dictionary=label_dictionary
     )
-   
+    
+    # Add labels from varying hierarchies
+    test_split_csv_path = os.path.join(output_dir, 'csvs', 'test_split.csv')
+    test_split_df = read_file(test_split_csv_path)
+    column_names = ['category{}'.format(i) for i in range(4)]
+    output_df = add_hierarchy_labels(
+        output_df=output_df,
+        test_split_df=test_split_df,
+        column_names=column_names
+    )
+
     descriptions, labels, predictions, logits = get_output_arrays(
         output_df=output_df,
         class_set=set(label_dictionary.keys()),
@@ -380,7 +393,7 @@ def process(pickle_outputs_path,
     )
 
     # Calculate contamination
-    if 'label_in_text' in pickle_outputs_path:
+    if '[OMIT]' in pickle_outputs_path:
         contamination_word = '[OMIT]'
     else:
         contamination_word = None
@@ -420,18 +433,22 @@ def process(pickle_outputs_path,
     except Exception as e:
         informal_log("Unable to make confusion matrix: {}".format(e), log_path)
 
-    # # Add true labels and predictions to output_df
-    # output_df = map_labels(
-    #     output_df=output_df,
-    #     label_dictionary=label_dictionary
-    # )
     write_file(output_df, output_df_save_path, overwrite=True)
 
 
 if __name__ == "__main__":
-    data_dir = None #'data/data_splits/imagenet_captions/filter_lang_clean_html/10_birds/10_birds_imagenet_captions_all'  # Necessary for list of classes
+    data_dir = None 
     pickle_outputs_paths = [
-        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_8-c2_22-c3_85-12_02_2023/tags_column/85_classes/class_col_category3/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-4-32k/sample_k_seed_0/50_10_40/gpt_outputs.pickle'
+        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_07_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_0/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_07_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_1/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_07_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_2/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_07_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_3/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_07_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_4/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_07_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_5/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_07_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_6/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_07_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_7/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_07_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_8/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_07_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_9/50_10_40/gpt_outputs.pickle'
     ]
 
     for path in pickle_outputs_paths:

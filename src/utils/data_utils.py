@@ -56,6 +56,7 @@ def remove_word(word_list,
 def remove_tags(tags,
                 remove_tags,
                 delim=', ',
+                ignores=['and', 'or', 'of'],
                 exact_match=True):
     '''
     Remove tags from a list
@@ -72,6 +73,10 @@ def remove_tags(tags,
     '''
     tag_list = string_to_list(tags, delim=delim)
     for tag in remove_tags:
+
+        # Ignore the words that are in ignores
+        if tag in ignores:
+            continue
         tag_list = remove_word(
             word_list=tag_list,
             word=tag,

@@ -6,6 +6,22 @@ import sys
 sys.path.insert(0, 'src')
 from utils.utils import ensure_dir
 
+COLORS_HEX = ["8ecae6","219ebc","023047","ffb703","fb8500", "e63946","a8dadc","457b9d", '8d99ae', '00a896', 'f15bb5', 'e0aaff', 'ca6702', 'ffc8dd']
+# same but in [0,1] range.
+COLORS_RGB = [(0.5568627450980392, 0.792156862745098, 0.9019607843137255),
+ (0.12941176470588237, 0.6196078431372549, 0.7372549019607844),
+ (0.00784313725490196, 0.18823529411764706, 0.2784313725490196),
+ (1.0, 0.7176470588235294, 0.011764705882352941),
+ (0.984313725490196, 0.5215686274509804, 0.0),
+ (0.9019607843137255, 0.2235294117647059, 0.27450980392156865),
+ (0.6588235294117647, 0.8549019607843137, 0.8627450980392157),
+ (0.27058823529411763, 0.4823529411764706, 0.615686274509804),
+ (0.5529411764705883, 0.6, 0.6823529411764706),
+ (0.0, 0.6588235294117647, 0.5882352941176471),
+ (0.9450980392156862, 0.3568627450980392, 0.7098039215686275),
+ (0.8784313725490196, 0.6666666666666666, 1.0),
+ (0.792156862745098, 0.403921568627451, 0.00784313725490196),
+ (1.0, 0.7843137254901961, 0.8666666666666667)]
 def show_image(image, title=None, save_path=None):
     '''
     Given np.array image, display using matplotlib
@@ -216,6 +232,8 @@ def bar_graph(data,
             label for y-axis
         xlabel_rotation : int
             how much to rotate x labels by if they overlap
+        ylim : (float, float)
+            limits of y-axis values
         fig_size : (float, float)
             (width, height) of figure size
         save_path : str
@@ -255,6 +273,7 @@ def bar_graph(data,
             alpha=0.75,
             edgecolor='black',
             capsize=10,
+            color=COLORS_RGB[0],
             label=groups[0],
             width=width)
     elif n_groups % 2 == 0: # Even number of groups
@@ -266,6 +285,7 @@ def bar_graph(data,
                        alpha=0.75,
                        edgecolor='black',
                        capsize=10,
+                       color=COLORS_RGB[group_idx],
                        label=groups[group_idx],
                        width=width)
             else:
@@ -275,36 +295,40 @@ def bar_graph(data,
                        alpha=0.75,
                        edgecolor='black',
                        capsize=10,
+                       color=COLORS_RGB[group_idx],
                        label=groups[group_idx],
                        width=width)
 
     else:  # Odd number of groups
         for group_idx, (group_data, group_errors) in enumerate(zip(data, errors)):
             if group_idx < mid_idx:
-                ax.bar(x_pos - 1 / 2 + width * group_idx,
+                ax.bar(x_pos - width * (mid_idx - group_idx),
                     group_data,
                     yerr=group_errors,
                     alpha=0.75,
                     edgecolor='black',
                     capsize=10,
+                    color=COLORS_RGB[group_idx],
                     label=groups[group_idx],
                     width=width)
             elif group_idx == mid_idx:
-                ax.bar(x_pos - width / 2,
+                ax.bar(x_pos,
                     group_data,
                     yerr=group_errors,
                     alpha=0.75,
                     edgecolor='black',
                     capsize=10,
+                    color=COLORS_RGB[group_idx],
                     label=groups[group_idx],
                     width=width)
             else:
-                ax.bar(x_pos - width / 2 + (group_idx - mid_idx) * width,
+                ax.bar(x_pos + (group_idx - mid_idx) * width,
                     group_data,
                     yerr=group_errors,
                     alpha=0.75,
                     ecolor='black',
                     capsize=10,
+                    color=COLORS_RGB[group_idx],
                     label=groups[group_idx],
                     width=width)
 
@@ -414,6 +438,7 @@ def histogram(data,
                     bins=n_bins,
                     range=data_range,
                     # color=colors[0],
+                    color=COLORS_RGB[0],
                     edgecolor='black',
                     alpha=alpha)
         else:
@@ -423,6 +448,7 @@ def histogram(data,
                     label=labels[0],
                     range=data_range,
                     # color=colors[0],
+                    color=COLORS_RGB[0],
                     edgecolor='black',
                     alpha=alpha)
     else:
@@ -435,7 +461,8 @@ def histogram(data,
                      weights=weights[cur_idx],
                      label=labels[cur_idx],
                      range=data_range,
-                     color=colors[cur_idx],
+                    #  color=colors[cur_idx],
+                     color=COLORS_RGB[cur_idx],
                      edgecolor='black',
                     alpha=alpha))
         # Side by side histogram
@@ -445,7 +472,8 @@ def histogram(data,
                  weights=weights,
                  label=labels,
                  range=data_range,
-                 color=None,
+                #  color=None,
+                 color=COLORS_RGB[:len(data)],
                  edgecolor='black',
                  alpha=alpha)
 
@@ -600,21 +628,23 @@ def plot(xs,
             format_str = '-'
 
         # Add color
-        if colors is not None:
-            format_str += colors[idx]
+        # if colors is not None:
+        #     format_str += colors[idx]
 
         if label is not None:
             ax.plot(x, y,
-            format_str,
-            alpha=alpha,
-            markersize=marker_size,
-            zorder=1,
-            label=label)
+                format_str,
+                alpha=alpha,
+                markersize=marker_size,
+                color=COLORS_RGB[idx],
+                zorder=1,
+                label=label)
         else:
             ax.plot(x, y,
             format_str,
             alpha=alpha,
             markersize=marker_size,
+            color=COLORS_RGB[idx],
             zorder=1)
 
         # Annotate points
@@ -634,6 +664,7 @@ def plot(xs,
                     highlight_x,
                     highlight_y,
                     format_str,
+                    color=COLORS_RGB[n_lines],
                     markersize=marker_size,
                     zorder=zorder,
                     label=highlight_label)
@@ -642,6 +673,7 @@ def plot(xs,
                     highlight_x,
                     highlight_y,
                     format_str,
+                    color=COLORS_RGB[n_lines],
                     markersize=marker_size,
                     zorder=zorder)
         else:  # is a line

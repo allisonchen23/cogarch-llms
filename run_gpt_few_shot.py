@@ -93,7 +93,9 @@ if __name__ == "__main__":
         'gpt-35-instruct-allison', 
         'gpt-35-16k-allison',
         'gpt-4', 
-        'gpt-4-32k']
+        'gpt-4-32k',
+        # 'text-embedding-ada-002' # text embedding model
+        ]
     # sleep_buffer_dict = {
     #     'gpt-35-16k-allison': 0.15,
     #     'gpt-35-allison': 0.1,
