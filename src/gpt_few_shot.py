@@ -266,37 +266,51 @@ def mask_label_in_description(sample_df,
             replacement string
 
     '''
+    ignores = ['and', 'of', 'or']
     def _replace_word(description, word):
-        # orig_string = string
+
         # Replace instances of word with mask
-        description = description.replace(word, mask_string)
+        # description = description.replace(word, mask_string)
 
         # Potentially word consists of multiple words
         if '_' in word:
             words = word.split('_')
-            # Replace instances of words joined by spaces with the mask
-            description = description.replace(' '.join(words), mask_string)
-            # Replace instances of any word from words with mask
-            for word in words:
-                description = description.replace(word, mask_string)
+        else:
+            words = [word]
+        # Replace instances of words joined by spaces with the mask
+        description = description.replace(' '.join(words), mask_string)
+        # Replace instances of any word from words with mask
+        for word in words:
+            if word in ignores:
+                continue
+            description = description.replace(word, mask_string)
+            # Rule for dealing with plurals that end in y
+            if word[-1] == 'y':
+                plural_word = word[:-1] + 'ies'
+                description = description.replace(plural_word, mask_string)
         return description
     
     def _drop_word(tags, word, delim=', '):
-        # tags = tags.split(delim)
         if '_' in word:
             words = [word.replace('_', ' '),] + word.split('_')
         else: 
             words = [word]
+
+        # Add versions of word that include irregular plurals
+        irregular_plurals = []
+        for word in words:
+            if word[-1] == 'y':
+                irregular_plurals.append(word[:-1] + 'ies')
+        words = words + irregular_plurals
+
         tags = remove_tags(
             tags=tags,
             remove_tags=words,
             delim=delim,
+            ignores=ignores,
             exact_match=False
         )
         return tags
-        # for word in words:
-        #     while word in tags:
-        #         tags.remove(word)
 
     if mask_string is not None:
         sample_df[text_column] = sample_df.apply(lambda x: _replace_word(x[text_column], x[class_name_column]), axis=1)
@@ -304,7 +318,6 @@ def mask_label_in_description(sample_df,
         sample_df[text_column] = sample_df.apply(lambda x: _drop_word(x[text_column], x[class_name_column]), axis=1)
     
     return sample_df
-    
 
 '''
 Functions for converting train and test DataFrames into GPT prompts
