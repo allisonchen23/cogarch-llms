@@ -232,6 +232,8 @@ def bar_graph(data,
             label for y-axis
         xlabel_rotation : int
             how much to rotate x labels by if they overlap
+        ylim : (float, float)
+            limits of y-axis values
         fig_size : (float, float)
             (width, height) of figure size
         save_path : str
@@ -300,7 +302,7 @@ def bar_graph(data,
     else:  # Odd number of groups
         for group_idx, (group_data, group_errors) in enumerate(zip(data, errors)):
             if group_idx < mid_idx:
-                ax.bar(x_pos - 1 / 2 + width * group_idx,
+                ax.bar(x_pos - width * (mid_idx - group_idx),
                     group_data,
                     yerr=group_errors,
                     alpha=0.75,
@@ -310,7 +312,7 @@ def bar_graph(data,
                     label=groups[group_idx],
                     width=width)
             elif group_idx == mid_idx:
-                ax.bar(x_pos - width / 2,
+                ax.bar(x_pos,
                     group_data,
                     yerr=group_errors,
                     alpha=0.75,
@@ -320,7 +322,7 @@ def bar_graph(data,
                     label=groups[group_idx],
                     width=width)
             else:
-                ax.bar(x_pos - width / 2 + (group_idx - mid_idx) * width,
+                ax.bar(x_pos + (group_idx - mid_idx) * width,
                     group_data,
                     yerr=group_errors,
                     alpha=0.75,
