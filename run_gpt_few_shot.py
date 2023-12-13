@@ -96,14 +96,14 @@ if __name__ == "__main__":
         'gpt-4-32k',
         # 'text-embedding-ada-002' # text embedding model
         ]
-    # sleep_buffer_dict = {
-    #     'gpt-35-16k-allison': 0.15,
-    #     'gpt-35-allison': 0.1,
-    #     'gpt-4': 0.5,
-    #     'gpt-4-32k': 2
-    # }
-    # sleep_buffer = sleep_buffer_dict[args.gpt_model]
-    sleep_buffer = None
+    sleep_buffer_dict = {
+        'gpt-35-16k-allison': 0.15,
+        'gpt-35-allison': 0.1,
+        'gpt-4': 0.5,
+        'gpt-4-32k': 2
+    }
+    sleep_buffer = sleep_buffer_dict[args.gpt_model]
+    # sleep_buffer = None
     temperature = 0
 
     # Number of test samples in between logging and saving

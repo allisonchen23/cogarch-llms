@@ -9,7 +9,6 @@ from utils.utils import ensure_dir
 COLORS_HEX = ["8ecae6","219ebc","023047","ffb703","fb8500", "e63946","a8dadc","457b9d", '8d99ae', '00a896', 'f15bb5', 'e0aaff', 'ca6702', 'ffc8dd']
 # same but in [0,1] range.
 COLORS_RGB = [(0.5568627450980392, 0.792156862745098, 0.9019607843137255),
- (0.12941176470588237, 0.6196078431372549, 0.7372549019607844),
  (0.00784313725490196, 0.18823529411764706, 0.2784313725490196),
  (1.0, 0.7176470588235294, 0.011764705882352941),
  (0.984313725490196, 0.5215686274509804, 0.0),
@@ -18,6 +17,7 @@ COLORS_RGB = [(0.5568627450980392, 0.792156862745098, 0.9019607843137255),
  (0.27058823529411763, 0.4823529411764706, 0.615686274509804),
  (0.5529411764705883, 0.6, 0.6823529411764706),
  (0.0, 0.6588235294117647, 0.5882352941176471),
+ (0.12941176470588237, 0.6196078431372549, 0.7372549019607844),
  (0.9450980392156862, 0.3568627450980392, 0.7098039215686275),
  (0.8784313725490196, 0.6666666666666666, 1.0),
  (0.792156862745098, 0.403921568627451, 0.00784313725490196),
@@ -202,6 +202,7 @@ def bar_graph(data,
               ylabel=None,
               ylim=None,
               fig_size=None,
+              color_idxs=None,
               save_path=None,
               show=True):
     '''
@@ -246,7 +247,7 @@ def bar_graph(data,
     else:
         assert fig is not None and ax is not None, "fig and ax must both or neither be None"
 
-
+    
     if type(data) == list and type(data[0]) == list:
         data = np.array(data)
     elif type(data) == list:
@@ -264,6 +265,10 @@ def bar_graph(data,
     if groups is None:
         groups = ["" for i in range(n_groups)]
 
+    # Set colors
+    if color_idxs is None:
+        color_idxs = [i for i in range(n_groups)]
+
     mid_idx = n_groups // 2
     # Edge case of 1 group
     if n_groups == 1:
@@ -273,7 +278,7 @@ def bar_graph(data,
             alpha=0.75,
             edgecolor='black',
             capsize=10,
-            color=COLORS_RGB[0],
+            color=COLORS_RGB[color_idxs[0]],
             label=groups[0],
             width=width)
     elif n_groups % 2 == 0: # Even number of groups
@@ -285,7 +290,7 @@ def bar_graph(data,
                        alpha=0.75,
                        edgecolor='black',
                        capsize=10,
-                       color=COLORS_RGB[group_idx],
+                       color=COLORS_RGB[color_idxs[group_idx]],
                        label=groups[group_idx],
                        width=width)
             else:
@@ -295,7 +300,7 @@ def bar_graph(data,
                        alpha=0.75,
                        edgecolor='black',
                        capsize=10,
-                       color=COLORS_RGB[group_idx],
+                       color=COLORS_RGB[color_idxs[group_idx]],
                        label=groups[group_idx],
                        width=width)
 
@@ -308,7 +313,7 @@ def bar_graph(data,
                     alpha=0.75,
                     edgecolor='black',
                     capsize=10,
-                    color=COLORS_RGB[group_idx],
+                    color=COLORS_RGB[color_idxs[group_idx]],
                     label=groups[group_idx],
                     width=width)
             elif group_idx == mid_idx:
@@ -318,7 +323,7 @@ def bar_graph(data,
                     alpha=0.75,
                     edgecolor='black',
                     capsize=10,
-                    color=COLORS_RGB[group_idx],
+                    color=COLORS_RGB[color_idxs[group_idx]],
                     label=groups[group_idx],
                     width=width)
             else:
@@ -328,7 +333,7 @@ def bar_graph(data,
                     alpha=0.75,
                     ecolor='black',
                     capsize=10,
-                    color=COLORS_RGB[group_idx],
+                    color=COLORS_RGB[color_idxs[group_idx]],
                     label=groups[group_idx],
                     width=width)
 
