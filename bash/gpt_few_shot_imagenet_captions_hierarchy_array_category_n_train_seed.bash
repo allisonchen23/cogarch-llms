@@ -2,11 +2,10 @@
 #SBATCH --account=visualai    # Specify VisualAI
 #SBATCH --nodes=1             # nodes requested
 #SBATCH --ntasks=1            # tasks requested
-#SBATCH --cpus-per-task=8    # Specify the number of CPUs your task will need.
-#SBATCH --gres=gpu:rtx_3090:2          # the number of GPUs requested
+#SBATCH --cpus-per-task=2    # Specify the number of CPUs your task will need.
 #SBATCH --mem=50G             # memory
-#SBATCH -o slurm_logs/%j_%x_out.txt         # send stdout to outfile
-#SBATCH -e slurm_logs/%j_%x_err.txt         # send stderr to errfile
+#SBATCH -o slurm_logs/%A_%a_out.txt         # send stdout to outfile
+#SBATCH -e slurm_logs/%A_%a_err.txt         # send stderr to errfile
 #SBATCH -t 72:00:00           # time requested in hour:minute:second
 #SBATCH --array=0-11%1
 
@@ -16,9 +15,9 @@ python run_gpt_few_shot.py \
 --k 3 \
 --random_sample_k_seed $((${SLURM_ARRAY_TASK_ID}%3)) \
 --text_column tags \
---gpt_model gpt-4 \
+--gpt_model gpt-35-allison \
 --experiment_id imagenet_captions/clean_filter_lang/hierarchy \
---n_test 150 \
+--n_test 800 \
 --class_name_column category$((${SLURM_ARRAY_TASK_ID}/3)) \
 --mask_label_in_description \
 --mask_string [OMIT] \

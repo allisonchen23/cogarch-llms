@@ -573,7 +573,7 @@ def calculate_sleep_buffer(sample_prompts,
         n_tokens_per_prompt.append(n_tokens)
     mean_tokens_per_prompt = np.max(n_tokens_per_prompt) * 2.25 # multiply by 1.75 for buffer
 
-    sleep_buffer = max(0.1, mean_tokens_per_prompt / max_tokens_per_min) # Minimum sleep buffer of 0.01 seconds
+    sleep_buffer = max(0.1, mean_tokens_per_prompt / max_tokens_per_min) # Minimum sleep buffer of 0.1 seconds
     return sleep_buffer
 
 def k_shot_gpt_prompting(csv_path,
