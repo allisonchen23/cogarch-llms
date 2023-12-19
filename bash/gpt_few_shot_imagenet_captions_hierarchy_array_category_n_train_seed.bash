@@ -11,7 +11,7 @@
 
 python run_gpt_few_shot.py \
 --mode prompt \
---csv_path data/imagenet_captions/clean_filter_lang/hierarchy/85_classes/c0_2-c1_8-c2_22-c3_85-12_02_2023.csv \
+--csv_path data/imagenet_captions/clean_filter_lang/hierarchy/86_classes/c0_2-c1_9-c2_22-c3_86-12_19_2023.csv \
 --k 3 \
 --random_sample_k_seed $((${SLURM_ARRAY_TASK_ID}%3)) \
 --text_column tags \

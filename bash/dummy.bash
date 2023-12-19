@@ -11,10 +11,18 @@
 
 python run_gpt_few_shot.py \
 --mode prompt \
---csv_path data/data_splits/tags/BOLD5k/bird_clothing_dog_feline_food_insect_musical_instrument_primate_wheeled_vehicle.csv \
---gpt_prompt_mode multi_class \
---gpt_response_type prediction \
---gpt_model gpt-35-allison \
---experiment_id clean_tags \
---n_test 1 \
-# --mask_class_mode duplank gozi taclininterish \
+--csv_path data/imagenet_captions/clean_filter_lang/hierarchy/86_classes/c0_2-c1_9-c2_22-c3_86-12_19_2023.csv \
+--k 3 \
+--text_column tags \
+--gpt_model gpt-35-16k-allison \
+--experiment_id dummy \
+--n_test 800 \
+--class_name_column category1 \
+--mask_label_in_description \
+--mask_string [OMIT] \
+--debug
+# --class_subset_id 0 \
+# --gpt_model gpt-35-allison gpt-4 \
+# --mask_class_mode fake_gpt \
+# --mask_class_seed 0 \
+# --mask_string [OMIT] \

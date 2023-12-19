@@ -439,7 +439,17 @@ def process(pickle_outputs_path,
 if __name__ == "__main__":
     data_dir = None 
     pickle_outputs_paths = [
-        'saved/0_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_8-c2_22-c3_85-12_02_2023/tags_column/85_classes/class_col_category3/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-4/sample_k_seed_0/50_10_40/gpt_outputs.pickle'
+        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_0/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_1/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_2/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_3/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_4/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_5/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_6/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_7/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_8/50_10_40/gpt_outputs.pickle',
+        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_9/50_10_40/gpt_outputs.pickle'
+
     ]
 
     for path in pickle_outputs_paths:
