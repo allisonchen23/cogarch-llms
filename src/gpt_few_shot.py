@@ -1,5 +1,6 @@
 # import argparse
 from datetime import datetime
+from functools import partial
 import math
 import numpy as np
 import os
@@ -10,6 +11,7 @@ import string
 import sys
 import time
 from tqdm import tqdm
+from textblob import Word
 # import wandb
 
 sys.path.insert(0, 'src')
@@ -267,55 +269,210 @@ def mask_label_in_description(sample_df,
 
     '''
     ignores = ['and', 'of', 'or']
-    def _replace_word(description, word):
+    def _get_contaminated_idxs(words, sample):
+        '''
+        Given words to check in sample, return idxs of words in sample that appear in words
 
+        Arg(s):
+            words : list[str]
+                list of words to check in sample
+            sample : list[str]
+                sample string to check for words
+        '''
+
+        contaminated_idxs = []
+        for idx, sample_word in enumerate(sample):
+            for contaminator in words:
+                # Ignore conjunctions, prepositions, etc
+                if contaminator in ignores:
+                    continue
+                # If word is contaminated, add index
+                if contaminator in sample_word:
+                    contaminated_idxs.append(idx)
+                    break
+        return contaminated_idxs
+
+    def get_word_variety(word):
+        '''
+        Given a word (label) return variety including plurals, separate by underscores, plurals of each part
+        
+        Arg(s):
+            word : str
+    
+        Returns:
+            list[str]
+        '''
+
+        # Get variants, plurals, roots of label
+        word = Word(word)
+        # Turn label into list[str]
+        words = [word]
+
+        # Add the lemmatized root
+        words.append(word.lemmatize())
+        # Add plural form
+        words.append(word.pluralize())
+
+        # If label has multiple words, separate them out
+        if '_' in word:
+            separated = word.split('_')
+            for w in separated:
+                w = Word(w)
+                words.append(w.lemmatize())
+                words.append(w.pluralize())
+                # If word ends in '-ed' (e.g. winged), add the root
+                if w[-2:] == 'ed':
+                    root = Word(w[:-2])
+                    words.append(root.lemmatize())
+                    words.append(root.pluralize())
+        
+        return words
+    
+    def mark_contaminated_tag(words, tag):
+        '''
+        Given a label and tag, obtain indices of tag that are contaminated by the label
+
+        Arg(s):
+            words : list[str]
+                result of getting label varieties from get_word_variety()
+            tag : str
+                one of the tags, delimeted by ' '
+
+        Returns:
+            list[int], list[str]
+                contaminated idxs
+                list of words in tag
+        '''
+        # Process tag to replace underscores with spaces
+        # tag = tag.replace('_', ' ')
+        tag = tag.split(' ')  # split tags by spaces
+
+        contaminated_idxs = _get_contaminated_idxs(
+            words=words,
+            sample=tag
+        )
+
+        return contaminated_idxs, tag
+
+    def _replace_or_drop_word(word, description, mode='replace'):
+        '''
+
+        Arg(s):
+            word : str ('_' delimeted)
+            description : str full description or list of tags
+        '''
+        assert mode in ['replace', 'drop'], "mode must be 'replace', or 'drop'"
+        comma_separated_description = description.split(', ')
+        processed_descriptions = []
+        words = get_word_variety(word)
+
+        # for each segment (or tag)
+        for description_part in comma_separated_description:
+            # Mark word(s) in tag that are contaminated in this tag (tag might have multiple words, space delimeted)
+            contaminated_idxs, desc_list = mark_contaminated_tag(
+                words=words,
+                tag=description_part)
+            contaminated_idxs = set(contaminated_idxs)
+            clean_list = []
+            # For word in tag that are contaminated, replace with mask string, otherwise keep original word
+            for idx, w in enumerate(desc_list):
+                if idx in contaminated_idxs:
+                    if mode == 'replace':
+                        clean_list.append(mask_string)
+                    else:
+                        continue
+                else:
+                    clean_list.append(w)
+
+            # Check if we had to replace ALL the elements
+            if mode == 'replace':
+                clean_list_unique = set(clean_list)
+                if len(clean_list_unique) == 1 and clean_list[0] == mask_string:
+                    clean_description = ''
+                else:
+                    clean_description = ' '.join(clean_list)
+            elif mode == 'replace':
+                if len(clean_list) == 0:
+                    clean_description = ''
+                else:
+                    clean_description = ' '.join(clean_list)
+            processed_descriptions.append(clean_description)
+        clean_description = ', '.join(processed_descriptions)
+        return clean_description
+            
         # Replace instances of word with mask
         # description = description.replace(word, mask_string)
 
         # Potentially word consists of multiple words
-        if '_' in word:
-            words = word.split('_')
-        else:
-            words = [word]
-        # Replace instances of words joined by spaces with the mask
-        description = description.replace(' '.join(words), mask_string)
-        # Replace instances of any word from words with mask
-        for word in words:
-            if word in ignores:
-                continue
-            description = description.replace(word, mask_string)
-            # Rule for dealing with plurals that end in y
-            if word[-1] == 'y':
-                plural_word = word[:-1] + 'ies'
-                description = description.replace(plural_word, mask_string)
-        return description
+        # if '_' in word:
+        #     words = word.split('_')
+        # else:
+        #     words = [word]
+        # # Replace instances of words joined by spaces with the mask
+        # description = description.replace(' '.join(words), mask_string)
+        # # Replace instances of any word from words with mask
+        # for word in words:
+        #     if word in ignores:
+        #         continue
+        #     description = description.replace(word, mask_string)
+        #     # Rule for dealing with plurals that end in y
+        #     if word[-1] == 'y':
+        #         plural_word = word[:-1] + 'ies'
+        #         description = description.replace(plural_word, mask_string)
+        # return description
     
-    def _drop_word(tags, word, delim=', '):
-        if '_' in word:
-            words = [word.replace('_', ' '),] + word.split('_')
-        else: 
-            words = [word]
+    # def _drop_word(word, description, delim=', '):
+    #     comma_separated_description = description.split(delim)
+    #     processed_descriptions = []
+    #     words = get_word_variety(word)
 
-        # Add versions of word that include irregular plurals
-        irregular_plurals = []
-        for word in words:
-            if word[-1] == 'y':
-                irregular_plurals.append(word[:-1] + 'ies')
-        words = words + irregular_plurals
+    #     # for each segment (or tag)
+    #     for description_part in comma_separated_description:
+    #         # Mark word(s) in tag that are contaminated in this tag (tag might have multiple words, space delimeted)
+    #         contaminated_idxs, desc_list = mark_contaminated_tag(
+    #             words=words,
+    #             tag=description_part)
+    #         contaminated_idxs = set(contaminated_idxs)
+    #         clean_list = []
+    #         # For word in tag that are contaminated, replace with mask string, otherwise keep original word
+    #         for idx, w in enumerate(desc_list):
+    #             if idx in contaminated_idxs:
+    #                 continue
+    #             else:
+    #                 clean_list.append(w)
+    #         clean_description = ' '.join(clean_list)
+    #         processed_descriptions.append(clean_description)
+    #     clean_description = ', '.join(processed_descriptions)
+    #     return clean_description
+        # if '_' in word:
+        #     words = [word.replace('_', ' '),] + word.split('_')
+        # else: 
+        #     words = [word]
 
-        tags = remove_tags(
-            tags=tags,
-            remove_tags=words,
-            delim=delim,
-            ignores=ignores,
-            exact_match=False
-        )
-        return tags
+        # # Add versions of word that include irregular plurals
+        # irregular_plurals = []
+        # for word in words:
+        #     if word[-1] == 'y':
+        #         irregular_plurals.append(word[:-1] + 'ies')
+        # words = words + irregular_plurals
 
+        # tags = remove_tags(
+        #     tags=tags,
+        #     remove_tags=words,
+        #     delim=delim,
+        #     ignores=ignores,
+        #     exact_match=False
+        # )
+        # return tags
     if mask_string is not None:
-        sample_df[text_column] = sample_df.apply(lambda x: _replace_word(x[text_column], x[class_name_column]), axis=1)
-    else: # Drop words
-        sample_df[text_column] = sample_df.apply(lambda x: _drop_word(x[text_column], x[class_name_column]), axis=1)
+        func = partial(_replace_or_drop_word, mode='replace')
+    else:
+        func = partial(_replace_or_drop_word, mode='drop')
+    sample_df[text_column] = sample_df.apply(lambda x: func(x[class_name_column], x[text_column]), axis=1)
+    # if mask_string is not None:
+    #     sample_df[text_column] = sample_df.apply(lambda x: _replace_word(x[class_name_column], x[text_column]), axis=1)
+    # else: # Drop words
+    #     sample_df[text_column] = sample_df.apply(lambda x: _drop_word(x[class_name_column], x[text_column]), axis=1)
     
     return sample_df
 
@@ -679,7 +836,7 @@ def k_shot_gpt_prompting(csv_path,
         set_class_subset = set(class_subset)
         assert set_class_subset.intersection(set(unique_class_names)) == set_class_subset
     
-    # Get list of bad test idxs
+    # Get list of bad test and train idxs (e.g. GPT rejects description, masking at some level results in no tags left)
     data_split_dir = get_data_split_dir(
         csv_path=csv_path,
         dataset_id=dataset_id
@@ -691,6 +848,13 @@ def k_shot_gpt_prompting(csv_path,
         omit_test_idxs = set([int(i) for i in omit_test_idxs]) 
     else:
         omit_test_idxs = set()
+
+    omit_train_idxs_path = os.path.join(data_split_dir, 'omit_train_idxs.txt')
+    if os.path.exists(omit_train_idxs_path):
+        omit_train_idxs = read_file(omit_train_idxs_path)
+        omit_train_idxs = set([int(i) for i in omit_train_idxs])
+    else:    
+        omit_train_idxs = set()
 
     # Make dictionary of unique classes to index
     # class_idx_dict = list_to_dict(unique_class_names)
@@ -766,6 +930,32 @@ def k_shot_gpt_prompting(csv_path,
     else:
         write_file(unique_class_names, unique_classes_save_path, overwrite=True)
     
+
+    # If desired, mask the class name from the training data and the test data
+    if do_mask_label_in_description:
+        if k > 0:
+            # Mask descriptions
+            train_df = mask_label_in_description(
+                sample_df=train_df,
+                class_name_column=class_name_column,
+                text_column=text_column,
+                mask_string=mask_string
+            )
+            # Get rows where description is now empty and add indices to omit_train_idxs
+            empty_text_idxs = train_df[train_df[text_column] == '']['index'].to_list()
+            empty_text_idxs = set(empty_text_idxs)
+            omit_train_idxs = omit_train_idxs.union(empty_text_idxs)
+
+        # Drop rows that are in omit_train_idxs
+        train_df = train_df[~train_df['index'].isin(list(omit_train_idxs))]
+
+        test_df = mask_label_in_description(
+            sample_df=test_df,
+            class_name_column=class_name_column,
+            text_column=text_column,
+            mask_string=mask_string,
+        )
+
     # Obtain k-samples per class from training
     if random_sample_k_mode == 'seed':
         k_shot_train_df = get_k_samples(
@@ -785,23 +975,7 @@ def k_shot_gpt_prompting(csv_path,
         raise ValueError("Unsupported value '{}' for random_sample_k_mode. Expected 'seed' or 'random'".forma(
             random_sample_k_mode
         ))
-
-    # If desired, mask the class name from the k-shot training data and the test data
-    if do_mask_label_in_description:
-        if k > 0:
-            k_shot_train_df = mask_label_in_description(
-                sample_df=k_shot_train_df,
-                class_name_column=class_name_column,
-                text_column=text_column,
-                mask_string=mask_string
-            )
-        test_df = mask_label_in_description(
-            sample_df=test_df,
-            class_name_column=class_name_column,
-            text_column=text_column,
-            mask_string=mask_string,
-        )
-
+    
     # Make dictionary for original class names -> masked class names
     masked_labels = _get_labels(
         unique_class_names=unique_class_names if class_subset is None else class_subset,
@@ -934,6 +1108,10 @@ def k_shot_gpt_prompting(csv_path,
         test_role_list = test_roles[sample_idx]
 
         test_description = test_df[text_column].iloc[sample_idx]
+
+        # Make sure test_description is not empty
+        if test_description == '':
+            omit_test_idxs.add(sample_idx)
         true_test_label = test_df[class_name_column].iloc[sample_idx]
         try:
             masked_test_label = label_dictionary[true_test_label]
@@ -947,6 +1125,7 @@ def k_shot_gpt_prompting(csv_path,
         elif sample_idx in omit_test_idxs:
             informal_log("Sample {} omitted".format(sample_idx))
             continue
+
         # Update counter
         counter += 1
 
