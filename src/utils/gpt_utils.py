@@ -12,19 +12,14 @@ from utils.utils import informal_log
 # openai.api_key = os.environ['OPENAI_API_KEY']
 START_TOKEN = '<|im_start|>'
 STOP_TOKEN = '<|im_end|>'
-AVAILABLE_REGIONS = ['us-east', 'sweden-central']
+AVAILABLE_REGIONS = ['us-east', 'australia-east']
 def authenticate(azure=True,
                  region='us-east'):
     assert region in AVAILABLE_REGIONS
     if azure:
         api_key_path = os.path.expanduser(os.path.join("~/.ssh", "openai-azure-{}".format(region)))
         api_base_path = os.path.expanduser(os.path.join("~/.ssh", "openai-azure-base-{}".format(region)))
-        # if region == 'us-east':
-        #     api_key_path = os.path.expanduser(os.path.join("~/.ssh", "openai-azure"))
-        #     api_base_path = os.path.expanduser(os.path.join("~/.ssh", "openai-azure-base"))
-        # elif region == 'sweden-central':
-        #     api_key_path = os.path.expanduser(os.path.join("~/.ssh", "openai-azure-sweden-central"))
-        #     api_base_path = os.path.expanduser(os.path.join("~/.ssh", "openai-azure-base-sweden-central"))
+        
         openai.api_type = 'azure'
         openai.api_base = open(api_base_path).read().strip()
         openai.api_version = "2023-03-15-preview"
@@ -47,16 +42,17 @@ def get_token_length(string,
         int : length of tokenized string(s)
     '''
     encoding = tiktoken.encoding_for_model(model)
-    if type(string) == str:
-        tokens = encoding.encode(string)
-        
-        return len(tokens)
-    elif type(string) == list:
+    
+    if type(string) == list:
         token_lengths = 0
         for cur_string in string:
             cur_tokens = encoding.encode(cur_string)
             token_lengths += len(cur_tokens)
-        return token_lengths
+        return token_lengths        
+    else: 
+        tokens = encoding.encode(str(string))
+        
+        return len(tokens)
             
             
 def count_messages_tokens(contents,

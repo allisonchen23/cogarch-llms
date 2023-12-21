@@ -26,6 +26,7 @@ python run_gpt_few_shot.py \
 --shuffle_tags_seed 0 \
 --mask_label_in_description \
 --mask_string [OMIT] \
+--region australia-east \
 
 # --class_subset_id 0 \
 # --gpt_model gpt-35-allison gpt-4 \

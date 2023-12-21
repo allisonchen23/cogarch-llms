@@ -6,6 +6,11 @@ from utils import utils
 from gpt_few_shot import get_data_split, k_shot_gpt_prompting
 from post_processing import process
 
+GPT_DEPLOYMENTS = {
+    'us-east': ['gpt-35-allison', 'gpt-35-16k-allison', 'gpt-4', 'gpt-4-32k'],
+    'australia-east': ['gpt-35-turbo', 'gpt-35-turbo-16k', 'gpt-4', 'gpt-4-32k', 'gpt-4-vision-preview']
+}
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
 
@@ -95,19 +100,23 @@ if __name__ == "__main__":
     prompt_none = True
     # GPT API related parameters
     azure = True
-    assert args.gpt_model in [
-        'gpt-35-allison', 
-        'gpt-35-instruct-allison', 
-        'gpt-35-16k-allison',
-        'gpt-4', 
-        'gpt-4-32k',
-        # 'text-embedding-ada-002' # text embedding model
-        ]
+
+    assert args.gpt_model in GPT_DEPLOYMENTS[args.region], "Unrecognized model deployment, try one of {}".format(GPT_DEPLOYMENTS[args.region])
+    # assert args.gpt_model in [
+    #     'gpt-35-allison', 
+    #     'gpt-35-instruct-allison', 
+    #     'gpt-35-16k-allison',
+    #     'gpt-4', 
+    #     'gpt-4-32k',
+    #     # 'text-embedding-ada-002' # text embedding model
+    #     ]
+    
     sleep_buffer_dict = {
         'gpt-35-16k-allison': 0.15,
+        'gpt-35-turbo': 0.1,
         'gpt-35-allison': 0.1,
         'gpt-4': 0.5,
-        'gpt-4-32k': 1
+        'gpt-4-32k': 0.6
     }
     sleep_buffer = sleep_buffer_dict[args.gpt_model]
     # sleep_buffer = None
@@ -179,6 +188,8 @@ if __name__ == "__main__":
             "This model's maximum context length is" in str(outputs_save_path): # Not actually output, error message about maxing out token limit
             if args.gpt_model == 'gpt-35-allison':
                 args.gpt_model = 'gpt-35-16k-allison'
+            if args.gpt_model == 'gpt-35-turbo':
+                args.gpt_model = 'gpt-35-turbo-16k'
             elif args.gpt_model == 'gpt-4':
                 args.gpt_model = 'gpt-4-32k'
             else:
