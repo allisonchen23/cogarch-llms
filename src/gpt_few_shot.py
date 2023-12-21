@@ -381,7 +381,7 @@ def k_shot_gpt_prompting(csv_path,
                          fake_label_seed,
                          shuffle_class_list_seed,
                          shuffle_tags_seed,
-                         shuffle_train_mode,
+                         shuffle_train_seed,
                          shuffle_test_mode,
                          # GPT parameters
                          gpt_model,
@@ -515,7 +515,7 @@ def k_shot_gpt_prompting(csv_path,
     save_dir = os.path.join(
         'saved',
         '{}_shot'.format(k),
-        'use_system',
+        # 'use_system',
         experiment_id,  # user defined additional strings
         dataset_id,  # name of CSV file
         '{}_column'.format(text_column),
@@ -527,6 +527,7 @@ def k_shot_gpt_prompting(csv_path,
         'mask_label_{}'.format(mask_string if do_mask_label_in_description else None),
         gpt_model, # gpt-35-allison, gpt-35-instruct-allison, gpt-4
         'sample_k_{}'.format('{}_{}'.format(random_sample_k_mode, random_sample_k_seed) if random_sample_k_mode == 'seed' else random_sample_k_mode),
+        'shuffle_train_seed_{}'.format('random' if type(shuffle_train_seed) == int and shuffle_train_seed < 0 else shuffle_train_seed),
         'shuffle_class_list_{}'.format('random' if type(shuffle_class_list_seed) == int and shuffle_class_list_seed < 0 else shuffle_class_list_seed),
         'shuffle_tags_{}'.format('random' if type(shuffle_tags_seed) == int and shuffle_tags_seed < 0 else shuffle_tags_seed),
         # gpt_prompt_mode,  # single_class, multi_class
@@ -677,10 +678,12 @@ def k_shot_gpt_prompting(csv_path,
     #         seed=seed)
     
     # Shuffle order of training samples
-    if shuffle_train_mode == 'seed' and k > 0:  # shuffle order of training samples
-        k_shot_train_df = k_shot_train_df.sample(n=len(k_shot_train_df), replace=False, random_state=seed)
-    elif shuffle_train_mode == 'random' and k > 0:
-        k_shot_train_df = k_shot_train_df.sample(n=len(k_shot_train_df), replace=False, random_state=None)
+    # if shuffle_train_mode == 'seed' and k > 0:  # shuffle order of training samples
+    if type(shuffle_train_seed) == int:
+        if shuffle_train_seed >=0 and k > 0:
+            k_shot_train_df = k_shot_train_df.sample(n=len(k_shot_train_df), replace=False, random_state=shuffle_train_seed)
+        elif shuffle_train_seed < 0 and k > 0:
+            k_shot_train_df = k_shot_train_df.sample(n=len(k_shot_train_df), replace=False, random_state=None)
 
     # Save train_df, test_df, and k_shot_train_df
     csv_save_dir = os.path.join(save_dir, 'csvs')

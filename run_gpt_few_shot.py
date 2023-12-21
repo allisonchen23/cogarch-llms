@@ -26,6 +26,9 @@ if __name__ == "__main__":
         help='Seed for shuffling order of class names in prompt. <0 is no seed, None is do not shuffle')
     parser.add_argument('--shuffle_tags_seed', type=int, default=None, 
         help='Seed for shuffling tags. >=0 sets seed, <0 is no seed, None is no shuffle')
+    parser.add_argument('--shuffle_train_seed', type=int, default=None, 
+        help='Seed for shuffling training samples. >=0 sets seed, <0 is no seed, None is no shuffle')
+    
     # Masking parameters
     parser.add_argument('--mask_label_in_description', action='store_true', help='If set, mask instances of label in descriptions')
     parser.add_argument('--mask_string', type=str, default=None,
@@ -83,7 +86,7 @@ if __name__ == "__main__":
     random_sample_k_mode = 'seed'
     if args.random_sample_k_seed is None:
         args.random_sample_k_seed = args.seed
-    shuffle_train_mode = 'seed'
+    # shuffle_train_mode = 'seed'
     # shuffle_tags_seed = args.shuffle_tags_seed
     shuffle_test_mode = 'seed'  # how to shuffle test data
     # description_mode = 'combined'  # 'combined' or 'separate'
@@ -151,7 +154,7 @@ if __name__ == "__main__":
             dataset_id=dataset_id,
             shuffle_class_list_seed=args.shuffle_class_list_seed,
             shuffle_tags_seed=args.shuffle_tags_seed,
-            shuffle_train_mode=shuffle_train_mode,
+            shuffle_train_seed=args.shuffle_train_seed,
             shuffle_test_mode=shuffle_test_mode,
             gpt_prompt_mode=gpt_prompt_mode,
             # description_mode=description_mode,
@@ -200,7 +203,7 @@ if __name__ == "__main__":
                     dataset_id=dataset_id,
                     shuffle_class_list_seed=args.shuffle_class_list_seed,
                     shuffle_tags_seed=args.shuffle_tags_seed,
-                    shuffle_train_mode=shuffle_train_mode,
+                    shuffle_train_seed=args.shuffle_train_seed,
                     shuffle_test_mode=shuffle_test_mode,
                     gpt_prompt_mode=gpt_prompt_mode,
                     # description_mode=description_mode,
