@@ -83,7 +83,7 @@ def patch_dirty_outputs(output_df,
     # output_df['patched_prediction'] = output_df['prediction']
     # if gpt_response_type == 'prediction':
     for prediction in output_df['prediction'].to_list():
-        
+        need_manual_input = False
         if prediction not in class_set:
             # Replace all the 'It is not possible' and similars with 'None'
             if _effectively_none(prediction):
@@ -92,7 +92,7 @@ def patch_dirty_outputs(output_df,
                     value='None'
                 )
                 
-            # Check if lowercase version is in class set
+            # Check if lowercase version is in class set or if we can manually fix it
             elif prediction.lower() in class_set:
                 patches[prediction] = prediction.lower()
             elif ':' in prediction: # Account for GPT output of 'Category: X'
@@ -101,15 +101,27 @@ def patch_dirty_outputs(output_df,
                     patches[prediction] = split_pred
                 elif split_pred[-1] == '.' and split_pred[:-1] in class_set:
                     patches[prediction] = split_pred[:-1]
+                else:
+                    need_manual_input = True
             elif prediction[-1] == '.':  # Account for output ending in '.'
                 if prediction[:-1].lower() in class_set:
                     patches[prediction] = prediction[:-1].lower()
+                else:
+                    need_manual_input = True
+            elif prediction.replace("'", "").lower() in class_set:
+                patches[prediction] = prediction.replace("'", "").lower()
             # elif prediction.split(': ')[-1].lower() in class_set: # Account for GPT output of 'Category: X'
             #     patches[prediction] = prediction.split(': ')[-1].lower()
-            elif prediction not in patches:
+            if need_manual_input and prediction not in patches:
                 patches[prediction] = ""
                 n_patches_added += 1
-
+                # add_patch = True
+                # patches[prediction] = ""
+                # n_patches_added += 1
+        # if need_manual_input:
+        #     if prediction in patches:
+        #     patches[prediction] = ""
+        #     n_patches_added += 1
     # If there are empty values in patches, alert user
     if '' in patches.values():
         write_file(patches, patches_path, overwrite=True)
@@ -448,7 +460,7 @@ def process(pickle_outputs_path,
 if __name__ == "__main__":
     data_dir = None 
     pickle_outputs_paths = [
-        'saved/0_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_0/50_10_40/gpt_outputs.pickle'
+        'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_None/shuffle_tags_None/50_10_40/gpt_outputs.pickle'
     ]
 
     for path in pickle_outputs_paths:

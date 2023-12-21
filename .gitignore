@@ -5,7 +5,7 @@ backlogs/
 data/
 scratch.**
 saved/
-slurm_logs/
+slurm_logs*/
 visualizations/
 
 # Byte-compiled / optimized / DLL files

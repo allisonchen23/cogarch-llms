@@ -12,13 +12,19 @@ from utils.utils import informal_log
 # openai.api_key = os.environ['OPENAI_API_KEY']
 START_TOKEN = '<|im_start|>'
 STOP_TOKEN = '<|im_end|>'
-
-def authenticate(azure=True):
-
+AVAILABLE_REGIONS = ['us-east', 'sweden-central']
+def authenticate(azure=True,
+                 region='us-east'):
+    assert region in AVAILABLE_REGIONS
     if azure:
-        api_key_path = os.path.expanduser(os.path.join("~/.ssh", "openai-azure"))
-        api_base_path = os.path.expanduser(os.path.join("~/.ssh", "openai-azure-base"))
-
+        api_key_path = os.path.expanduser(os.path.join("~/.ssh", "openai-azure-{}".format(region)))
+        api_base_path = os.path.expanduser(os.path.join("~/.ssh", "openai-azure-base-{}".format(region)))
+        # if region == 'us-east':
+        #     api_key_path = os.path.expanduser(os.path.join("~/.ssh", "openai-azure"))
+        #     api_base_path = os.path.expanduser(os.path.join("~/.ssh", "openai-azure-base"))
+        # elif region == 'sweden-central':
+        #     api_key_path = os.path.expanduser(os.path.join("~/.ssh", "openai-azure-sweden-central"))
+        #     api_base_path = os.path.expanduser(os.path.join("~/.ssh", "openai-azure-base-sweden-central"))
         openai.api_type = 'azure'
         openai.api_base = open(api_base_path).read().strip()
         openai.api_version = "2023-03-15-preview"
