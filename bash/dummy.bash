@@ -15,14 +15,14 @@ python run_gpt_few_shot.py \
 --k 3 \
 --text_column tags \
 --gpt_model gpt-35-16k-allison \
---experiment_id dummy \
+--experiment_id imagenet_captions/clean_filter_lang/hierarchy \
 --n_test 800 \
---class_name_column category1 \
+--class_name_column category3 \
 --mask_label_in_description \
 --mask_string [OMIT] \
---debug
 # --class_subset_id 0 \
 # --gpt_model gpt-35-allison gpt-4 \
 # --mask_class_mode fake_gpt \
 # --mask_class_seed 0 \
+# --mask_label_in_description \
 # --mask_string [OMIT] \
