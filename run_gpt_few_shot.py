@@ -6,6 +6,11 @@ from utils import utils
 from gpt_few_shot import get_data_split, k_shot_gpt_prompting
 from post_processing import process
 
+GPT_DEPLOYMENTS = {
+    'us-east': ['gpt-35-allison', 'gpt-35-16k-allison', 'gpt-4', 'gpt-4-32k'],
+    'australia-east': ['gpt-35-turbo', 'gpt-35-turbo-16k', 'gpt-4', 'gpt-4-32k', 'gpt-4-vision-preview']
+}
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
 
@@ -52,7 +57,7 @@ if __name__ == "__main__":
     # parser.add_argument('--prompt_none', action='store_true', help="If set, prompt GPT to predict 'None' if unsure.")
     parser.add_argument('--gpt_model', type=str, default='gpt-35-allison',
         help="Name of GPT model. Choose from ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']")
-    
+    parser.add_argument('--region', type=str, default='us-east', help='Region for GPT instance to use')
     # Debugging related parameters
     parser.add_argument('--debug', action='store_true', help='If set, create debug directory')
     parser.add_argument('--no_gpt', action='store_true', help='If set, do not send OpenAI requests')
@@ -95,19 +100,23 @@ if __name__ == "__main__":
     prompt_none = True
     # GPT API related parameters
     azure = True
-    assert args.gpt_model in [
-        'gpt-35-allison', 
-        'gpt-35-instruct-allison', 
-        'gpt-35-16k-allison',
-        'gpt-4', 
-        'gpt-4-32k',
-        # 'text-embedding-ada-002' # text embedding model
-        ]
+
+    assert args.gpt_model in GPT_DEPLOYMENTS[args.region], "Unrecognized model deployment, try one of {}".format(GPT_DEPLOYMENTS[args.region])
+    # assert args.gpt_model in [
+    #     'gpt-35-allison', 
+    #     'gpt-35-instruct-allison', 
+    #     'gpt-35-16k-allison',
+    #     'gpt-4', 
+    #     'gpt-4-32k',
+    #     # 'text-embedding-ada-002' # text embedding model
+    #     ]
+    
     sleep_buffer_dict = {
         'gpt-35-16k-allison': 0.15,
+        'gpt-35-turbo': 0.1,
         'gpt-35-allison': 0.1,
         'gpt-4': 0.5,
-        'gpt-4-32k': 2
+        'gpt-4-32k': 0.6
     }
     sleep_buffer = sleep_buffer_dict[args.gpt_model]
     # sleep_buffer = None
@@ -151,6 +160,7 @@ if __name__ == "__main__":
             fake_label_mode=args.fake_label_mode,
             fake_label_seed=args.fake_label_seed,
             azure=azure,
+            region=args.region,
             dataset_id=dataset_id,
             shuffle_class_list_seed=args.shuffle_class_list_seed,
             shuffle_tags_seed=args.shuffle_tags_seed,
@@ -178,6 +188,8 @@ if __name__ == "__main__":
             "This model's maximum context length is" in str(outputs_save_path): # Not actually output, error message about maxing out token limit
             if args.gpt_model == 'gpt-35-allison':
                 args.gpt_model = 'gpt-35-16k-allison'
+            if args.gpt_model == 'gpt-35-turbo':
+                args.gpt_model = 'gpt-35-turbo-16k'
             elif args.gpt_model == 'gpt-4':
                 args.gpt_model = 'gpt-4-32k'
             else:
@@ -199,7 +211,6 @@ if __name__ == "__main__":
                     mask_string=args.mask_string,
                     fake_label_mode=args.fake_label_mode,
                     fake_label_seed=args.fake_label_seed,
-                    azure=azure,
                     dataset_id=dataset_id,
                     shuffle_class_list_seed=args.shuffle_class_list_seed,
                     shuffle_tags_seed=args.shuffle_tags_seed,
@@ -210,6 +221,8 @@ if __name__ == "__main__":
                     gpt_response_type=gpt_response_type,
                     prompt_none=prompt_none,
                     # GPT parameters
+                    azure=azure,
+                    region=args.region,
                     gpt_model=args.gpt_model,
                     sleep_buffer=sleep_buffer,
                     temperature=temperature,

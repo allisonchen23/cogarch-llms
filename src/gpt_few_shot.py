@@ -28,6 +28,7 @@ TOKEN_LIMITS = {
     'gpt-35-16k-allison': 240000
 }
 
+
 '''
 Helpers for k-shot sampling
 '''
@@ -370,7 +371,6 @@ def k_shot_gpt_prompting(csv_path,
                          k,
                          random_sample_k_mode,
                          random_sample_k_seed,
-                         azure,
                          dataset_id,
                          gpt_prompt_mode,
                          gpt_response_type,
@@ -384,6 +384,8 @@ def k_shot_gpt_prompting(csv_path,
                          shuffle_train_seed,
                          shuffle_test_mode,
                          # GPT parameters
+                         azure,
+                         region,
                          gpt_model,
                          sleep_buffer,
                          temperature,
@@ -761,9 +763,12 @@ def k_shot_gpt_prompting(csv_path,
         )
         informal_log("Calculated sleep buffer: {}".format(sleep_buffer), log_path)
     # Authenticate API key
-    gpt_utils.authenticate(azure=azure)
+    gpt_utils.authenticate(
+        azure=azure,
+        region=region)
 
     counter = n_tested  # keep track of number of samples tested
+    prompt_sizes = []
     for trial_idx, sample_idx in enumerate(test_idxs):  # stopping condition at bottom of loop
         # Index prompt, test description, and label
         test_sample_prompt = test_prompts[sample_idx]
@@ -799,6 +804,12 @@ def k_shot_gpt_prompting(csv_path,
         if trial_idx % log_frequency == 0:
             informal_log('Sample {}/{}: Index {} ({} ({})): {}'.format(counter, n_test, sample_idx, true_test_label, masked_test_label, test_description), log_path)
         
+        # Calculate prompt size
+        prompt_size = gpt_utils.count_messages_tokens(
+            contents=test_sample_prompt,
+            model='gpt-35-turbo-' if 'gpt-35' in gpt_model else gpt_model
+        )
+        prompt_sizes.append(prompt_size)
         # Check if current test samples if part of class_subset; continue if not
         if class_subset is not None and masked_test_label is None:
             informal_log('\tLabel {} not part of class subset. Skipping'.format(true_test_label), log_path)
@@ -872,5 +883,5 @@ def k_shot_gpt_prompting(csv_path,
     write_file(outputs_dictionary, outputs_save_path, overwrite=True)
     write_file(list(omit_test_idxs), omit_test_idxs_path, overwrite=True)
     informal_log("Completed GPT prompting for {} test samples. Saved outputs to {}".format(n_test, outputs_save_path))
-
+    informal_log("Average prompt_size: {}".format(np.mean(prompt_sizes)), log_path)
     return outputs_save_path

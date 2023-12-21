@@ -14,13 +14,14 @@ python run_gpt_few_shot.py \
 --csv_path data/imagenet_captions/clean_filter_lang/hierarchy/86_classes/c0_2-c1_9-c2_22-c3_86-12_19_2023.csv \
 --k 3 \
 --text_column tags \
---gpt_model gpt-35-16k-allison \
+--gpt_model gpt-4 \
 --experiment_id imagenet_captions/clean_filter_lang/hierarchy \
 --n_test 800 \
---class_name_column category3 \
+--class_name_column category2 \
 --shuffle_class_list_seed 0 \
 --shuffle_tags_seed 0 \
 --shuffle_train_seed 0 \
+--region australia-east \
 --debug 
 # --class_subset_id 0 \
 # --gpt_model gpt-35-allison gpt-4 \
