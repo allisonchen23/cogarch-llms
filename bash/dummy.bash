@@ -18,11 +18,15 @@ python run_gpt_few_shot.py \
 --experiment_id imagenet_captions/clean_filter_lang/hierarchy \
 --n_test 800 \
 --class_name_column category3 \
---mask_label_in_description \
---mask_string [OMIT] \
+--shuffle_class_list_seed 0 \
+--shuffle_tags_seed 0 \
+--shuffle_train_seed 0 \
+--debug 
 # --class_subset_id 0 \
 # --gpt_model gpt-35-allison gpt-4 \
 # --mask_class_mode fake_gpt \
 # --mask_class_seed 0 \
 # --mask_label_in_description \
 # --mask_string [OMIT] \
+#--fake_label_mode fake_gpt \
+
