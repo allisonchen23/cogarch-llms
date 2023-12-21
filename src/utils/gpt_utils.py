@@ -1,6 +1,7 @@
 import openai
 # from openai import OpenAI
 import os
+from scipy.spatial.distance import cosine
 import sys
 import time
 import tiktoken
@@ -226,3 +227,49 @@ def get_response_strings(response,
         
     return response_strings
                    
+def get_embedding(string,
+                  embedding_model):
+    '''
+    Given string and model, return the embedding of the string
+    
+    Arg(s):
+        string : str
+            string we want to embed
+        embedding_model : str
+            Name of model deployment
+    '''
+
+    response = openai.Embedding.create(
+        input=string,
+        engine=embedding_model
+    )
+    return response['data'][0]['embedding']
+
+def calculate_similarity(s1,
+                         s2, 
+                         embedding_model):
+    '''
+    Given 2 strings, calculate cosine similarity of embeddings
+
+    Arg(s):
+        s1 : str
+            string1 to embed
+        s2 : str
+            string2 to embed
+        embedding_model : str
+            name of embedding model
+
+    Returns:
+        float : cosine similarity
+    '''
+
+    e1 = get_embedding(
+        string=s1,
+        embedding_model=embedding_model
+    )
+    e2 = get_embedding(
+        string=s2,
+        embedding_model=embedding_model
+    )
+
+    return 1 - cosine(e1, e2)
