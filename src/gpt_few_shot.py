@@ -495,16 +495,16 @@ def k_shot_gpt_prompting(csv_path,
     # Make save directory
     # String for masking labels
     if len(fake_label_mode) == 0:
-        mask_str = 'fake_label_none'
+        fake_label_str = 'fake_label_None'
     elif len(fake_label_mode) == 1:
-        mask_str = 'fake_label_{}'.format(fake_label_mode[0])
+        fake_label_str = 'fake_label_{}'.format(fake_label_mode[0])
         if 'fake' in fake_label_mode[0]:
-            mask_str += '_{}'.format(fake_label_seed)
+            fake_label_str += '_{}'.format(fake_label_seed)
     else:
-        mask_str = 'fake_label_custom'
+        fake_label_str = 'fake_label_custom'
     
-    if do_mask_label_in_description:
-        mask_str += '-mask_label_{}'.format(mask_string)
+    # if do_mask_label_in_description:
+    #     mask_str += '-mask_label_{}'.format(mask_string)
 
     # String for train/val/test splits
     split_str = ''
@@ -523,7 +523,8 @@ def k_shot_gpt_prompting(csv_path,
         'class_col_{}'.format(class_name_column),
         'subset_{}'.format('-'.join(class_subset) if class_subset is not None else 'all'),
         'prompt_none' if prompt_none else 'no_none',
-        mask_str,  # mask_none, mask_numeric, mask_upper, mask_lower, mask_custom
+        fake_label_str,  # mask_none, mask_numeric, mask_upper, mask_lower, mask_custom
+        'mask_label_{}'.format(mask_string if do_mask_label_in_description else None),
         gpt_model, # gpt-35-allison, gpt-35-instruct-allison, gpt-4
         'sample_k_{}'.format('{}_{}'.format(random_sample_k_mode, random_sample_k_seed) if random_sample_k_mode == 'seed' else random_sample_k_mode),
         'shuffle_class_list_{}'.format('random' if type(shuffle_class_list_seed) == int and shuffle_class_list_seed < 0 else shuffle_class_list_seed),
