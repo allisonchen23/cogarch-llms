@@ -20,15 +20,22 @@ if __name__ == "__main__":
         help='String to add to save path if desired to have experiment IDs')
     parser.add_argument('--overwrite', action='store_true', default=False,
         help='If set to true, overwrite prompts')
-    # Sampling training parameters
+    # Sampling training parameters, shuffling seeds
     parser.add_argument('--random_sample_k_seed', type=int, default=None, help='Seed value for selecting training samples')
+    parser.add_argument('--shuffle_class_list_seed', type=int, default=None, 
+        help='Seed for shuffling order of class names in prompt. <0 is no seed, None is do not shuffle')
+    parser.add_argument('--shuffle_tags_seed', type=int, default=None, 
+        help='Seed for shuffling tags. >=0 sets seed, <0 is no seed, None is no shuffle')
+    parser.add_argument('--shuffle_train_seed', type=int, default=None, 
+        help='Seed for shuffling training samples. >=0 sets seed, <0 is no seed, None is no shuffle')
+    
     # Masking parameters
     parser.add_argument('--mask_label_in_description', action='store_true', help='If set, mask instances of label in descriptions')
     parser.add_argument('--mask_string', type=str, default=None,
         help='If mask_label_in_description is True, this is string to mask labels with. None means drop word')
-    parser.add_argument('--mask_class_mode', type=str, nargs='+', default=[],
+    parser.add_argument('--fake_label_mode', type=str, nargs='+', default=[],
         help='If set, mask out class name in prompts')
-    parser.add_argument('--mask_class_seed', type=int, default=0, help='Seed for reproducibility for selecting class name')
+    parser.add_argument('--fake_label_seed', type=int, default=0, help='Seed for reproducibility for selecting class name')
     # Data and prompting parameters
     parser.add_argument('--class_name_column', type=str, default='class_name',
         help="Name of column to pull class names. Default: 'class_name'")
@@ -79,8 +86,8 @@ if __name__ == "__main__":
     random_sample_k_mode = 'seed'
     if args.random_sample_k_seed is None:
         args.random_sample_k_seed = args.seed
-    shuffle_train_mode = 'seed'
-    shuffle_tags_mode = None
+    # shuffle_train_mode = 'seed'
+    # shuffle_tags_seed = args.shuffle_tags_seed
     shuffle_test_mode = 'seed'  # how to shuffle test data
     # description_mode = 'combined'  # 'combined' or 'separate'
 
@@ -141,12 +148,13 @@ if __name__ == "__main__":
             random_sample_k_seed=args.random_sample_k_seed,
             do_mask_label_in_description=args.mask_label_in_description,
             mask_string=args.mask_string,
-            mask_class_mode=args.mask_class_mode,
-            mask_class_seed=args.mask_class_seed,
+            fake_label_mode=args.fake_label_mode,
+            fake_label_seed=args.fake_label_seed,
             azure=azure,
             dataset_id=dataset_id,
-            shuffle_tags_mode=shuffle_tags_mode,
-            shuffle_train_mode=shuffle_train_mode,
+            shuffle_class_list_seed=args.shuffle_class_list_seed,
+            shuffle_tags_seed=args.shuffle_tags_seed,
+            shuffle_train_seed=args.shuffle_train_seed,
             shuffle_test_mode=shuffle_test_mode,
             gpt_prompt_mode=gpt_prompt_mode,
             # description_mode=description_mode,
@@ -189,12 +197,13 @@ if __name__ == "__main__":
                     random_sample_k_seed=args.random_sample_k_seed,
                     do_mask_label_in_description=args.mask_label_in_description,
                     mask_string=args.mask_string,
-                    mask_class_mode=args.mask_class_mode,
-                    mask_class_seed=args.mask_class_seed,
+                    fake_label_mode=args.fake_label_mode,
+                    fake_label_seed=args.fake_label_seed,
                     azure=azure,
                     dataset_id=dataset_id,
-                    shuffle_tags_mode=shuffle_tags_mode,
-                    shuffle_train_mode=shuffle_train_mode,
+                    shuffle_class_list_seed=args.shuffle_class_list_seed,
+                    shuffle_tags_seed=args.shuffle_tags_seed,
+                    shuffle_train_seed=args.shuffle_train_seed,
                     shuffle_test_mode=shuffle_test_mode,
                     gpt_prompt_mode=gpt_prompt_mode,
                     # description_mode=description_mode,
@@ -215,7 +224,10 @@ if __name__ == "__main__":
         
         if outputs_save_path is not None:
             # Store list of all directories that need to be processed in backlogs/backlogs.txt
-            backlog_path = os.path.join('backlogs', 'backlogs.txt')
+            if args.debug:
+                backlog_path = os.path.join('backlogs', 'debug_backlogs.txt')
+            else:
+                backlog_path = os.path.join('backlogs', 'backlogs.txt')
             utils.ensure_dir(os.path.dirname(backlog_path))
             with open(backlog_path, 'a') as f:
                 f.write("{}\n".format(outputs_save_path))

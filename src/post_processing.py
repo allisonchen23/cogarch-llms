@@ -95,8 +95,17 @@ def patch_dirty_outputs(output_df,
             # Check if lowercase version is in class set
             elif prediction.lower() in class_set:
                 patches[prediction] = prediction.lower()
-            elif prediction.split(': ')[-1] in class_set: # Account for GPT output of 'Category: X'
-                patches[prediction] = prediction.split(': ')[-1]
+            elif ':' in prediction: # Account for GPT output of 'Category: X'
+                split_pred = prediction.split(': ')[-1].lower()
+                if split_pred in class_set:
+                    patches[prediction] = split_pred
+                elif split_pred[-1] == '.' and split_pred[:-1] in class_set:
+                    patches[prediction] = split_pred[:-1]
+            elif prediction[-1] == '.':  # Account for output ending in '.'
+                if prediction[:-1].lower() in class_set:
+                    patches[prediction] = prediction[:-1].lower()
+            # elif prediction.split(': ')[-1].lower() in class_set: # Account for GPT output of 'Category: X'
+            #     patches[prediction] = prediction.split(': ')[-1].lower()
             elif prediction not in patches:
                 patches[prediction] = ""
                 n_patches_added += 1
@@ -439,17 +448,7 @@ def process(pickle_outputs_path,
 if __name__ == "__main__":
     data_dir = None 
     pickle_outputs_paths = [
-        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_0/50_10_40/gpt_outputs.pickle',
-        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_1/50_10_40/gpt_outputs.pickle',
-        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_2/50_10_40/gpt_outputs.pickle',
-        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_3/50_10_40/gpt_outputs.pickle',
-        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_4/50_10_40/gpt_outputs.pickle',
-        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_5/50_10_40/gpt_outputs.pickle',
-        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_6/50_10_40/gpt_outputs.pickle',
-        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_7/50_10_40/gpt_outputs.pickle',
-        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_8/50_10_40/gpt_outputs.pickle',
-        'saved/3_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_9/50_10_40/gpt_outputs.pickle'
-
+        'saved/0_shot/use_system/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/mask_none-label_[OMIT]/gpt-35-allison/sample_k_seed_0/50_10_40/gpt_outputs.pickle'
     ]
 
     for path in pickle_outputs_paths:

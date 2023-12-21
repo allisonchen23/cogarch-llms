@@ -202,6 +202,147 @@ def get_data_split(csv_path,
 
     return train_df, val_df, test_df, unique_class_names
 
+def _get_contaminated_idxs(words, sample):
+    '''
+    Given words to check in sample, return idxs of words in sample that appear in words
+
+    Arg(s):
+        words : list[str]
+            list of words to check in sample
+        sample : list[str]
+            sample string to check for words
+    '''
+    ignores = ['and', 'of', 'or']
+
+    contaminated_idxs = []
+    for idx, sample_word in enumerate(sample):
+        for contaminator in words:
+            # Ignore conjunctions, prepositions, etc
+            if contaminator in ignores:
+                continue
+            # If word is contaminated, add index
+            if contaminator in sample_word:
+                contaminated_idxs.append(idx)
+                break
+    return contaminated_idxs
+
+def get_word_variety(word):
+    '''
+    Given a word (label) return variety including plurals, separate by underscores, plurals of each part
+    
+    Arg(s):
+        word : str
+
+    Returns:
+        list[str]
+    '''
+
+    # Get variants, plurals, roots of label
+    word = Word(word)
+    # Turn label into list[str]
+    words = [word]
+
+    # Add the lemmatized root
+    words.append(word.lemmatize())
+    # Add plural form
+    words.append(word.pluralize())
+
+    # If label has multiple words, separate them out
+    if '_' in word:
+        separated = word.split('_')
+        for w in separated:
+            w = Word(w)
+            words.append(w.lemmatize())
+            words.append(w.pluralize())
+            # If word ends in '-ed' (e.g. winged), add the root
+            if w[-2:] == 'ed':
+                root = Word(w[:-2])
+                words.append(root.lemmatize())
+                words.append(root.pluralize())
+    
+    return words
+
+def mark_contaminated_tag(words, tag):
+    '''
+    Given a label and tag, obtain indices of tag that are contaminated by the label
+
+    Arg(s):
+        words : list[str]
+            result of getting label varieties from get_word_variety()
+        tag : str
+            one of the tags, delimeted by ' '
+
+    Returns:
+        list[int], list[str]
+            contaminated idxs
+            list of words in tag
+    '''
+    # Process tag to replace underscores with spaces
+    # tag = tag.replace('_', ' ')
+    tag = tag.split(' ')  # split tags by spaces
+
+    contaminated_idxs = _get_contaminated_idxs(
+        words=words,
+        sample=tag
+    )
+
+    return contaminated_idxs, tag
+
+def _replace_or_drop_word(word, description, mask_string, mode='replace'):
+    '''
+
+    Arg(s):
+        word : str ('_' delimeted)
+        description : str full description or list of tags
+    '''
+    assert mode in ['replace', 'drop'], "mode must be 'replace', or 'drop'"
+    comma_separated_description = description.split(', ')
+    processed_descriptions = []
+    words = get_word_variety(word)
+
+    # for each segment (or tag)
+    for description_part in comma_separated_description:
+        # Mark word(s) in tag that are contaminated in this tag (tag might have multiple words, space delimeted)
+        contaminated_idxs, desc_list = mark_contaminated_tag(
+            words=words,
+            tag=description_part)
+        contaminated_idxs = set(contaminated_idxs)
+        clean_list = []
+        # For word in tag that are contaminated, replace with mask string, otherwise keep original word
+        for idx, w in enumerate(desc_list):
+            if idx in contaminated_idxs:
+                if mode == 'replace':
+                    clean_list.append(mask_string)
+                else:
+                    continue
+            else:
+                clean_list.append(w)
+
+        # Check if we had to replace ALL the elements
+        if mode == 'replace':
+            clean_list_unique = set(clean_list)
+            if len(clean_list_unique) == 1 and clean_list[0] == mask_string:
+                clean_description = mask_string
+            else:
+                clean_description = ' '.join(clean_list)
+        elif mode == 'drop':
+            if len(clean_list) == 0:
+                clean_description = ''
+            else:
+                clean_description = ' '.join(clean_list)
+        if clean_description != '':
+            processed_descriptions.append(clean_description)
+    
+    # Check that it is not a list of mask_string's. If it is, replace with empty string
+    if mode == 'replace':
+        processed_descriptions_unique = set(processed_descriptions)
+        if len(processed_descriptions_unique) == 1 and processed_descriptions[0] == mask_string:
+            processed_descriptions = []
+
+    # Join tags back together by commas
+    clean_description = ', '.join(processed_descriptions)
+    return clean_description
+
 def mask_label_in_description(sample_df,
                               class_name_column,
                               text_column='description',
@@ -219,265 +360,11 @@ def mask_label_in_description(sample_df,
             replacement string
 
     '''
-    ignores = ['and', 'of', 'or']
-    def _get_contaminated_idxs(words, sample):
-        '''
-        Given words to check in sample, return idxs of words in sample that appear in words
-
-        Arg(s):
-            words : list[str]
-                list of words to check in sample
-            sample : list[str]
-                sample string to check for words
-        '''
-
-        contaminated_idxs = []
-        for idx, sample_word in enumerate(sample):
-            for contaminator in words:
-                # Ignore conjunctions, prepositions, etc
-                if contaminator in ignores:
-                    continue
-                # If word is contaminated, add index
-                if contaminator in sample_word:
-                    contaminated_idxs.append(idx)
-                    break
-        return contaminated_idxs
-
-    def get_word_variety(word):
-        '''
-        Given a word (label) return variety including plurals, separate by underscores, plurals of each part
-        
-        Arg(s):
-            word : str
     
-        Returns:
-            list[str]
-        '''
-
-        # Get variants, plurals, roots of label
-        word = Word(word)
-        # Turn label into list[str]
-        words = [word]
-
-        # Add the lemmatized root
-        words.append(word.lemmatize())
-        # Add plural form
-        words.append(word.pluralize())
-
-        # If label has multiple words, separate them out
-        if '_' in word:
-            separated = word.split('_')
-            for w in separated:
-                w = Word(w)
-                words.append(w.lemmatize())
-                words.append(w.pluralize())
-                # If word ends in '-ed' (e.g. winged), add the root
-                if w[-2:] == 'ed':
-                    root = Word(w[:-2])
-                    words.append(root.lemmatize())
-                    words.append(root.pluralize())
-        
-        return words
-    
-    def mark_contaminated_tag(words, tag):
-        '''
-        Given a label and tag, obtain indices of tag that are contaminated by the label
-
-        Arg(s):
-            words : list[str]
-                result of getting label varieties from get_word_variety()
-            tag : str
-                one of the tags, delimeted by ' '
-
-        Returns:
-            list[int], list[str]
-                contaminated idxs
-                list of words in tag
-        '''
-        # Process tag to replace underscores with spaces
-        # tag = tag.replace('_', ' ')
-        tag = tag.split(' ')  # split tags by spaces
-
-        contaminated_idxs = _get_contaminated_idxs(
-            words=words,
-            sample=tag
-        )
-
-        return contaminated_idxs, tag
-
-    def _replace_or_drop_word(word, description, mode='replace'):
-        '''
-
-        Arg(s):
-            word : str ('_' delimeted)
-            description : str full description or list of tags
-        '''
-        assert mode in ['replace', 'drop'], "mode must be 'replace', or 'drop'"
-        comma_separated_description = description.split(', ')
-        processed_descriptions = []
-        words = get_word_variety(word)
-
-        # for each segment (or tag)
-        for description_part in comma_separated_description:
-            # Mark word(s) in tag that are contaminated in this tag (tag might have multiple words, space delimeted)
-            contaminated_idxs, desc_list = mark_contaminated_tag(
-                words=words,
-                tag=description_part)
-            contaminated_idxs = set(contaminated_idxs)
-            clean_list = []
-            # For word in tag that are contaminated, replace with mask string, otherwise keep original word
-            for idx, w in enumerate(desc_list):
-                if idx in contaminated_idxs:
-                    if mode == 'replace':
-                        clean_list.append(mask_string)
-                    else:
-                        continue
-                else:
-                    clean_list.append(w)
-
-            # Check if we had to replace ALL the elements
-            if mode == 'replace':
-                clean_list_unique = set(clean_list)
-                if len(clean_list_unique) == 1 and clean_list[0] == mask_string:
-                    clean_description = ''
-                else:
-                    clean_description = ' '.join(clean_list)
-            elif mode == 'drop':
-                if len(clean_list) == 0:
-                    clean_description = ''
-                else:
-                    clean_description = ' '.join(clean_list)
-            if clean_description != '':
-                processed_descriptions.append(clean_description)
-        
-        # Join tags back together by commas
-        clean_description = ', '.join(processed_descriptions)
-        return clean_description
-            
-        # Replace instances of word with mask
-        # description = description.replace(word, mask_string)
-
-        # Potentially word consists of multiple words
-        # if '_' in word:
-        #     words = word.split('_')
-        # else:
-        #     words = [word]
-        # # Replace instances of words joined by spaces with the mask
-        # description = description.replace(' '.join(words), mask_string)
-        # # Replace instances of any word from words with mask
-        # for word in words:
-        #     if word in ignores:
-        #         continue
-        #     description = description.replace(word, mask_string)
-        #     # Rule for dealing with plurals that end in y
-        #     if word[-1] == 'y':
-        #         plural_word = word[:-1] + 'ies'
-        #         description = description.replace(plural_word, mask_string)
-        # return description
-    
-    # def _drop_word(word, description, delim=', '):
-    #     comma_separated_description = description.split(delim)
-    #     processed_descriptions = []
-    #     words = get_word_variety(word)
-
-    #     # for each segment (or tag)
-    #     for description_part in comma_separated_description:
-    #         # Mark word(s) in tag that are contaminated in this tag (tag might have multiple words, space delimeted)
-    #         contaminated_idxs, desc_list = mark_contaminated_tag(
-    #             words=words,
-    #             tag=description_part)
-    #         contaminated_idxs = set(contaminated_idxs)
-    #         clean_list = []
-    #         # For word in tag that are contaminated, replace with mask string, otherwise keep original word
-    #         for idx, w in enumerate(desc_list):
-    #             if idx in contaminated_idxs:
-    #                 continue
-    #             else:
-    #                 clean_list.append(w)
-    #         clean_description = ' '.join(clean_list)
-    #         processed_descriptions.append(clean_description)
-    #     clean_description = ', '.join(processed_descriptions)
-    #     return clean_description
-        # if '_' in word:
-        #     words = [word.replace('_', ' '),] + word.split('_')
-        # else: 
-        #     words = [word]
-
-        # # Add versions of word that include irregular plurals
-        # irregular_plurals = []
-        # for word in words:
-        #     if word[-1] == 'y':
-        #         irregular_plurals.append(word[:-1] + 'ies')
-        # words = words + irregular_plurals
-
-        # tags = remove_tags(
-        #     tags=tags,
-        #     remove_tags=words,
-        #     delim=delim,
-        #     ignores=ignores,
-        #     exact_match=False
-        # )
-        # return tags
     if mask_string is not None:
-        func = partial(_replace_or_drop_word, mode='replace')
+        func = partial(_replace_or_drop_word, mode='replace', mask_string=mask_string)
     else:
-        func = partial(_replace_or_drop_word, mode='drop')
+        func = partial(_replace_or_drop_word, mode='drop', mask_string=mask_string)
     sample_df[text_column] = sample_df.apply(lambda x: func(x[class_name_column], x[text_column]), axis=1)
-    # sample_df[text_column] = x
-    # if mask_string is not None:
-    #     sample_df[text_column] = sample_df.apply(lambda x: _replace_word(x[class_name_column], x[text_column]), axis=1)
-    # else: # Drop words
-    #     sample_df[text_column] = sample_df.apply(lambda x: _drop_word(x[class_name_column], x[text_column]), axis=1)
-    
+
     return sample_df
-
-# def remove_word(word_list,
-#                 word,
-#                 exact_match=True):
-#     '''
-#     Remove all instances of word from word_list
-
-#     Arg(s):
-#         word_list : list[str]
-#         word : str
-
-#     Returns:
-#         list[str]
-#     '''
-#     cleaned_word_list = []
-#     for w in word_list:
-#         if exact_match and word != w:
-#             cleaned_word_list.append(w)
-#         elif not exact_match and word not in w:
-#             cleaned_word_list.append(w)
-#     return cleaned_word_list
-
-# def remove_tags(tags,
-#                 remove_tags,
-#                 delim=', ',
-#                 ignores=['and', 'or', 'of'],
-#                 exact_match=True):
-#     '''
-#     Remove tags from a list
-
-#     Arg(s):
-#         tags : str
-#             string of tags
-#         remove_tags : list[str]
-#             list of tags to remove from tags string
-
-#     Returns:
-#         str
-    
-#     '''
-#     tag_list = string_to_list(tags, delim=delim)
-#     for tag in remove_tags:
-
-#         # Ignore the words that are in ignores
-#         if tag in ignores:
-#             continue
-#         tag_list = remove_word(
-#             word_list=tag_list,
-#             word=tag,
-#             exact_match=exact_match)
-#     return list_to_string(tag_list, delim=delim)
