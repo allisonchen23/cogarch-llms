@@ -21,6 +21,7 @@ python run_gpt_few_shot.py \
 --shuffle_class_list_seed 0 \
 --shuffle_tags_seed 0 \
 --shuffle_train_seed 0 \
+--region sweden-central \
 --debug 
 # --class_subset_id 0 \
 # --gpt_model gpt-35-allison gpt-4 \
