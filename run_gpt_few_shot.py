@@ -224,7 +224,10 @@ if __name__ == "__main__":
         
         if outputs_save_path is not None:
             # Store list of all directories that need to be processed in backlogs/backlogs.txt
-            backlog_path = os.path.join('backlogs', 'backlogs.txt')
+            if args.debug:
+                backlog_path = os.path.join('backlogs', 'debug_backlogs.txt')
+            else:
+                backlog_path = os.path.join('backlogs', 'backlogs.txt')
             utils.ensure_dir(os.path.dirname(backlog_path))
             with open(backlog_path, 'a') as f:
                 f.write("{}\n".format(outputs_save_path))
