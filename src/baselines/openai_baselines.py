@@ -1,0 +1,524 @@
+
+from functools import partial
+import numpy as np
+import os, sys
+import pandas as pd
+import re
+from scipy.spatial.distance import cdist
+import sklearn.metrics as metrics
+from sklearn.neighbors import KNeighborsClassifier
+from tqdm import tqdm
+
+sys.path.insert(0, 'src')
+from utils import utils, gpt_utils, data_utils, visualizations
+
+"""
+Helper functions for embedding list of strings
+"""
+
+def seed_string(seed):
+    return 'random' if type(seed) == int and seed < 0 else seed
+
+def embed_list(string_list,
+               embedding_model,
+               cache_path=None,
+               save_frequency=100):
+    '''
+    Given a list of strings, embed them. Return list[np.array]
+
+    Arg(s):
+        string_list : list[str]
+        embedding_model : str
+
+    Returns:
+        list[np.array]
+    '''
+    if cache_path is not None and os.path.exists(cache_path):
+        cache = utils.read_file(cache_path)
+    else:
+        cache = {}
+        
+    embeddings = []
+    for idx, string in enumerate(tqdm(string_list)):
+        if string in cache:
+            embedding = cache[string]
+        else:
+            embedding = gpt_utils.get_embedding(
+                string=string,
+                embedding_model=embedding_model)
+            embedding = np.array(embedding)
+            cache[string] = embedding
+        embeddings.append(embedding)
+        if cache_path is not None and idx % save_frequency == 0:
+            utils.write_file(cache, cache_path, overwrite=True, quiet=True)
+    if cache_path is not None:
+        utils.write_file(cache, cache_path, overwrite=True)
+        
+    return embeddings
+    
+def embed_labels(labels,
+                 embedding_model,
+                 prompt=None,
+                 cache_path=None,
+                 debug=False):
+    '''
+    Given a list of labels, replace '_' with ' ' and embed them. Return list[np.array]
+
+    Arg(s):
+        labels : list[str]
+        embedding_model : str
+
+    Returns:
+        list[np.array]
+    '''
+    if prompt is None:
+        prompt = ''
+
+    if debug:
+        labels = labels[:10]
+        
+    labels = [prompt + label.replace('_', ' ') for label in labels]
+        
+    label_embeddings = embed_list(
+        string_list=labels,
+        embedding_model=embedding_model,
+        cache_path=cache_path)
+    
+    return label_embeddings, labels
+
+def embed_texts(text_descriptions,
+                embedding_model,
+                cache_path=None,
+                prompt=None,
+                debug=False):
+    '''
+    Given a list of text descriptions and embed them. Return list[np.array]
+
+    Arg(s):
+        text_descriptions : list[str]
+        embedding_model : str
+
+    Returns:
+        list[np.array]
+    '''
+
+    if debug:
+        text_descriptions = text_descriptions[:10]
+        
+    if prompt is not None:
+        text_descriptions = [prompt + text_description for text_description in text_descriptions]
+
+    text_embeddings = embed_list(
+        string_list=text_descriptions,
+        embedding_model=embedding_model,
+        cache_path=cache_path)
+    return text_embeddings, text_descriptions
+
+"""
+Functions for zero-shot classification baselines
+"""
+def zero_shot_classification(text_descriptions,
+                             labels,
+                             embedding_model,
+                             descriptions_prompt=None,
+                             labels_prompt=None,
+                             embedding_cache_path=None,
+                             save_dir=None,
+                             overwrite=False,
+                             debug=False):
+    if save_dir is not None:
+        label_embeddings_save_path = os.path.join(save_dir, 'label_embeddings.pickle')
+        text_embeddings_save_path = os.path.join(save_dir, 'text_embeddings.pickle')
+        if os.path.exists(label_embeddings_save_path) and not overwrite:
+            label_embeddings, prompted_labels = utils.read_file(label_embeddings_save_path)
+            utils.informal_log("Read label embeddings from {}".format(label_embeddings_save_path))
+        else:
+            utils.informal_log("Embedding labels...")
+            label_embeddings, prompted_labels = embed_labels(
+                labels=labels,
+                embedding_model=embedding_model,
+                prompt=labels_prompt,
+                cache_path=embedding_cache_path,
+                debug=debug)
+            utils.write_file((label_embeddings, prompted_labels), label_embeddings_save_path, overwrite=True)
+
+        if os.path.exists(text_embeddings_save_path) and not overwrite:
+            text_embeddings, text_descriptions = utils.read_file(text_embeddings_save_path)
+            utils.informal_log("Read text embeddings from {}".format(text_embeddings_save_path))
+        else:
+            utils.informal_log("Embedding text descriptions...")
+            text_embeddings, text_descriptions = embed_texts(
+                text_descriptions=text_descriptions,
+                embedding_model=embedding_model,
+                prompt=descriptions_prompt,
+                cache_path=embedding_cache_path,
+                debug=debug)
+            utils.write_file((text_embeddings, text_descriptions), text_embeddings_save_path, overwrite=True)
+    else:
+        utils.informal_log("Embedding labels...")
+        label_embeddings, prompted_labels = embed_labels(
+            labels=labels,
+            embedding_model=embedding_model,
+            prompt=labels_prompt,
+            cache_path=embedding_cache_path,
+            debug=debug)
+        
+        utils.informal_log("Embedding text descriptions...")
+        text_embeddings, text_descriptions = embed_texts(
+            text_descriptions=text_descriptions,
+            embedding_model=embedding_model,
+            prompt=descriptions_prompt,
+            cache_path=embedding_cache_path,
+            debug=debug)
+
+    assert len(text_embeddings) == len(text_descriptions)
+
+    # Calculate similarities to obtain predictions
+    similarities = 1 - cdist(text_embeddings, label_embeddings, metric='cosine')
+    predictions = np.argmax(similarities, axis=1)
+
+    predicted_labels = [labels[prediction_idx] for prediction_idx in predictions]
+    # Make a dataframe of samples, predicted labels, and similarity measures
+    df = pd.DataFrame({
+        'text descriptions': text_descriptions,
+        'predicted labels': [prompted_labels[prediction_idx] for prediction_idx in predictions],
+        'similarities': np.max(similarities, axis=1)
+    })
+    
+    return predicted_labels, df
+        
+def zero_shot_baseline(gpt_outputs_csv_path,
+                       embedding_model='text-embedding-ada-002',
+                       descriptions_prompt=None,
+                       labels_prompt=None,
+                       embedding_cache_path=None,
+                       drop_omit=False,
+                       debug=False):
+    '''
+    Calls zero_shot_classification() and saves results
+    '''
+    params_string = 'drop_omit_{}'.format(drop_omit)
+    save_dir = os.path.join(
+        os.path.dirname(gpt_outputs_csv_path), 
+        'zero_shot_baseline', 
+        embedding_model,
+        params_string)
+    
+    if debug:
+        save_dir = os.path.join('debug', save_dir)
+    utils.ensure_dir(save_dir)
+    
+    label_dictionary_path = os.path.join(os.path.dirname(gpt_outputs_csv_path), 'label_dictionary.json')
+    
+    # Get text descriptions
+    gpt_outputs_df = utils.read_file(gpt_outputs_csv_path)
+    text_descriptions = gpt_outputs_df['description'].to_list()
+
+    # Get true labels
+    true_labels = gpt_outputs_df['real_label'].to_list()
+    if debug:
+        true_labels = true_labels[:10]
+
+    if drop_omit:
+        text_descriptions = [data_utils._replace_or_drop_word(word='[OMIT]', description=description, mask_string=None, mode='drop') for description in text_descriptions]
+    
+    # Get unique labels
+    label_dictionary = utils.read_file(label_dictionary_path)
+    unique_labels = list(label_dictionary.values())
+
+    predicted_labels, similarities_df = zero_shot_classification(
+        text_descriptions=text_descriptions,
+        labels=unique_labels,
+        embedding_model=embedding_model,
+        descriptions_prompt=descriptions_prompt,
+        labels_prompt=labels_prompt,
+        embedding_cache_path=embedding_cache_path,
+        save_dir=save_dir, 
+        overwrite=True,
+        debug=debug)
+
+    assert len(true_labels) == len(predicted_labels)
+    
+    if save_dir is not None:
+        utils.write_file(similarities_df, os.path.join(save_dir, 'similarities.csv'), overwrite=True)
+
+    # Calculate metrics
+    
+    accuracy = metrics.accuracy_score(true_labels, predicted_labels)
+    metrics_dict = {
+        'n_samples': len(predicted_labels),
+        'accuracy': accuracy
+    }
+    utils.informal_log(metrics_dict)
+    utils.write_file(metrics_dict, os.path.join(save_dir, 'metrics.json'), overwrite=True)
+
+    
+"""
+Functions for k-shot classification baselines
+"""
+def KNN_classification(train_texts,
+                       train_labels,
+                       test_texts,
+                       # Embedding Parameters
+                       embedding_model='text-embedding-ada-002',
+                       cache_path=None,
+                       prompt=None,
+                       # KNN default settings
+                       n_neighbors=5,
+                       weights='uniform',
+                       distance_metric='minkowski',
+                       return_neighbors=False,
+                       debug=False):
+    '''
+    Given training texts and labels, get embeddings and fit a KNN classifier. Run on test embeddings and return test classification
+
+    Arg(s):
+        train_embeddings : list[str]
+            each element is text for 1 sample
+        train_labels : list[str]
+            Same length as train_embeddings
+        test_embeddings : list[str]
+            each element is text for 1 sample
+        n_neighbors : int
+            Parameter for KNN
+        weights : str
+            Parameter for KNN
+        distance_metric : str or callable
+            metric parameter in KNeighborsClassifier
+
+    Returns:
+        test_labels : list[str]
+    '''
+
+    # Embed training text
+    train_embeddings, train_texts = embed_texts(
+        text_descriptions=train_texts,
+        embedding_model=embedding_model,
+        cache_path=cache_path,
+        prompt=prompt,
+        debug=debug)
+
+    # Embed testing text
+    test_embeddings, test_texts = embed_texts(
+        text_descriptions=test_texts,
+        embedding_model=embedding_model,
+        cache_path=cache_path,
+        prompt=prompt,
+        debug=debug)
+    
+    classifier = KNeighborsClassifier(
+        n_neighbors=n_neighbors,
+        weights=weights,
+        metric=distance_metric)
+
+    classifier.fit(
+        X=train_embeddings,
+        y=train_labels)
+
+    test_predictions = classifier.predict(test_embeddings)
+    if return_neighbors:
+        neighbor_distances, neighbor_idxs = classifier.kneighbors(X=test_embeddings)
+        return test_predictions, neighbor_distances, neighbor_idxs
+    else:
+        return test_predictions, None, None
+    
+def k_shot_baseline(gpt_outputs_csv_path,
+                    class_name_column,
+                    text_column='tags',
+                    embedding_model='text-embedding-ada-002',
+                    descriptions_prompt=None,
+                    embedding_cache_path=None,
+                    drop_omit=False,
+                    shuffle_train_seed=None,
+                    # KNN parameters
+                    n_neighbors=5,
+                    weights='uniform',
+                    distance_metric='minkowski',
+                    return_neighbors=False,
+                    debug=False):
+    '''
+    Calls KNN_classification() and saves results
+
+    Arg(s):
+        shuffle_train_seed : int or None
+            Seed for shuffling tags. >=0 sets seed, <0 is random seed, None is no shuffle
+    '''
+    
+    params_string = '{}_neighbors-drop_omit_{}-weights_{}-dist_{}-shuffle_train_{}'.format(
+        n_neighbors, drop_omit, weights, distance_metric, seed_string(shuffle_train_seed)
+    )
+    if descriptions_prompt is None:
+        params_string += '-prompt_None'
+    
+    save_dir = os.path.join(
+        os.path.dirname(gpt_outputs_csv_path), 
+        'k_shot_baseline', 
+        embedding_model,
+        params_string)
+
+    if debug:
+        save_dir = os.path.join('debug', save_dir)
+    utils.ensure_dir(save_dir)
+    
+    train_csv_path = data_utils.get_train_csv_path(gpt_outputs_csv_path)
+    
+    # Load training DF and get training samples and labels
+    train_df = utils.read_file(train_csv_path)
+    train_df = train_df.fillna('')
+    train_texts = train_df[text_column].to_list()
+    train_labels = train_df[class_name_column].to_list()
+
+    # Shuffle training data
+    if shuffle_train_seed is not None:
+        if shuffle_train_seed < 0:
+            rng = np.random.RandomState(None)
+        else:
+            rng = np.random.RandomState(shuffle_train_seed)
+        training_pairs = list(zip(train_texts, train_labels))
+        rng.shuffle(training_pairs)
+        training_pairs = list(zip(*training_pairs))
+        train_texts = list(training_pairs[0])
+        train_labels = list(training_pairs[1])
+        
+
+    # Load testing DF and get testing samples and labels
+    gpt_outputs_df = utils.read_file(gpt_outputs_csv_path)
+    gpt_outputs_df = gpt_outputs_df.fillna('')
+    test_texts = gpt_outputs_df['description'].to_list()
+    test_labels = gpt_outputs_df['real_label'].to_list()
+
+    if debug:
+        train_texts = train_texts[:10]
+        train_labels = train_labels[:10]
+        test_texts = test_texts[:10]
+        test_labels = test_labels[:10]
+        
+    # Get unique class list
+    class_list_path = os.path.join(os.path.dirname(gpt_outputs_csv_path), 'classes.txt')
+    if os.path.exists(class_list_path):
+        class_list = utils.read_file(class_list_path)
+    else: 
+        class_list = sorted(set(train_labels))
+
+    if drop_omit:
+        train_texts = [data_utils._replace_or_drop_word(word='[OMIT]', description=description, mask_string=None, mode='drop') for description in train_texts]
+        test_texts = [data_utils._replace_or_drop_word(word='[OMIT]', description=description, mask_string=None, mode='drop') for description in test_texts]
+
+    # Get test predictions
+    KNN_output = KNN_classification(
+        train_texts=train_texts,
+        train_labels=train_labels,
+        test_texts=test_texts,
+        embedding_model=embedding_model,
+        cache_path=embedding_cache_path,
+        prompt=descriptions_prompt,
+        # KNN parameters
+        n_neighbors=n_neighbors,
+        weights=weights,
+        distance_metric=distance_metric,
+        return_neighbors=return_neighbors,
+        debug=debug)
+
+    if return_neighbors:
+        test_predictions, neighbor_distances, neighbor_idxs = KNN_output
+    else:
+        test_predictions, _, _ = KNN_output
+
+    # Calculate Accuracy
+    accuracy = metrics.accuracy_score(test_labels, test_predictions)
+    metrics_dict = {
+        'n_samples': len(test_predictions),
+        'accuracy': accuracy
+    }
+
+    utils.informal_log(metrics_dict)
+    utils.write_file(metrics_dict, os.path.join(save_dir, 'metrics.json'), overwrite=True)
+    
+    # Create a confusion matrix
+    cmat_labels = sorted(list(class_list))
+    cmat = metrics.confusion_matrix(
+        test_labels,
+        test_predictions,
+        labels=cmat_labels)
+    
+    cmat_save_path = os.path.join(save_dir, 'cmat.png')
+    visualizations.confusion_matrix(
+        cmat=cmat,
+        cmat_labels=cmat_labels,
+        save_path=cmat_save_path,
+        show=False
+    )
+    
+    if return_neighbors:
+        utils.write_file(neighbor_distances, os.path.join(save_dir, 'neighbor_distances.pickle'), overwrite=True)
+        utils.write_file(neighbor_idxs, os.path.join(save_dir, 'neighbor_idxs.pickle'), overwrite=True)
+
+
+if __name__ == "__main__":
+    region = 'australia-east'   
+    gpt_utils.authenticate(
+        azure=True,
+        region=region
+    )
+
+    text_column = 'tags'
+    embedding_model = 'text-embedding-ada-002'
+    embedding_cache_path_template = os.path.join('baselines', embedding_model, 'cache', 'category{}_embedding_cache.pickle')
+    descriptions_prompt = 'An image can be described by these tags: '
+    # descriptions_prompt = None
+    debug = False
+    return_neighbors = True
+
+    # Modifiable parameters
+    labels_prompt = 'This is a(n) '  # Zero shot classification
+
+    # K-shot classification
+    drop_omit = True
+    n_neighbors = 3
+    weights = 'uniform'
+    distance_metric = 'minkowski'  # ['minkowski', 'cosine']
+    shuffle_train_seed = 0
+
+    baseline_mode = 'k-shot' # ['0-shot', 'k-shot']
+    assert baseline_mode in ['0-shot', 'k-shot']
+    
+    gpt_output_dirs = [
+        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/2_classes/class_col_category0/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',   
+        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
+        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
+        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/'
+    ]
+
+    for idx, dir in enumerate(gpt_output_dirs):
+        gpt_outputs_csv_path = os.path.join(dir, 'gpt_outputs.csv')
+        class_name_column = re.search(r'category\d+', dir).group(0)
+        category_idx = int(class_name_column.split('category')[1])
+        embedding_cache_path = embedding_cache_path_template.format(category_idx)
+        
+        # class_name_column = 'category{}'.format(category_idxs[idx])
+
+        if baseline_mode == '0-shot':
+            zero_shot_baseline(
+                gpt_outputs_csv_path=gpt_outputs_csv_path,
+                embedding_model=embedding_model,
+                descriptions_prompt=descriptions_prompt,
+                labels_prompt=labels_prompt,
+                embedding_cache_path=embedding_cache_path,
+                drop_omit=drop_omit,
+                debug=debug)
+        elif baseline_mode == 'k-shot':
+            k_shot_baseline(
+                gpt_outputs_csv_path=gpt_outputs_csv_path,
+                class_name_column=class_name_column,
+                text_column=text_column,
+                embedding_model=embedding_model,
+                descriptions_prompt=descriptions_prompt,
+                embedding_cache_path=embedding_cache_path,
+                drop_omit=drop_omit,
+                shuffle_train_seed=shuffle_train_seed,
+                # KNN parameters
+                n_neighbors=n_neighbors,
+                weights=weights,
+                return_neighbors=return_neighbors,
+                distance_metric=distance_metric,
+                debug=debug)

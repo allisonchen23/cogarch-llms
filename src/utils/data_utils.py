@@ -3,6 +3,7 @@ import math
 import numpy as np
 import os, sys
 import pandas as pd
+import re
 from textblob import Word
 
 
@@ -249,6 +250,10 @@ def get_word_variety(word):
 
     # If label has multiple words, separate them out
     if '_' in word:
+        # Add word with '_' replaced by ' '
+        words.append(word.replace('_', ' '))
+
+        # Add individual words
         separated = word.split('_')
         for w in separated:
             w = Word(w)
@@ -368,3 +373,80 @@ def mask_label_in_description(sample_df,
     sample_df[text_column] = sample_df.apply(lambda x: func(x[class_name_column], x[text_column]), axis=1)
 
     return sample_df
+
+def filter_n_tags(df,
+                  min_n_tags,
+                  subset_n_tags,
+                  subset_n_tags_seed,
+                  keep_tag_order=True,
+                  text_column='tags',
+                  delim=', '):
+    '''
+    Given a DataFrame, only keep rows with min_n_tags tags and if subset_n_tags is not None, select subset_n_tags using seed
+
+    Arg(s):
+        df : pd.DataFrame
+        min_n_tags : int or None
+            only filter by minimum number of tags if min_n_tags is a non-negative int
+        subset_n_tags : int or None
+        subset_n_tags_seed : int or None
+        text_column : str
+
+    Returns: 
+        df : pd.DataFrame
+    '''
+
+    df['temp'] = df[text_column].apply(lambda x: x.split(delim))
+    if min_n_tags is not None and min_n_tags > 0:
+        df = df[df['temp'].map(len) >= min_n_tags]
+
+    def select_keep_order(x, rng):
+        idxs = [i for i in range(len(x))]
+        idxs = rng.choice(idxs, subset_n_tags, replace=False)
+        idxs.sort()
+        return np.array(x)[idxs]
+    
+    if subset_n_tags is not None:
+        assert subset_n_tags > 0 and subset_n_tags <= min_n_tags
+        # assert subset_n_tags_seed is not None
+        if subset_n_tags_seed is not None:
+            if subset_n_tags_seed < 0:
+                rng = np.random.RandomState(None)
+            else:
+                rng = np.random.RandomState(subset_n_tags_seed)
+            if not keep_tag_order:
+                df['temp'] = df['temp'].apply(lambda x: rng.choice(x, subset_n_tags, replace=False))
+            else:
+                df['temp'] = df['temp'].apply(lambda x: select_keep_order(x, rng))
+        else:  # If no seed, select first subset_n_tags tags
+            df['temp'] = df['temp'].apply(lambda x: x[:subset_n_tags])
+        df['tags'] = df['temp'].apply(lambda x: delim.join(x))
+
+    df = df.drop('temp', axis=1)
+    return df
+    
+def get_train_csv_path(gpt_outputs_csv_path):
+    '''
+    Given the path to outputs CSV, recover path to training sample CSV
+
+    Arg(s):
+        gpt_outputs_csv_path : str
+
+    Returns:
+        str : path to training sample CSV
+    '''
+    train_csv_filename = re.compile('\d_shot_train_df.csv')
+    train_csv_dir = os.path.join(os.path.dirname(gpt_outputs_csv_path), 'csvs')
+    
+    found_train_csv_path = False
+
+    # Walk through dir looking for CSV path
+    for root, dirs, files in os.walk(train_csv_dir):
+        for file in files:
+            if train_csv_filename.match(file):
+                found_train_csv_path = True
+                train_csv_path = os.path.join(train_csv_dir, file)
+    if not found_train_csv_path:
+        raise ValueError("Could not find training CSV in {}".format(train_csv_dir))
+
+    return train_csv_path

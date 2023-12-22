@@ -4,6 +4,7 @@ baselines/
 backlogs/
 data/
 scratch.**
+!src/baselines
 saved/
 slurm_logs*/
 visualizations/
