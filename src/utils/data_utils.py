@@ -368,3 +368,45 @@ def mask_label_in_description(sample_df,
     sample_df[text_column] = sample_df.apply(lambda x: func(x[class_name_column], x[text_column]), axis=1)
 
     return sample_df
+
+def filter_n_tags(df,
+                  min_n_tags,
+                  subset_n_tags,
+                  subset_n_tags_seed,
+                  keep_tag_order=True,
+                  text_column='tags',
+                  delim=', '):
+    '''
+    Given a DataFrame, only keep rows with min_n_tags tags and if subset_n_tags is not None, select subset_n_tags using seed
+
+    Arg(s):
+        df : pd.DataFrame
+        min_n_tags : int 
+        subset_n_tags : int or None
+        subset_n_tags_seed : int or None
+        text_column : str
+
+    Returns: 
+        df : pd.DataFrame
+    '''
+
+    df['temp'] = df[text_column].apply(lambda x: x.split(delim))
+    df = df[df['temp'].map(len) >= min_n_tags]
+
+    def select_keep_order(x, rng):
+        idxs = [i for i in range(len(x))]
+        idxs = rng.choice(idxs, subset_n_tags, replace=False)
+        idxs.sort()
+        return np.array(x)[idxs]
+    
+    if subset_n_tags is not None:
+        assert subset_n_tags > 0 and subset_n_tags <= min_n_tags
+        rng = np.random.RandomState(subset_n_tags_seed)
+        if not keep_tag_order:
+            df['temp'] = df['temp'].apply(lambda x: rng.choice(x, subset_n_tags, replace=False))
+        else:
+            df['temp'] = df['temp'].apply(lambda x: select_keep_order(x, rng))
+        df['tags'] = df['temp'].apply(lambda x: delim.join(x))
+        df = df.drop('temp', axis=1)
+    return df
+    
