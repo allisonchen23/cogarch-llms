@@ -16,7 +16,7 @@ from tqdm import tqdm
 sys.path.insert(0, 'src')
 from utils.utils import ensure_dir, list_to_dict, read_file, read_lists, informal_log, read_pickle, write_file
 from utils import gpt_utils
-from utils.data_utils import get_data_split_dir, get_data_split, mask_label_in_description
+from utils.data_utils import filter_n_tags, get_data_split_dir, get_data_split, mask_label_in_description
 
 # Constants
 FAKE_CLASS_GPT_PATH = os.path.join('data', 'fake_words_gpt.txt')
@@ -32,6 +32,10 @@ TOKEN_LIMITS = {
 '''
 Helpers for k-shot sampling
 '''
+
+def seed_string(seed):
+    return 'random' if type(seed) == int and seed < 0 else seed
+
 def get_k_samples(df,
                   k,
                   class_name_column,
@@ -308,8 +312,14 @@ def _get_labels(unique_class_names,
             assert len(class_list) >= n_classes, "Have {} classes, but fake class list only contains {} names".format(
                 n_classes, len(class_list)
             )
-            rng = np.random.RandomState(fake_label_seed)
-            return rng.choice(class_list, size=n_classes, replace=False)
+            if type(fake_label_seed) == int:
+                if fake_label_seed < 0:
+                    rng = np.random.RandomState(None)
+                else:
+                    rng = np.random.RandomState(fake_label_seed)
+                return rng.choice(class_list, size=n_classes, replace=False)
+            else: # seed is None, select first n_classes
+                return class_list[:n_classes]
         else:
             raise ValueError("Unsupported masking mode '{}'".format(fake_label_mode[0]))
     else:
@@ -369,16 +379,23 @@ def k_shot_gpt_prompting(csv_path,
                          class_subset,
                          text_column,
                          k,
+                         # minimum tag filtering
+                         min_n_tags,
+                         subset_n_tags,
+                         subset_n_tags_seed,
+                         # Random sampling training samples
                          random_sample_k_mode,
                          random_sample_k_seed,
                          dataset_id,
                          gpt_prompt_mode,
                          gpt_response_type,
                          prompt_none,
+                         # Fake labels and masking strings
                          do_mask_label_in_description,
                          mask_string,
                          fake_label_mode,
                          fake_label_seed,
+                         # Seeds for shuffling (None means no shuffle)
                          shuffle_class_list_seed,
                          shuffle_tags_seed,
                          shuffle_train_seed,
@@ -504,9 +521,6 @@ def k_shot_gpt_prompting(csv_path,
             fake_label_str += '_{}'.format(fake_label_seed)
     else:
         fake_label_str = 'fake_label_custom'
-    
-    # if do_mask_label_in_description:
-    #     mask_str += '-mask_label_{}'.format(mask_string)
 
     # String for train/val/test splits
     split_str = ''
@@ -525,13 +539,15 @@ def k_shot_gpt_prompting(csv_path,
         'class_col_{}'.format(class_name_column),
         'subset_{}'.format('-'.join(class_subset) if class_subset is not None else 'all'),
         'prompt_none' if prompt_none else 'no_none',
+        'min_tags_{}'.format(min_n_tags),
+        'subset_n_tags_{}_seed_{}'.format(subset_n_tags, seed_string(subset_n_tags_seed)),
         fake_label_str,  # mask_none, mask_numeric, mask_upper, mask_lower, mask_custom
         'mask_label_{}'.format(mask_string if do_mask_label_in_description else None),
         gpt_model, # gpt-35-allison, gpt-35-instruct-allison, gpt-4
         'sample_k_{}'.format('{}_{}'.format(random_sample_k_mode, random_sample_k_seed) if random_sample_k_mode == 'seed' else random_sample_k_mode),
-        'shuffle_train_seed_{}'.format('random' if type(shuffle_train_seed) == int and shuffle_train_seed < 0 else shuffle_train_seed),
-        'shuffle_class_list_{}'.format('random' if type(shuffle_class_list_seed) == int and shuffle_class_list_seed < 0 else shuffle_class_list_seed),
-        'shuffle_tags_{}'.format('random' if type(shuffle_tags_seed) == int and shuffle_tags_seed < 0 else shuffle_tags_seed),
+        'shuffle_train_seed_{}'.format(seed_string(shuffle_train_seed)),
+        'shuffle_class_list_{}'.format(seed_string(shuffle_class_list_seed)),
+        'shuffle_tags_{}'.format(seed_string(shuffle_tags_seed)),
         # gpt_prompt_mode,  # single_class, multi_class
         # description_mode,  # 'combined', 'separate'
         # gpt_response_type,  # prediction, probability_array
@@ -567,6 +583,27 @@ def k_shot_gpt_prompting(csv_path,
     else:
         write_file(unique_class_names, unique_classes_save_path, overwrite=True)
     
+    # Filter samples based on minimum number of tags and select subset of tags
+    if min_n_tags is not None and min_n_tags > 0:
+        train_df = filter_n_tags(
+            df=train_df,
+            min_n_tags=min_n_tags,
+            subset_n_tags=subset_n_tags,
+            subset_n_tags_seed=subset_n_tags_seed,
+            keep_tag_order=True,
+            text_column=text_column,
+            delim=', '
+        )
+
+        test_df = filter_n_tags(
+            df=test_df,
+            min_n_tags=min_n_tags,
+            subset_n_tags=subset_n_tags,
+            subset_n_tags_seed=subset_n_tags_seed,
+            keep_tag_order=True,
+            text_column=text_column,
+            delim=', '
+        )
 
     # If desired, mask the class name from the training data and the test data
     if do_mask_label_in_description:

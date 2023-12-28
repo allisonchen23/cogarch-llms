@@ -249,6 +249,10 @@ def get_word_variety(word):
 
     # If label has multiple words, separate them out
     if '_' in word:
+        # Add word with '_' replaced by ' '
+        words.append(word.replace('_', ' '))
+
+        # Add individual words
         separated = word.split('_')
         for w in separated:
             w = Word(w)
@@ -381,7 +385,8 @@ def filter_n_tags(df,
 
     Arg(s):
         df : pd.DataFrame
-        min_n_tags : int 
+        min_n_tags : int or None
+            only filter by minimum number of tags if min_n_tags is a non-negative int
         subset_n_tags : int or None
         subset_n_tags_seed : int or None
         text_column : str
@@ -391,7 +396,8 @@ def filter_n_tags(df,
     '''
 
     df['temp'] = df[text_column].apply(lambda x: x.split(delim))
-    df = df[df['temp'].map(len) >= min_n_tags]
+    if min_n_tags is not None and min_n_tags > 0:
+        df = df[df['temp'].map(len) >= min_n_tags]
 
     def select_keep_order(x, rng):
         idxs = [i for i in range(len(x))]
@@ -401,12 +407,20 @@ def filter_n_tags(df,
     
     if subset_n_tags is not None:
         assert subset_n_tags > 0 and subset_n_tags <= min_n_tags
-        rng = np.random.RandomState(subset_n_tags_seed)
-        if not keep_tag_order:
-            df['temp'] = df['temp'].apply(lambda x: rng.choice(x, subset_n_tags, replace=False))
-        else:
-            df['temp'] = df['temp'].apply(lambda x: select_keep_order(x, rng))
+        # assert subset_n_tags_seed is not None
+        if subset_n_tags_seed is not None:
+            if subset_n_tags_seed < 0:
+                rng = np.random.RandomState(None)
+            else:
+                rng = np.random.RandomState(subset_n_tags_seed)
+            if not keep_tag_order:
+                df['temp'] = df['temp'].apply(lambda x: rng.choice(x, subset_n_tags, replace=False))
+            else:
+                df['temp'] = df['temp'].apply(lambda x: select_keep_order(x, rng))
+        else:  # If no seed, select first subset_n_tags tags
+            df['temp'] = df['temp'].apply(lambda x: x[:subset_n_tags])
         df['tags'] = df['temp'].apply(lambda x: delim.join(x))
-        df = df.drop('temp', axis=1)
+
+    df = df.drop('temp', axis=1)
     return df
     

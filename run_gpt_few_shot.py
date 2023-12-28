@@ -25,14 +25,21 @@ if __name__ == "__main__":
         help='String to add to save path if desired to have experiment IDs')
     parser.add_argument('--overwrite', action='store_true', default=False,
         help='If set to true, overwrite prompts')
+    # Tag selection/shuffling parameters
+    parser.add_argument('--min_n_tags', type=int, default=None, 
+        help='Minimum number of tags in each sample. Filters samples with less. Required for tag subset selection')
+    parser.add_argument('--subset_n_tags', type=int, default=None, 
+        help='If choosing subset of tags, number of tags per subset.')
+    parser.add_argument('--subset_n_tags_seed', type=int, default=None,
+        help='Seed for selecting tag subset. >=0 sets seed, <0 is random seed, None is no randomization')
     # Sampling training parameters, shuffling seeds
     parser.add_argument('--random_sample_k_seed', type=int, default=None, help='Seed value for selecting training samples')
     parser.add_argument('--shuffle_class_list_seed', type=int, default=None, 
-        help='Seed for shuffling order of class names in prompt. <0 is no seed, None is do not shuffle')
+        help='Seed for shuffling order of class names in prompt. <0 is random seed, None is do not shuffle')
     parser.add_argument('--shuffle_tags_seed', type=int, default=None, 
-        help='Seed for shuffling tags. >=0 sets seed, <0 is no seed, None is no shuffle')
+        help='Seed for shuffling tags. >=0 sets seed, <0 is random seed, None is no shuffle')
     parser.add_argument('--shuffle_train_seed', type=int, default=None, 
-        help='Seed for shuffling training samples. >=0 sets seed, <0 is no seed, None is no shuffle')
+        help='Seed for shuffling training samples. >=0 sets seed, <0 is random seed, None is no shuffle')
     
     # Masking parameters
     parser.add_argument('--mask_label_in_description', action='store_true', help='If set, mask instances of label in descriptions')
@@ -40,7 +47,8 @@ if __name__ == "__main__":
         help='If mask_label_in_description is True, this is string to mask labels with. None means drop word')
     parser.add_argument('--fake_label_mode', type=str, nargs='+', default=[],
         help='If set, mask out class name in prompts')
-    parser.add_argument('--fake_label_seed', type=int, default=0, help='Seed for reproducibility for selecting class name')
+    parser.add_argument('--fake_label_seed', type=int, default=None, 
+        help='Seed for selecting fake labels. >=0 sets seed, <0 is no seed (random), None is select in order')
     # Data and prompting parameters
     parser.add_argument('--class_name_column', type=str, default='class_name',
         help="Name of column to pull class names. Default: 'class_name'")
@@ -153,6 +161,9 @@ if __name__ == "__main__":
             class_subset=class_subset,
             text_column=args.text_column,
             k=args.k,
+            min_n_tags=args.min_n_tags,
+            subset_n_tags=args.subset_n_tags,
+            subset_n_tags_seed=args.subset_n_tags_seed,
             random_sample_k_mode=random_sample_k_mode,
             random_sample_k_seed=args.random_sample_k_seed,
             do_mask_label_in_description=args.mask_label_in_description,
