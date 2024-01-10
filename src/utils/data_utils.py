@@ -3,6 +3,7 @@ import math
 import numpy as np
 import os, sys
 import pandas as pd
+import re
 from textblob import Word
 
 
@@ -424,3 +425,28 @@ def filter_n_tags(df,
     df = df.drop('temp', axis=1)
     return df
     
+def get_train_csv_path(gpt_outputs_csv_path):
+    '''
+    Given the path to outputs CSV, recover path to training sample CSV
+
+    Arg(s):
+        gpt_outputs_csv_path : str
+
+    Returns:
+        str : path to training sample CSV
+    '''
+    train_csv_filename = re.compile('\d_shot_train_df.csv')
+    train_csv_dir = os.path.join(os.path.dirname(gpt_outputs_csv_path), 'csvs')
+    
+    found_train_csv_path = False
+
+    # Walk through dir looking for CSV path
+    for root, dirs, files in os.walk(train_csv_dir):
+        for file in files:
+            if train_csv_filename.match(file):
+                found_train_csv_path = True
+                train_csv_path = os.path.join(train_csv_dir, file)
+    if not found_train_csv_path:
+        raise ValueError("Could not find training CSV in {}".format(train_csv_dir))
+
+    return train_csv_path

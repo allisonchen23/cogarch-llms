@@ -1,6 +1,7 @@
 import numpy as np
 import os
 import matplotlib.pyplot as plt
+import sklearn.metrics as metrics
 import sys
 
 sys.path.insert(0, 'src')
@@ -878,6 +879,35 @@ def pie_chart(sizes,
     if save_path is not None:
         plt.savefig(save_path)
 
+    if show:
+        plt.show()
+
+    return fig, ax
+
+def confusion_matrix(cmat,
+                     cmat_labels,
+                     title=None,
+                     save_path=None,
+                     show=True):
+    disp = metrics.ConfusionMatrixDisplay(
+        cmat, 
+        display_labels=cmat_labels)
+    if len(cmat_labels) > 20:
+        h = len(cmat_labels) * 4.8 / 15
+        w = len(cmat_labels) * 6.4 / 15
+    else:
+        h = 4.8
+        w = 6.4
+
+    fig, ax = plt.subplots(figsize=(w, h))
+    disp.plot(ax=ax, xticks_rotation=80)
+
+    if title is not None:
+        ax.set_title(title)
+
+    plt.tight_layout()
+    if save_path is not None:
+        plt.savefig(save_path)
     if show:
         plt.show()
 
