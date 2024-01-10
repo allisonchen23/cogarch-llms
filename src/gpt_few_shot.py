@@ -782,7 +782,10 @@ def k_shot_gpt_prompting(csv_path,
     if n_test is None or n_test > len(test_prompts):
         n_test = len(test_prompts)
 
-    test_idxs = test_df['index'].to_list()
+    # test_idxs = test_df['index'].to_list()
+    # Create a dictionary mapping the test set idx -> location in test prompts
+    # idx_location_dict = dict(zip(test_idxs, [i for i in range(len(test_idxs))]))
+    test_idxs = [i for i in range(len(test_df))]
 
     if shuffle_test_mode == 'seed':
         rng = np.random.RandomState(seed)
@@ -800,7 +803,7 @@ def k_shot_gpt_prompting(csv_path,
         )
         informal_log("Calculated sleep buffer: {}".format(sleep_buffer), log_path)
     # Authenticate API key
-    gpt_utils.authenticate(
+    openai_client = gpt_utils.authenticate(
         azure=azure,
         region=region)
 
@@ -808,10 +811,12 @@ def k_shot_gpt_prompting(csv_path,
     prompt_sizes = []
     for trial_idx, sample_idx in enumerate(test_idxs):  # stopping condition at bottom of loop
         # Index prompt, test description, and label
-        test_sample_prompt = test_prompts[sample_idx]
-        test_role_list = test_roles[sample_idx]
+        # test_prompts_idx = idx_location_dict[sample_idx]
+        test_prompts_idx = sample_idx
+        test_sample_prompt = test_prompts[test_prompts_idx]
+        test_role_list = test_roles[test_prompts_idx]
 
-        test_description = test_df[text_column].iloc[sample_idx]
+        test_description = test_df[text_column].iloc[test_prompts_idx]
 
         # Make sure test_description is not empty
         # Thi
@@ -827,7 +832,7 @@ def k_shot_gpt_prompting(csv_path,
             continue
 
         # Get labels (true and masked)
-        true_test_label = test_df[class_name_column].iloc[sample_idx]
+        true_test_label = test_df[class_name_column].iloc[test_prompts_idx]
         try:
             masked_test_label = label_dictionary[true_test_label]
         except:
@@ -873,6 +878,7 @@ def k_shot_gpt_prompting(csv_path,
                             n_attempts=n_attempts,
                             # sleep_buffer=sleep_buffer,
                             messages=message,
+                            client=openai_client,
                             model=gpt_model,
                             temperature=temperature,
                             retry_timeout=30,

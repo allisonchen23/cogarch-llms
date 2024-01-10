@@ -462,13 +462,7 @@ def process(pickle_outputs_path,
 if __name__ == "__main__":
     data_dir = None 
     pickle_outputs_paths = [
-        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_0/shuffle_train_seed_2/shuffle_class_list_None/shuffle_tags_None/50_10_40/gpt_outputs.pickle',
-        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_1/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/gpt_outputs.pickle',
-        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_1/shuffle_train_seed_1/shuffle_class_list_None/shuffle_tags_None/50_10_40/gpt_outputs.pickle',
-        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_1/shuffle_train_seed_2/shuffle_class_list_None/shuffle_tags_None/50_10_40/gpt_outputs.pickle',
-        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_2/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/gpt_outputs.pickle',
-        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_2/shuffle_train_seed_1/shuffle_class_list_None/shuffle_tags_None/50_10_40/gpt_outputs.pickle',
-        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_2/shuffle_train_seed_2/shuffle_class_list_None/shuffle_tags_None/50_10_40/gpt_outputs.pickle',
+        'debug/saved/3_shot/dummy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/2_classes/class_col_category0/subset_all/prompt_none/min_tags_5/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_0/50_10_40/gpt_outputs.pickle'
         ]   
 
     for path in pickle_outputs_paths:

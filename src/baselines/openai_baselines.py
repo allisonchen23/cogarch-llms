@@ -20,6 +20,7 @@ def seed_string(seed):
     return 'random' if type(seed) == int and seed < 0 else seed
 
 def embed_list(string_list,
+               openai_client,
                embedding_model,
                cache_path=None,
                save_frequency=100):
@@ -39,12 +40,14 @@ def embed_list(string_list,
         cache = {}
         
     embeddings = []
+    # TODO: refactor because get_embedding already can take in a list
     for idx, string in enumerate(tqdm(string_list)):
         if string in cache:
             embedding = cache[string]
         else:
             embedding = gpt_utils.get_embedding(
                 string=string,
+                openai_client=openai_client,
                 embedding_model=embedding_model)
             embedding = np.array(embedding)
             cache[string] = embedding
@@ -57,6 +60,7 @@ def embed_list(string_list,
     return embeddings
     
 def embed_labels(labels,
+                 openai_client,
                  embedding_model,
                  prompt=None,
                  cache_path=None,
@@ -81,12 +85,14 @@ def embed_labels(labels,
         
     label_embeddings = embed_list(
         string_list=labels,
+        openai_client=openai_client,
         embedding_model=embedding_model,
         cache_path=cache_path)
     
     return label_embeddings, labels
 
 def embed_texts(text_descriptions,
+                openai_client,
                 embedding_model,
                 cache_path=None,
                 prompt=None,
@@ -110,6 +116,7 @@ def embed_texts(text_descriptions,
 
     text_embeddings = embed_list(
         string_list=text_descriptions,
+        openai_client=openai_client,
         embedding_model=embedding_model,
         cache_path=cache_path)
     return text_embeddings, text_descriptions
@@ -119,6 +126,7 @@ Functions for zero-shot classification baselines
 """
 def zero_shot_classification(text_descriptions,
                              labels,
+                             openai_client,
                              embedding_model,
                              descriptions_prompt=None,
                              labels_prompt=None,
@@ -158,6 +166,7 @@ def zero_shot_classification(text_descriptions,
         utils.informal_log("Embedding labels...")
         label_embeddings, prompted_labels = embed_labels(
             labels=labels,
+            openai_client=openai_client,
             embedding_model=embedding_model,
             prompt=labels_prompt,
             cache_path=embedding_cache_path,
@@ -166,6 +175,7 @@ def zero_shot_classification(text_descriptions,
         utils.informal_log("Embedding text descriptions...")
         text_embeddings, text_descriptions = embed_texts(
             text_descriptions=text_descriptions,
+            openai_client=openai_client,
             embedding_model=embedding_model,
             prompt=descriptions_prompt,
             cache_path=embedding_cache_path,
@@ -188,6 +198,7 @@ def zero_shot_classification(text_descriptions,
     return predicted_labels, df
         
 def zero_shot_baseline(gpt_outputs_csv_path,
+                       openai_client,
                        embedding_model='text-embedding-ada-002',
                        descriptions_prompt=None,
                        labels_prompt=None,
@@ -229,6 +240,7 @@ def zero_shot_baseline(gpt_outputs_csv_path,
     predicted_labels, similarities_df = zero_shot_classification(
         text_descriptions=text_descriptions,
         labels=unique_labels,
+        openai_client=openai_client,
         embedding_model=embedding_model,
         descriptions_prompt=descriptions_prompt,
         labels_prompt=labels_prompt,
@@ -259,6 +271,7 @@ Functions for k-shot classification baselines
 def KNN_classification(train_texts,
                        train_labels,
                        test_texts,
+                       openai_client,
                        # Embedding Parameters
                        embedding_model='text-embedding-ada-002',
                        cache_path=None,
@@ -293,6 +306,7 @@ def KNN_classification(train_texts,
     # Embed training text
     train_embeddings, train_texts = embed_texts(
         text_descriptions=train_texts,
+        openai_client=openai_client,
         embedding_model=embedding_model,
         cache_path=cache_path,
         prompt=prompt,
@@ -300,6 +314,7 @@ def KNN_classification(train_texts,
 
     # Embed testing text
     test_embeddings, test_texts = embed_texts(
+        openai_client=openai_client,
         text_descriptions=test_texts,
         embedding_model=embedding_model,
         cache_path=cache_path,
@@ -324,6 +339,7 @@ def KNN_classification(train_texts,
     
 def k_shot_baseline(gpt_outputs_csv_path,
                     class_name_column,
+                    openai_client,
                     text_column='tags',
                     embedding_model='text-embedding-ada-002',
                     descriptions_prompt=None,
@@ -409,6 +425,7 @@ def k_shot_baseline(gpt_outputs_csv_path,
         train_texts=train_texts,
         train_labels=train_labels,
         test_texts=test_texts,
+        openai_client=openai_client,
         embedding_model=embedding_model,
         cache_path=embedding_cache_path,
         prompt=descriptions_prompt,
@@ -456,7 +473,7 @@ def k_shot_baseline(gpt_outputs_csv_path,
 
 if __name__ == "__main__":
     region = 'australia-east'   
-    gpt_utils.authenticate(
+    openai_client = gpt_utils.authenticate(
         azure=True,
         region=region
     )
@@ -500,6 +517,7 @@ if __name__ == "__main__":
         if baseline_mode == '0-shot':
             zero_shot_baseline(
                 gpt_outputs_csv_path=gpt_outputs_csv_path,
+                openai_client=openai_client,
                 embedding_model=embedding_model,
                 descriptions_prompt=descriptions_prompt,
                 labels_prompt=labels_prompt,
@@ -511,6 +529,7 @@ if __name__ == "__main__":
                 gpt_outputs_csv_path=gpt_outputs_csv_path,
                 class_name_column=class_name_column,
                 text_column=text_column,
+                openai_client=openai_client,
                 embedding_model=embedding_model,
                 descriptions_prompt=descriptions_prompt,
                 embedding_cache_path=embedding_cache_path,
