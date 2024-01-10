@@ -1,6 +1,8 @@
-import openai
-# from openai import OpenAI
+# import openai
+import numpy as np
+from openai import OpenAI, AzureOpenAI
 import os
+
 from scipy.spatial.distance import cosine
 import sys
 import time
@@ -19,14 +21,26 @@ def authenticate(azure=True,
     if azure:
         api_key_path = os.path.expanduser(os.path.join("~/.ssh", "openai-azure-{}".format(region)))
         api_base_path = os.path.expanduser(os.path.join("~/.ssh", "openai-azure-base-{}".format(region)))
-        
-        openai.api_type = 'azure'
-        openai.api_base = open(api_base_path).read().strip()
-        openai.api_version = "2023-03-15-preview"
-        openai.api_key = open(api_key_path).read().strip()
+        api_base = open(api_base_path).read().strip()
+        api_key = open(api_key_path).read().strip()
+        api_version = "2023-03-15-preview"
+        client = AzureOpenAI(
+            azure_endpoint=api_base,
+            api_key=api_key,
+            api_version=api_version
+        )
+        # openai.api_type = 'azure'
+        # openai.api_base = open(api_base_path).read().strip()
+        # openai.api_version = "2023-03-15-preview"
+        # openai.api_key = open(api_key_path).read().strip()
     else:
-        openai.organization = os.environ['OPENAI_ORG_KEY']
-        openai.api_key = os.environ['OPENAI_API_KEY']
+        client = OpenAI(
+            organization=os.environ['OPENAI_ORG_KEY'],
+            api_key=os.environ['OPENAI_API_KEY']
+        )
+        # openai.organization = os.environ['OPENAI_ORG_KEY']
+        # openai.api_key = os.environ['OPENAI_API_KEY']
+    return client
 
 def get_token_length(string,
                      model):
@@ -112,6 +126,7 @@ def build_messages(strings,
     return messages
 
 def submit_request(messages,
+                   client,
                    model,
                    azure=True,
                    temperature=0,
@@ -125,6 +140,8 @@ def submit_request(messages,
     Arg(s):
         messages : list[dict]
             list of dictionary items (like created by build_messages())
+        client : 
+            Return of authenticate()
         model : str
             type of model to use
         temperature : float
@@ -135,28 +152,19 @@ def submit_request(messages,
         frequency_penalty: float
     '''
 
-    if azure:
-        if 'instruct' in model:
-            response = openai.Completion.create(
-                engine=model,
-                prompt=messages,
-                temperature=temperature,
-                top_p=top_p,
-                n=n_choices,
-                presence_penalty=presence_penalty,
-                frequency_penalty=frequency_penalty
-            )
-        else:
-            response = openai.ChatCompletion.create(
-                engine=model,
-                messages=messages,
-                temperature=temperature,
-                top_p=top_p,
-                n=n_choices,
-                presence_penalty=presence_penalty,
-                frequency_penalty=frequency_penalty)
+    # if azure:
+    if 'instruct' in model:
+        response = client.chat.completions.create(
+            model=model,
+            prompt=messages,  # this keyword is different (not verified after package update)
+            temperature=temperature,
+            top_p=top_p,
+            n=n_choices,
+            presence_penalty=presence_penalty,
+            frequency_penalty=frequency_penalty
+        )
     else:
-        response = openai.ChatCompletion.create(
+        response = client.chat.completions.create(
             model=model,
             messages=messages,
             temperature=temperature,
@@ -164,6 +172,15 @@ def submit_request(messages,
             n=n_choices,
             presence_penalty=presence_penalty,
             frequency_penalty=frequency_penalty)
+    # else:
+    #     response = client.chat.completions.create(
+    #         model=model,
+    #         messages=messages,
+    #         temperature=temperature,
+    #         top_p=top_p,
+    #         n=n_choices,
+    #         presence_penalty=presence_penalty,
+    #         frequency_penalty=frequency_penalty)
     
     return response
 
@@ -221,31 +238,44 @@ def get_response_strings(response,
     '''
     response_strings = []
 
-    for choice in response['choices']:
+    for choice in response.choices:
         if 'instruct' in gpt_model:
-            response_strings.append(choice['text'])
+            response_strings.append(choice['text'])  # not updated after package update
         else:
-            response_strings.append(choice['message']['content'])
+            response_strings.append(choice.message.content)
         
     return response_strings
                    
 def get_embedding(string,
+                  client,
                   embedding_model):
     '''
     Given string and model, return the embedding of the string
     
     Arg(s):
-        string : str
+        string : str or list[str]
             string we want to embed
+        client :
+            Return of authenticate()
         embedding_model : str
             Name of model deployment
+
+    Returns:
+        embeddings : np.array or list[np.array]
     '''
 
-    response = openai.Embedding.create(
+    response = client.embeddings.create(
         input=string,
-        engine=embedding_model
+        model=embedding_model
     )
-    return response['data'][0]['embedding']
+    embeddings = []
+    for item in response.data:
+        embeddings.append(np.array(item.embedding))
+    if type(string) == str:
+        return embeddings[0]
+    else:
+        return embeddings
+    # return response.data[0].embedding
 
 def calculate_similarity(s1,
                          s2, 
