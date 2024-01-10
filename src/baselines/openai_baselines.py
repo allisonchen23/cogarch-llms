@@ -15,9 +15,14 @@ from utils import utils, gpt_utils, data_utils, visualizations
 """
 Helper functions for embedding list of strings
 """
+
+def seed_string(seed):
+    return 'random' if type(seed) == int and seed < 0 else seed
+
 def embed_list(string_list,
                embedding_model,
-               cache_path=None):
+               cache_path=None,
+               save_frequency=100):
     '''
     Given a list of strings, embed them. Return list[np.array]
 
@@ -34,7 +39,7 @@ def embed_list(string_list,
         cache = {}
         
     embeddings = []
-    for string in tqdm(string_list):
+    for idx, string in enumerate(tqdm(string_list)):
         if string in cache:
             embedding = cache[string]
         else:
@@ -44,6 +49,8 @@ def embed_list(string_list,
             embedding = np.array(embedding)
             cache[string] = embedding
         embeddings.append(embedding)
+        if cache_path is not None and idx % save_frequency == 0:
+            utils.write_file(cache, cache_path, overwrite=True, quiet=True)
     if cache_path is not None:
         utils.write_file(cache, cache_path, overwrite=True)
         
@@ -259,6 +266,7 @@ def KNN_classification(train_texts,
                        # KNN default settings
                        n_neighbors=5,
                        weights='uniform',
+                       distance_metric='minkowski',
                        return_neighbors=False,
                        debug=False):
     '''
@@ -275,6 +283,8 @@ def KNN_classification(train_texts,
             Parameter for KNN
         weights : str
             Parameter for KNN
+        distance_metric : str or callable
+            metric parameter in KNeighborsClassifier
 
     Returns:
         test_labels : list[str]
@@ -298,7 +308,8 @@ def KNN_classification(train_texts,
     
     classifier = KNeighborsClassifier(
         n_neighbors=n_neighbors,
-        weights=weights)
+        weights=weights,
+        metric=distance_metric)
 
     classifier.fit(
         X=train_embeddings,
@@ -318,17 +329,27 @@ def k_shot_baseline(gpt_outputs_csv_path,
                     descriptions_prompt=None,
                     embedding_cache_path=None,
                     drop_omit=False,
+                    shuffle_train_seed=None,
                     # KNN parameters
                     n_neighbors=5,
                     weights='uniform',
+                    distance_metric='minkowski',
                     return_neighbors=False,
                     debug=False):
     '''
     Calls KNN_classification() and saves results
+
+    Arg(s):
+        shuffle_train_seed : int or None
+            Seed for shuffling tags. >=0 sets seed, <0 is random seed, None is no shuffle
     '''
-    params_string = '{}_neighbors-drop_omit_{}-weights_{}'.format(
-        n_neighbors, drop_omit, weights
+    
+    params_string = '{}_neighbors-drop_omit_{}-weights_{}-dist_{}-shuffle_train_{}'.format(
+        n_neighbors, drop_omit, weights, distance_metric, seed_string(shuffle_train_seed)
     )
+    if descriptions_prompt is None:
+        params_string += '-prompt_None'
+    
     save_dir = os.path.join(
         os.path.dirname(gpt_outputs_csv_path), 
         'k_shot_baseline', 
@@ -347,12 +368,31 @@ def k_shot_baseline(gpt_outputs_csv_path,
     train_texts = train_df[text_column].to_list()
     train_labels = train_df[class_name_column].to_list()
 
+    # Shuffle training data
+    if shuffle_train_seed is not None:
+        if shuffle_train_seed < 0:
+            rng = np.random.RandomState(None)
+        else:
+            rng = np.random.RandomState(shuffle_train_seed)
+        training_pairs = list(zip(train_texts, train_labels))
+        rng.shuffle(training_pairs)
+        training_pairs = list(zip(*training_pairs))
+        train_texts = list(training_pairs[0])
+        train_labels = list(training_pairs[1])
+        
+
     # Load testing DF and get testing samples and labels
     gpt_outputs_df = utils.read_file(gpt_outputs_csv_path)
     gpt_outputs_df = gpt_outputs_df.fillna('')
     test_texts = gpt_outputs_df['description'].to_list()
     test_labels = gpt_outputs_df['real_label'].to_list()
 
+    if debug:
+        train_texts = train_texts[:10]
+        train_labels = train_labels[:10]
+        test_texts = test_texts[:10]
+        test_labels = test_labels[:10]
+        
     # Get unique class list
     class_list_path = os.path.join(os.path.dirname(gpt_outputs_csv_path), 'classes.txt')
     if os.path.exists(class_list_path):
@@ -372,8 +412,10 @@ def k_shot_baseline(gpt_outputs_csv_path,
         embedding_model=embedding_model,
         cache_path=embedding_cache_path,
         prompt=descriptions_prompt,
+        # KNN parameters
         n_neighbors=n_neighbors,
         weights=weights,
+        distance_metric=distance_metric,
         return_neighbors=return_neighbors,
         debug=debug)
 
@@ -423,17 +465,25 @@ if __name__ == "__main__":
     embedding_model = 'text-embedding-ada-002'
     embedding_cache_path_template = os.path.join('baselines', embedding_model, 'cache', 'category{}_embedding_cache.pickle')
     descriptions_prompt = 'An image can be described by these tags: '
-    labels_prompt = 'This is a(n) '
+    # descriptions_prompt = None
     debug = False
     return_neighbors = True
 
-    # Modified parameters
+    # Modifiable parameters
+    labels_prompt = 'This is a(n) '  # Zero shot classification
+
+    # K-shot classification
     drop_omit = True
     n_neighbors = 3
     weights = 'uniform'
+    distance_metric = 'minkowski'  # ['minkowski', 'cosine']
+    shuffle_train_seed = 0
 
+    baseline_mode = 'k-shot' # ['0-shot', 'k-shot']
+    assert baseline_mode in ['0-shot', 'k-shot']
+    
     gpt_output_dirs = [
-        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/2_classes/class_col_category0/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',   
+        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/2_classes/class_col_category0/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',   
         'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
         'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
         'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/'
@@ -441,20 +491,34 @@ if __name__ == "__main__":
 
     for idx, dir in enumerate(gpt_output_dirs):
         gpt_outputs_csv_path = os.path.join(dir, 'gpt_outputs.csv')
-        embedding_cache_path = embedding_cache_path_template.format(idx)
-        class_name_column = 'category{}'.format(idx)
+        class_name_column = re.search(r'category\d+', dir).group(0)
+        category_idx = int(class_name_column.split('category')[1])
+        embedding_cache_path = embedding_cache_path_template.format(category_idx)
         
-        
-        k_shot_baseline(
-            gpt_outputs_csv_path=gpt_outputs_csv_path,
-            class_name_column=class_name_column,
-            text_column=text_column,
-            embedding_model=embedding_model,
-            descriptions_prompt=descriptions_prompt,
-            embedding_cache_path=embedding_cache_path,
-            drop_omit=drop_omit,
-            # KNN parameters
-            n_neighbors=n_neighbors,
-            weights=weights,
-            return_neighbors=return_neighbors,
-            debug=debug)
+        # class_name_column = 'category{}'.format(category_idxs[idx])
+
+        if baseline_mode == '0-shot':
+            zero_shot_baseline(
+                gpt_outputs_csv_path=gpt_outputs_csv_path,
+                embedding_model=embedding_model,
+                descriptions_prompt=descriptions_prompt,
+                labels_prompt=labels_prompt,
+                embedding_cache_path=embedding_cache_path,
+                drop_omit=drop_omit,
+                debug=debug)
+        elif baseline_mode == 'k-shot':
+            k_shot_baseline(
+                gpt_outputs_csv_path=gpt_outputs_csv_path,
+                class_name_column=class_name_column,
+                text_column=text_column,
+                embedding_model=embedding_model,
+                descriptions_prompt=descriptions_prompt,
+                embedding_cache_path=embedding_cache_path,
+                drop_omit=drop_omit,
+                shuffle_train_seed=shuffle_train_seed,
+                # KNN parameters
+                n_neighbors=n_neighbors,
+                weights=weights,
+                return_neighbors=return_neighbors,
+                distance_metric=distance_metric,
+                debug=debug)
