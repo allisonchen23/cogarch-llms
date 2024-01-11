@@ -102,6 +102,7 @@ def _make_multi_class_train_prompt(train_samples_df,
                                    label_dictionary,
                                    response_type,
                                    class_name_column,
+                                   n_test_batch=None,
                                    prompt_none=True,
                                    text_column='description',
                                    shuffle_class_list_seed=None,
@@ -112,19 +113,30 @@ def _make_multi_class_train_prompt(train_samples_df,
     Arg(s):
         train_samples_df : pd.DataFrame
             training samples for each class
+        label_dictionary : dict[str : str]
+            mapping between true and masked label
+        response_type : str
+            'prediction' or 'probability_array' (latter not supported)
         class_name_column : str
             name of column containing class names
-        response_type : str
-            Either 'prediction' or 'probability array' depending on type of GPT response requested.
-        fake_label_mode : list[str]
-            If empty, use stored class labels
+        n_test_batch : int or None
+            batch size of testing samples
+        prompt_none : bool
+            whether to tell GPT to output 'None' if not sure
+        text_column : str
+            name of column to find text/tags
+        shuffle_class_list_seed : None or int
+            seed for shuffling order of classes presented. None means no shuffle, alpha order
+        do_mask_label_in_description : bool
+            whether or not to mask occurrences of the label in the description
 
     Returns:
-        prompt : str
-            Training prompt utilizing all the samples for in-context prompting
+        (strings, roles) : (list[str], list[str])
+            List of each texts and roles making up the training prompt
     '''
     n_classes = len(label_dictionary)
-    k = len(train_samples_df) / n_classes
+    n_train_samples = len(train_samples_df)
+    k = n_train_samples / n_classes
 
     # Shuffle list of classes if desired
     class_list = list(label_dictionary.values())
@@ -153,38 +165,63 @@ def _make_multi_class_train_prompt(train_samples_df,
         strings = []
         roles = []
         # Build instructions
-        
         instructions = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} categories: {}. '.format(
-            n_classes, class_list) # + ['None'])
-        
+            n_classes, class_list) 
         if do_mask_label_in_description:
             instructions += "Instances of the true class name in the description will be replaced with the word '[OMIT]'. "
-        if response_type == 'prediction':
-            instructions += 'When presented with a new image description, predict the most probable category label exactly as it appeared in the list above. '
-            if prompt_none:
-                instructions += "If you are unsure, output the word 'None'."
-        elif response_type == 'probability_array':
-            raise ValueError("Response type {} no longer supported".format(response_type))
+        if n_test_batch is None:
+            if response_type == 'prediction':
+                instructions += 'When presented with a new image description, predict the most probable category label exactly as it appeared in the list above. '
+            elif response_type == 'probability_array':
+                raise ValueError("Response type {} no longer supported".format(response_type))
+        else:
+            instructions += "Descriptions will be numbered and separated by new lines. When given a set of new descriptions, respond with the most probable class label for each description, separating responses by a new line. Only output the appropriate class label exactly how it appears in the list above. "
+            
+        if prompt_none:
+            instructions += "If you are unsure, output the word 'None' in place of the category name."
         # Append instructions
         strings.append(instructions)
         roles.append('system')
 
         # Add training samples (in order that they are in train_samples_df). If shuffling desired, done outside this function
-        for _, row in train_samples_df.iterrows():
-            description = 'Description: {}'.format(row[text_column])
-            class_name = row[class_name_column]
-            strings.append(description)
-            roles.append('user')
-            # Add the (masked) class label
-            strings.append(label_dictionary[class_name])
-            roles.append('assistant')
-
+        if n_test_batch is None:
+            '''
+            Add each sample and label in training as separate texts
+            '''
+            for _, row in train_samples_df.iterrows():
+                description = 'Description: {}'.format(row[text_column])
+                class_name = row[class_name_column]
+                strings.append(description)
+                roles.append('user')
+                # Add the (masked) class label
+                strings.append(label_dictionary[class_name])
+                roles.append('assistant')
+        else:
+            '''
+            Put all descriptions in one string and all labels in one string
+            '''
+            train_descriptions_string = ''
+            train_labels_string = ''
+            # sample_count = 1
+            for sample_count, (row_idx, row) in enumerate(train_samples_df.iterrows()):
+                description = '{}: {}'.format(sample_count + 1, row[text_column])
+                class_name = row[class_name_column]
+                train_descriptions_string += description
+                train_labels_string += class_name 
+                # If not the last sample, separate entries by new lines
+                if sample_count < n_train_samples - 1:
+                    train_descriptions_string += '\n'
+                    train_labels_string += '\n'
+            strings += [train_descriptions_string, train_labels_string]
+            roles += ['user', 'assistant']
+        
     return strings, roles
 
 def _make_multi_class_prompt(train_samples_df,
                              test_samples_df,
                              label_dictionary,
                              class_name_column,
+                             n_test_batch=None,
                              response_type='prediction',
                              text_column='description',
                              prompt_none=True,
@@ -214,6 +251,7 @@ def _make_multi_class_prompt(train_samples_df,
         label_dictionary=label_dictionary,
         response_type=response_type,
         class_name_column=class_name_column,
+        n_test_batch=n_test_batch,
         text_column=text_column,
         prompt_none=prompt_none,
         shuffle_class_list_seed=shuffle_class_list_seed,
@@ -236,6 +274,7 @@ def make_gpt_prompts(train_samples_df,
                      label_dictionary,
                      prompt_mode,
                      class_name_column,
+                     n_test_batch,
                      response_type='prediction',
                      text_column='description',
                      shuffle_class_list_seed=None,
@@ -271,6 +310,7 @@ def make_gpt_prompts(train_samples_df,
             test_samples_df,
             label_dictionary=label_dictionary,
             class_name_column=class_name_column,
+            n_test_batch=n_test_batch,
             response_type=response_type,
             text_column=text_column,
             shuffle_class_list_seed=shuffle_class_list_seed,
@@ -379,6 +419,7 @@ def k_shot_gpt_prompting(csv_path,
                          class_subset,
                          text_column,
                          k,
+                         n_test_batch,
                          # minimum tag filtering
                          min_n_tags,
                          subset_n_tags,
@@ -548,6 +589,7 @@ def k_shot_gpt_prompting(csv_path,
         'class_col_{}'.format(class_name_column),
         'subset_{}'.format('-'.join(class_subset) if class_subset is not None else 'all'),
         'prompt_none' if prompt_none else 'no_none',
+        'n_test_batch_{}'.format(n_test_batch),
         'min_tags_{}'.format(min_n_tags),
         'subset_n_tags_{}_seed_{}'.format(subset_n_tags, seed_string(subset_n_tags_seed)),
         fake_label_str,  # mask_none, mask_numeric, mask_upper, mask_lower, mask_custom
@@ -704,26 +746,6 @@ def k_shot_gpt_prompting(csv_path,
             df=test_df,
             text_column=text_column,
             seed=None)
-    # if shuffle_tags_mode == 'random':
-    #     if k > 0:
-    #         k_shot_train_df = shuffle_tags_fn(
-    #             df=k_shot_train_df,
-    #             text_column=text_column,
-    #             seed=None)
-    #     test_df = shuffle_tags_fn(
-    #         df=test_df,
-    #         text_column=text_column,
-    #         seed=None)
-    # elif shuffle_tags_mode == 'seed':
-    #     if k > 0:
-    #         k_shot_train_df = shuffle_tags_fn(
-    #             df=k_shot_train_df,
-    #             text_column=text_column,
-    #             seed=seed)
-    #     test_df = shuffle_tags_fn(
-    #         df=test_df,
-    #         text_column=text_column,
-    #         seed=seed)
     
     # Shuffle order of training samples
     # if shuffle_train_mode == 'seed' and k > 0:  # shuffle order of training samples
@@ -754,6 +776,7 @@ def k_shot_gpt_prompting(csv_path,
             test_samples_df=test_df,
             label_dictionary=label_dictionary,
             class_name_column=class_name_column,
+            n_test_batch=n_test_batch,
             prompt_mode=gpt_prompt_mode,
             response_type=gpt_response_type,
             text_column=text_column,
@@ -794,7 +817,6 @@ def k_shot_gpt_prompting(csv_path,
     test_idxs = test_df['index'].to_list()
     # Create a dictionary mapping the test set idx -> location in test prompts
     idx_location_dict = dict(zip(test_idxs, [i for i in range(len(test_idxs))]))
-    # test_idxs = [i for i in range(len(test_df))]
 
     if shuffle_test_mode == 'seed':
         rng = np.random.RandomState(seed)

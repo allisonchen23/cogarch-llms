@@ -32,6 +32,8 @@ if __name__ == "__main__":
         help='String to add to save path if desired to have experiment IDs')
     parser.add_argument('--overwrite', action='store_true', default=False,
         help='If set to true, overwrite prompts')
+    parser.add_argument('--n_test_batch', type=int, default=None,
+        help='Batch size for testing. None means no batching. Must be positive integer')
     # Tag selection/shuffling parameters
     parser.add_argument('--min_n_tags', type=int, default=None, 
         help='Minimum number of tags in each sample. Filters samples with less. Required for tag subset selection')
@@ -85,7 +87,6 @@ if __name__ == "__main__":
     split_percents = [0.5, 0.1, 0.4]
 
     # Obtain class subset
-    # class_name_column = 'class_name'
     if args.class_subset_id is not None:
         subset_dict_path = os.path.join(os.path.dirname(args.csv_path), 'subset_dict.json')
         if not os.path.exists(subset_dict_path):
@@ -100,14 +101,15 @@ if __name__ == "__main__":
     gpt_response_type = 'prediction'
     gpt_prompt_mode = 'multi_class'
 
-    # k-shot parameters & randomness
+    # k-shot, batching, & randomness parameters
     # k = 3
     assert args.k >= 0
+    if args.n_test_batch is not None:
+        assert type(args.n_test_batch) == int and args.n_test_batch > 0
+
     random_sample_k_mode = 'seed'
     if args.random_sample_k_seed is None:
         args.random_sample_k_seed = args.seed
-    # shuffle_train_mode = 'seed'
-    # shuffle_tags_seed = args.shuffle_tags_seed
     shuffle_test_mode = 'seed'  # how to shuffle test data
     # description_mode = 'combined'  # 'combined' or 'separate'
 
@@ -169,11 +171,15 @@ if __name__ == "__main__":
             class_subset=class_subset,
             text_column=args.text_column,
             k=args.k,
+            n_test_batch=args.n_test_batch,
+            # Tag filtering/selection
             min_n_tags=args.min_n_tags,
             subset_n_tags=args.subset_n_tags,
             subset_n_tags_seed=args.subset_n_tags_seed,
+            # Sampling training 
             random_sample_k_mode=random_sample_k_mode,
             random_sample_k_seed=args.random_sample_k_seed,
+            # Label masking/fake labels
             do_mask_label_in_description=args.mask_label_in_description,
             mask_string=args.mask_string,
             fake_label_mode=args.fake_label_mode,
