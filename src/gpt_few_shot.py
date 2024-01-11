@@ -489,6 +489,7 @@ def k_shot_gpt_prompting(csv_path,
         csv_path=csv_path,
         dataset_id=dataset_id
     )
+    
     omit_test_idxs_path = os.path.join(data_split_dir, 'omit_test_idxs.txt')
     if os.path.exists(omit_test_idxs_path):
         omit_test_idxs = read_file(omit_test_idxs_path)
@@ -503,8 +504,16 @@ def k_shot_gpt_prompting(csv_path,
         omit_train_idxs = set([int(i) for i in omit_train_idxs])
     else:    
         omit_train_idxs = set()
+
+    # Create separate omit_test_idx paths if filtering tags
+    # if min_n_tags is not None and min_n_tags > 0:
+    #     omit_test_idxs_path = os.path.join(data_split_dir, 'omit_test_idxs_min_n_tags_{}.txt'.format(min_n_tags))
+    #     omit_train_idxs_path = os.path.join(data_split_dir, 'omit_train_idxs_min_n_tags_{}.txt'.format(min_n_tags))
+        
     # Drop elements from train_df that should be omitted
-    train_df = train_df[~train_df['index'].isin(list(omit_train_idxs))]
+    # train_df = train_df[~train_df['index'].isin(list(omit_train_idxs))]
+    train_df = train_df.drop(omit_train_idxs, axis=0)
+    
 
     # Make dictionary of unique classes to index
     # class_idx_dict = list_to_dict(unique_class_names)
@@ -793,6 +802,9 @@ def k_shot_gpt_prompting(csv_path,
     elif shuffle_test_mode == 'random':  
         np.random.shuffle(test_idxs)
 
+    # Drop omit_test_idxs from test_idxs. Only doing this after shuffling in order to maintain the test sample selection
+    test_idxs = filter(lambda x: x not in omit_test_idxs, test_idxs)
+
     # If sleep_buffer is None, calculate it automatically based on limits and token lengths of first 5 prompts
     if sleep_buffer is None or sleep_buffer < 0:
         sample_prompts = [test_prompts[i] for i in test_idxs[:5]]
@@ -819,17 +831,16 @@ def k_shot_gpt_prompting(csv_path,
         test_description = test_df[text_column].iloc[test_prompts_idx]
 
         # Make sure test_description is not empty
-        # Thi
         if test_description == '':
-            # raise ValueError("Encountered empty description, this should've been taken care of in class_hierarchy.ipynb")
-            omit_test_idxs.add(sample_idx)
+            raise ValueError("Encountered empty description, this should've been taken care of in class_hierarchy.ipynb")
+            # omit_test_idxs.add(sample_idx)
         # Skip if we already have the output saved or it is blacklisted
         if (sample_idx, test_description) in outputs_dictionary:
             informal_log("Sample {} already tested".format(sample_idx), log_path)
             continue
-        elif sample_idx in omit_test_idxs:
-            informal_log("Sample {} omitted".format(sample_idx))
-            continue
+        # elif sample_idx in omit_test_idxs:
+        #     informal_log("Sample {} omitted".format(sample_idx))
+        #     continue
 
         # Get labels (true and masked)
         true_test_label = test_df[class_name_column].iloc[test_prompts_idx]

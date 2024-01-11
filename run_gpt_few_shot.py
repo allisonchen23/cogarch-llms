@@ -10,6 +10,7 @@ GPT_DEPLOYMENTS = {
     # 'us-east': ['gpt-35-allison', 'gpt-35-16k-allison', 'gpt-4', 'gpt-4-32k'],
     'australia-east': [
         'gpt-35', 
+        'gpt-35-turbo',
         # 'gpt-35-turbo-16k', 
         'gpt-4', 
         # 'gpt-4-32k', 
