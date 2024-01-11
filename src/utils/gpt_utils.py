@@ -128,7 +128,7 @@ def build_messages(strings,
 def submit_request(messages,
                    client,
                    model,
-                   azure=True,
+                #    azure=True,
                    temperature=0,
                    top_p=1,
                    n_choices=1,
@@ -186,8 +186,9 @@ def submit_request(messages,
 
 def submit_request_multi_tries(n_attempts,
                                messages,
+                               client,
                                model,
-                               azure=True,
+                            #    azure=True,
                                temperature=0,
                                top_p=1,
                                n_choices=1,
@@ -195,6 +196,16 @@ def submit_request_multi_tries(n_attempts,
                                frequency_penalty=0,
                                retry_timeout=30,
                                log_path=None):
+    '''
+    Try to submit request. If fails, wait retry_timeout before trying again. Makes at most n_attempts.
+
+    Arg(s):
+        n_attempts : int
+        messages : list[dict]
+        client : openai.lib.azure.AzureOpenAI
+        model : str
+        azure : bool
+    '''
     
     successful_request = False
     attempt_ctr = 0
@@ -205,7 +216,8 @@ def submit_request_multi_tries(n_attempts,
             response = submit_request(
                 messages=messages,
                 model=model,
-                azure=azure,
+                client=client,
+                # azure=azure,
                 temperature=temperature,
                 top_p=top_p,
                 n_choices=n_choices,
