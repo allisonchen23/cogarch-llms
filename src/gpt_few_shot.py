@@ -759,6 +759,26 @@ def k_shot_gpt_prompting(csv_path,
     write_file(test_df, os.path.join(csv_save_dir, 'test_split.csv'))
     write_file(k_shot_train_df, os.path.join(csv_save_dir, '{}_shot_train_df.csv'.format(k)))
 
+    test_idxs = test_df['index'].to_list()
+    # test_idxs = test_sample_idxs
+    # Create a dictionary mapping the test set idx -> location in test prompts
+    # This must go before shuffling the indices
+    idx_location_dict = dict(zip(test_idxs, [i for i in range(len(test_idxs))]))
+
+    # Shuffle test samples
+    if shuffle_test_mode == 'seed':
+        rng = np.random.RandomState(seed)
+        rng.shuffle(test_idxs)
+        rng = np.random.RandomState(seed)
+        test_df = test_df.sample(n=len(test_df), replace=False, random_state=rng)
+    elif shuffle_test_mode == 'random':  
+        np.random.shuffle(test_idxs)
+        test_df = test_df.sample(n=len(test_df), replace=False)
+
+    # Drop omit_test_idxs from test_idxs. Only doing this after shuffling in order to maintain the test sample selection
+    test_idxs = list(filter(lambda x: x not in omit_test_idxs, test_idxs))
+    test_df = test_df.drop(omit_test_idxs, axis=0)
+
     # Make GPT prompts for testing data
     # TODO: verify we want to load if it exists
     test_prompts_save_path = os.path.join(save_dir, 'test_prompts.pickle')
@@ -766,10 +786,10 @@ def k_shot_gpt_prompting(csv_path,
         prompts = read_file(test_prompts_save_path)
         test_prompts = prompts['prompts']
         test_roles = prompts['roles']
-        test_idxs = prompts['sample_idxs']
+        test_sample_idxs = prompts['sample_idxs']
         informal_log("Loaded test prompts from {}".format(test_prompts_save_path), log_path)
     else:
-        test_prompts, test_roles, test_idxs = make_gpt_prompts(
+        test_prompts, test_roles, test_sample_idxs = make_gpt_prompts(
             train_samples_df=k_shot_train_df,
             test_samples_df=test_df,
             label_dictionary=label_dictionary,
@@ -784,7 +804,7 @@ def k_shot_gpt_prompting(csv_path,
         prompts = {
             'prompts': test_prompts,
             'roles': test_roles,
-            'sample_idxs': test_idxs
+            'sample_idxs': test_sample_idxs
         }
         write_file(prompts, test_prompts_save_path, overwrite=True)
         informal_log("Created and saved test prompts to {}".format(test_prompts_save_path), log_path)
@@ -812,23 +832,6 @@ def k_shot_gpt_prompting(csv_path,
 
     if n_test is None or n_test > len(test_prompts):
         n_test = len(test_prompts)
-
-    # test_idxs = test_df['index'].to_list()
-    # test_idxs = test_sample_idxs
-    # Create a dictionary mapping the test set idx -> location in test prompts
-    # This must go before shuffling the indices
-    idx_location_dict = dict(zip(test_idxs, [i for i in range(len(test_idxs))]))
-
-    # Shuffle test samples
-    if shuffle_test_mode == 'seed':
-        rng = np.random.RandomState(seed)
-        rng.shuffle(test_idxs)
-    elif shuffle_test_mode == 'random':  
-        np.random.shuffle(test_idxs)
-
-    # Drop omit_test_idxs from test_idxs. Only doing this after shuffling in order to maintain the test sample selection
-    test_idxs = list(filter(lambda x: x not in omit_test_idxs, test_idxs))
-
     
 
     # If sleep_buffer is None, calculate it automatically based on limits and token lengths of first 5 prompts
@@ -847,14 +850,16 @@ def k_shot_gpt_prompting(csv_path,
 
     counter = n_tested  # keep track of number of samples tested
     prompt_sizes = []
-    for trial_idx, sample_idx in enumerate(test_idxs):  # stopping condition at bottom of loop
+    # for trial_idx, sample_idx in enumerate(test_idxs):  # stopping condition at bottom of loop
+    for step_idx in range(len(test_prompts)):
         # Index prompt, test description, and label
-        test_prompts_idx = idx_location_dict[sample_idx]
+        # test_prompts_idx = idx_location_dict[sample_idx]
         # test_prompts_idx = sample_idx
-        test_sample_prompt = test_prompts[test_prompts_idx]
-        test_role_list = test_roles[test_prompts_idx]
+        test_sample_prompt = test_prompts[step_idx]
+        test_role_list = test_roles[step_idx]
 
-        test_description = test_df[text_column].iloc[test_prompts_idx]
+        test_description = test_df[text_column].iloc[step_idx]
+        sample_idx = test_sample_idxs[step_idx]
 
         # Make sure test_description is not empty
         if test_description == '':
@@ -869,7 +874,7 @@ def k_shot_gpt_prompting(csv_path,
         #     continue
 
         # Get labels (true and masked)
-        true_test_label = test_df[class_name_column].iloc[test_prompts_idx]
+        true_test_label = test_df[class_name_column].iloc[step_idx]
         try:
             masked_test_label = label_dictionary[true_test_label]
         except:
@@ -880,7 +885,8 @@ def k_shot_gpt_prompting(csv_path,
         counter += 1
         
         # Log
-        if trial_idx % log_frequency == 0:
+        # if trial_idx % log_frequency == 0:
+        if step_idx % log_frequency == 0:
             informal_log('Sample {}/{}: Index {} ({} ({})): {}'.format(counter, n_test, sample_idx, true_test_label, masked_test_label, test_description), log_path)
         
         # Calculate prompt size
@@ -952,7 +958,7 @@ def k_shot_gpt_prompting(csv_path,
                 raise ValueError("Prompt mode {} not supported.".format(gpt_prompt_mode))
 
         # Periodically save outputs and blacklisted test idxs
-        if trial_idx % save_frequency == 0:
+        if step_idx % save_frequency == 0:
             write_file(outputs_dictionary, outputs_save_path, overwrite=True)
             write_file(list(omit_test_idxs), omit_test_idxs_path, overwrite=True)
 
