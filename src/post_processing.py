@@ -273,12 +273,16 @@ def add_hierarchy_labels(output_df,
     '''
     for column_name in column_names:
         assert column_name in test_split_df.columns, "Column '{}' not found in test_split_df.columns".format(column_name)
-
+        def get_column_values(row):
+            return test_split_df[test_split_df['index'] == row['test_split_idx']][column_name].item()
         # Add labels from each column to the output_df
         if column_name not in output_df.columns:
-            test_set_ids = output_df['test_split_idx']
-            test_set_level_labels = test_split_df.iloc[test_set_ids][column_name]
-            output_df = output_df.merge(test_set_level_labels, left_on='test_split_idx', right_index=True)
+            # test_set_ids = output_df['test_split_idx']
+            # idx_location_dict = dict(zip(test_set_ids, [i for i in range(len(test_set_ids))]))
+            # test_set_level_labels = test_split_df.iloc[test_set_ids][column_name]
+            test_set_level_labels = output_df.apply(get_column_values, axis=1)
+            output_df[column_name] = test_set_level_labels
+            # output_df = output_df.merge(test_set_level_labels, left_on='test_split_idx', right_index=True)
 
     return output_df
     
@@ -462,7 +466,7 @@ def process(pickle_outputs_path,
 if __name__ == "__main__":
     data_dir = None 
     pickle_outputs_paths = [
-        'debug/saved/3_shot/dummy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/2_classes/class_col_category0/subset_all/prompt_none/min_tags_5/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_0/50_10_40/gpt_outputs.pickle'
+        'debug/saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/min_tags_5/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40/gpt_outputs.pickle'
         ]   
 
     for path in pickle_outputs_paths:
