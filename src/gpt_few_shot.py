@@ -261,13 +261,16 @@ def _make_multi_class_prompt(train_samples_df,
 
     test_prompts = []
     test_roless = []
-    for test_idx, test_sample in test_samples_df.iterrows():
-        test_prompt = train_strings + ['Description: {}'.format(test_sample[text_column])]
-        test_roles = train_roles + [test_role]
-        test_prompts.append(test_prompt)
-        test_roless.append(test_roles)
+    test_sample_idxs = []
+    if n_test_batch is None:
+        for test_idx, test_sample in test_samples_df.iterrows():
+            test_prompt = train_strings + ['Description: {}'.format(test_sample[text_column])]
+            test_roles = train_roles + [test_role]
+            test_prompts.append(test_prompt)
+            test_roless.append(test_roles)
+            test_sample_idxs.append(test_sample['index'])
 
-    return test_prompts, test_roless
+    return test_prompts, test_roless, test_sample_idxs
 
 def make_gpt_prompts(train_samples_df,
                      test_samples_df,
@@ -305,7 +308,7 @@ def make_gpt_prompts(train_samples_df,
         # return prompts
         raise ValueError('single_class prompts no longer supported')
     elif prompt_mode == 'multi_class':
-        test_prompts, test_roles = _make_multi_class_prompt(
+        test_prompts, test_roles, test_sample_idxs = _make_multi_class_prompt(
             train_samples_df,
             test_samples_df,
             label_dictionary=label_dictionary,
@@ -315,7 +318,7 @@ def make_gpt_prompts(train_samples_df,
             text_column=text_column,
             shuffle_class_list_seed=shuffle_class_list_seed,
             prompt_none=prompt_none)
-        return test_prompts, test_roles
+        return test_prompts, test_roles, test_sample_idxs
     else:
         raise ValueError("Prompt mode {} not yet supported".format(prompt_mode))
 
@@ -519,6 +522,7 @@ def k_shot_gpt_prompting(csv_path,
         class_name_extraction_fn=class_name_extraction_fn,
         seed=seed,
         overwrite=False)
+    n_classes = len(unique_class_names)
 
     # Assert class_subset in unique_class_names
     if class_subset is not None:
@@ -553,12 +557,7 @@ def k_shot_gpt_prompting(csv_path,
         
     # Drop elements from train_df that should be omitted
     # train_df = train_df[~train_df['index'].isin(list(omit_train_idxs))]
-    train_df = train_df.drop(omit_train_idxs, axis=0)
-    
-
-    # Make dictionary of unique classes to index
-    # class_idx_dict = list_to_dict(unique_class_names)
-    n_classes = len(unique_class_names)
+    train_df = train_df.drop(omit_train_idxs, axis=0)    
     
 
     # Make save directory
@@ -683,6 +682,25 @@ def k_shot_gpt_prompting(csv_path,
             mask_string=mask_string,
         )
 
+    # Make dictionary for original class names -> masked class names
+    masked_labels = _get_labels(
+        unique_class_names=unique_class_names if class_subset is None else class_subset,
+        fake_label_mode=fake_label_mode,
+        fake_label_seed=fake_label_seed)
+    label_dictionary = {}
+    reverse_label_dictionary = {}
+    if class_subset is None:
+        for class_name, masked_label in zip(unique_class_names, masked_labels):
+            label_dictionary[class_name] = masked_label
+            reverse_label_dictionary[masked_label] = class_name
+    else:
+        for class_name, masked_label in zip(class_subset, masked_labels):
+            label_dictionary[class_name] = masked_label
+            reverse_label_dictionary[masked_label] = class_name
+    # Save dictionary from masked_label -> original class name
+    label_dictionary_save_path = os.path.join(save_dir, 'label_dictionary.json')
+    write_file(reverse_label_dictionary, label_dictionary_save_path)
+
     # Obtain k-samples per class from training
     if random_sample_k_mode == 'seed':
         k_shot_train_df = get_k_samples(
@@ -702,26 +720,6 @@ def k_shot_gpt_prompting(csv_path,
         raise ValueError("Unsupported value '{}' for random_sample_k_mode. Expected 'seed' or 'random'".forma(
             random_sample_k_mode
         ))
-    
-    # Make dictionary for original class names -> masked class names
-    masked_labels = _get_labels(
-        unique_class_names=unique_class_names if class_subset is None else class_subset,
-        fake_label_mode=fake_label_mode,
-        fake_label_seed=fake_label_seed)
-    label_dictionary = {}
-    reverse_label_dictionary = {}
-    if class_subset is None:
-        for class_name, masked_label in zip(unique_class_names, masked_labels):
-            label_dictionary[class_name] = masked_label
-            reverse_label_dictionary[masked_label] = class_name
-    else:
-        for class_name, masked_label in zip(class_subset, masked_labels):
-            label_dictionary[class_name] = masked_label
-            reverse_label_dictionary[masked_label] = class_name
-
-    # Save dictionary from masked_label -> original class name
-    label_dictionary_save_path = os.path.join(save_dir, 'label_dictionary.json')
-    write_file(reverse_label_dictionary, label_dictionary_save_path)
 
     # Shuffle tags
     if shuffle_tags_seed is None:
@@ -748,7 +746,6 @@ def k_shot_gpt_prompting(csv_path,
             seed=None)
     
     # Shuffle order of training samples
-    # if shuffle_train_mode == 'seed' and k > 0:  # shuffle order of training samples
     if type(shuffle_train_seed) == int:
         if shuffle_train_seed >=0 and k > 0:
             k_shot_train_df = k_shot_train_df.sample(n=len(k_shot_train_df), replace=False, random_state=shuffle_train_seed)
@@ -769,9 +766,10 @@ def k_shot_gpt_prompting(csv_path,
         prompts = read_file(test_prompts_save_path)
         test_prompts = prompts['prompts']
         test_roles = prompts['roles']
+        test_idxs = prompts['sample_idxs']
         informal_log("Loaded test prompts from {}".format(test_prompts_save_path), log_path)
     else:
-        test_prompts, test_roles = make_gpt_prompts(
+        test_prompts, test_roles, test_idxs = make_gpt_prompts(
             train_samples_df=k_shot_train_df,
             test_samples_df=test_df,
             label_dictionary=label_dictionary,
@@ -785,7 +783,8 @@ def k_shot_gpt_prompting(csv_path,
         assert len(test_prompts) == len(test_roles)
         prompts = {
             'prompts': test_prompts,
-            'roles': test_roles
+            'roles': test_roles,
+            'sample_idxs': test_idxs
         }
         write_file(prompts, test_prompts_save_path, overwrite=True)
         informal_log("Created and saved test prompts to {}".format(test_prompts_save_path), log_path)
@@ -814,10 +813,13 @@ def k_shot_gpt_prompting(csv_path,
     if n_test is None or n_test > len(test_prompts):
         n_test = len(test_prompts)
 
-    test_idxs = test_df['index'].to_list()
+    # test_idxs = test_df['index'].to_list()
+    # test_idxs = test_sample_idxs
     # Create a dictionary mapping the test set idx -> location in test prompts
+    # This must go before shuffling the indices
     idx_location_dict = dict(zip(test_idxs, [i for i in range(len(test_idxs))]))
 
+    # Shuffle test samples
     if shuffle_test_mode == 'seed':
         rng = np.random.RandomState(seed)
         rng.shuffle(test_idxs)
@@ -825,7 +827,9 @@ def k_shot_gpt_prompting(csv_path,
         np.random.shuffle(test_idxs)
 
     # Drop omit_test_idxs from test_idxs. Only doing this after shuffling in order to maintain the test sample selection
-    test_idxs = filter(lambda x: x not in omit_test_idxs, test_idxs)
+    test_idxs = list(filter(lambda x: x not in omit_test_idxs, test_idxs))
+
+    
 
     # If sleep_buffer is None, calculate it automatically based on limits and token lengths of first 5 prompts
     if sleep_buffer is None or sleep_buffer < 0:
