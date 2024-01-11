@@ -266,7 +266,8 @@ def get_embedding(string,
 
     response = client.embeddings.create(
         input=string,
-        model=embedding_model
+        model=embedding_model,
+        encoding_format='float'
     )
     embeddings = []
     for item in response.data:
@@ -277,31 +278,31 @@ def get_embedding(string,
         return embeddings
     # return response.data[0].embedding
 
-def calculate_similarity(s1,
-                         s2, 
-                         embedding_model):
-    '''
-    Given 2 strings, calculate cosine similarity of embeddings
+# def calculate_similarity(s1,
+#                          s2, 
+#                          embedding_model):
+#     '''
+#     Given 2 strings, calculate cosine similarity of embeddings
 
-    Arg(s):
-        s1 : str
-            string1 to embed
-        s2 : str
-            string2 to embed
-        embedding_model : str
-            name of embedding model
+#     Arg(s):
+#         s1 : str
+#             string1 to embed
+#         s2 : str
+#             string2 to embed
+#         embedding_model : str
+#             name of embedding model
 
-    Returns:
-        float : cosine similarity
-    '''
+#     Returns:
+#         float : cosine similarity
+#     '''
 
-    e1 = get_embedding(
-        string=s1,
-        embedding_model=embedding_model
-    )
-    e2 = get_embedding(
-        string=s2,
-        embedding_model=embedding_model
-    )
+#     e1 = get_embedding(
+#         string=s1,
+#         embedding_model=embedding_model
+#     )
+#     e2 = get_embedding(
+#         string=s2,
+#         embedding_model=embedding_model
+#     )
 
-    return 1 - cosine(e1, e2)
+#     return 1 - cosine(e1, e2)
