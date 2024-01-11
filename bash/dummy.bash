@@ -14,23 +14,20 @@ python run_gpt_few_shot.py \
 --csv_path data/imagenet_captions/clean_filter_lang/hierarchy/86_classes/c0_2-c1_9-c2_22-c3_86-12_19_2023.csv \
 --k 3 \
 --text_column tags \
---gpt_model gpt-35 \
---experiment_id imagenet_captions/clean_filter_lang/hierarchy \
---n_test 800 \
---min_n_tags 5 \
---class_name_column category2 \
+--gpt_model gpt-35-turbo \
+--experiment_id imagenet_captions/clean_filter_lang/hierarchy/batching/ \
+--n_test 50 \
+--class_name_column category1 \
 --shuffle_class_list_seed 0 \
 --shuffle_tags_seed 0 \
 --shuffle_train_seed 0 \
+--n_test_batch 1 \
 --mask_label_in_description \
 --mask_string [OMIT] \
 --region australia-east \
---debug \
-
 # --class_subset_id 0 \
 # --gpt_model gpt-35-allison gpt-4 \
 # --mask_class_mode fake_gpt \
 # --mask_class_seed 0 \
 
-#--fake_label_mode fake_gpt \
 

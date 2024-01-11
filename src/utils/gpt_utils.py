@@ -132,6 +132,8 @@ def submit_request(messages,
                    temperature=0,
                    top_p=1,
                    n_choices=1,
+                #    log_probs=False,
+                #    top_logprobs=None,
                    presence_penalty=0,
                    frequency_penalty=0):
     '''
@@ -151,6 +153,13 @@ def submit_request(messages,
         presence_penalty : float
         frequency_penalty: float
     '''
+    # if 'gpt-35' in model:
+    #     log_probs = None
+
+    # if log_probs and top_logprobs is None:
+    #     top_logprobs = 5
+    # elif not log_probs and top_logprobs is not None:
+    #     top_logprobs = None
 
     # if azure:
     if 'instruct' in model:
@@ -160,6 +169,8 @@ def submit_request(messages,
             temperature=temperature,
             top_p=top_p,
             n=n_choices,
+            # logprobs=log_probs,
+            # top_logprobs=top_logprobs,
             presence_penalty=presence_penalty,
             frequency_penalty=frequency_penalty
         )
@@ -170,6 +181,8 @@ def submit_request(messages,
             temperature=temperature,
             top_p=top_p,
             n=n_choices,
+            # logprobs=log_probs,
+            # top_logprobs=top_logprobs,
             presence_penalty=presence_penalty,
             frequency_penalty=frequency_penalty)
     # else:
@@ -192,6 +205,8 @@ def submit_request_multi_tries(n_attempts,
                                temperature=0,
                                top_p=1,
                                n_choices=1,
+                            #    log_probs=False,
+                            #    top_logprobs=None,
                                presence_penalty=0,
                                frequency_penalty=0,
                                retry_timeout=30,
@@ -221,6 +236,8 @@ def submit_request_multi_tries(n_attempts,
                 temperature=temperature,
                 top_p=top_p,
                 n_choices=n_choices,
+                # log_probs=log_probs,
+                # top_logprobs=top_logprobs,
                 presence_penalty=presence_penalty,
                 frequency_penalty=frequency_penalty)
             successful_request = True
