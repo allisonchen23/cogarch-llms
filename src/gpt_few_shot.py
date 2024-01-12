@@ -514,7 +514,6 @@ def run_single_sample(test_sample_prompt,
     if step_idx % log_frequency == 0:
         informal_log('Sample {}/{}: Index {} ({} ({})): {}'.format(counter, n_test, sample_idx, true_test_label, masked_test_label, test_description), log_path)
     
-    
     # Check if current test samples if part of class_subset; continue if not
     if class_subset is not None and masked_test_label is None:
         informal_log('\tLabel {} not part of class subset. Skipping'.format(true_test_label), log_path)
@@ -566,7 +565,6 @@ def run_single_sample(test_sample_prompt,
                     response,
                     gpt_model=gpt_model)[0]
 
-            # if not no_gpt:
                 if gpt_response_type == 'prediction':
                     outputs_dictionary = {}
                     outputs_dictionary[(sample_idx, test_description)] = {
@@ -580,6 +578,28 @@ def run_single_sample(test_sample_prompt,
         else:
             raise ValueError("Prompt mode {} not supported.".format(gpt_prompt_mode))
     return outputs_dictionary, omit_idxs
+
+def extract_batched_predictions(response,
+                                gpt_model):
+    '''
+
+    Arg(s):
+        response : openai.ChatCompletion
+        gpt_model : str
+
+    Returns:
+        list[str]
+    '''
+    predictions = gpt_utils.get_response_strings(
+        response=response,
+        gpt_model=gpt_model)[0]
+    # Replace any spaces with underscores & make sure all are lowercase
+    predictions = predictions.replace(' ', '_')
+    predictions.lower()
+    # Split by new lines
+    predictions = predictions.split('\n')
+    
+    return predictions
 
 def run_batched_samples(test_sample_prompt,
                         test_role_list,
@@ -606,9 +626,13 @@ def run_batched_samples(test_sample_prompt,
                         # Logging
                         log_path,
                         log_frequency):
-    # Get true test labels for batch
-    true_test_labels = test_df[class_name_column].iloc[step_idx * n_test_batch: (step_idx + 1) * n_test_batch]
+    # Get true test labels for batch and check indices are same as descriptions
+    start_idx = step_idx * n_test_batch
+    end_idx = start_idx + len(sample_idxs)
+    true_test_labels = test_df[class_name_column].iloc[start_idx:end_idx]
+    assert len(true_test_labels) == len(test_descriptions)
     assert (true_test_labels.index == test_descriptions.index).all()
+    
     true_test_labels = true_test_labels.to_list()
     masked_test_labels = []
     for true_label in true_test_labels:
@@ -634,7 +658,63 @@ def run_batched_samples(test_sample_prompt,
                 masked_label,
                 description
             ))
-    return
+
+    if gpt_prompt_mode == 'multi_class':
+        if no_gpt:
+            prediction = 'N/A'
+        else:
+            assert type(test_sample_prompt) == list
+            message = gpt_utils.build_messages(
+                strings=test_sample_prompt,
+                roles=test_role_list,
+                gpt_model=gpt_model)
+            try:
+                response = gpt_utils.submit_request_multi_tries(
+                    n_attempts=n_attempts,
+                        messages=message,
+                        client=openai_client,
+                        model=gpt_model,
+                        temperature=temperature,
+                        retry_timeout=30,
+                        log_path=log_path
+                    )
+            except Exception as e:
+                # Prompt filtering error
+                if 'filter' in str(e) and 'modify' in str(e):
+                    print("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
+                        sample_idx, test_sample_prompt)
+                    )
+                    # counter -=1 # decrement counter 
+                    # omit_test_idxs.add(sample_idx)  # add to blacklisted test idxs
+                    outputs_dictionary = None
+                    omit_idxs = None # TODO: Not sure how to handle this yet
+                # Reaching here means a different type of error
+                informal_log('{} See log for details.'.format(e), log_path)
+                return e
+            time.sleep(sleep_buffer)
+
+            predictions = extract_batched_predictions(
+                response=response,
+                gpt_model=gpt_model)
+            
+            if gpt_response_type == 'prediction':
+                # Create outputs dictionary
+                outputs_dictionary = {}
+                # If last batch has less samples than n_test_batch, this will only select first n_batch samples as listed in sample_idxs
+                for sample_idx, description, masked_label, prediction in zip(sample_idxs, test_descriptions, masked_test_labels, predictions):
+                    outputs_dictionary[(sample_idx, description)] = {
+                        'idx': sample_idx,
+                        'label': masked_label,
+                        'prediction': prediction
+                    }
+                omit_idxs = None
+            else: 
+                raise ValueError("gpt_response_type {} not supported".format(gpt_response_type))
+        
+    else:
+        raise ValueError("{} gpt prompt mode not supported".format(gpt_prompt_mode))
+    
+    return outputs_dictionary, omit_idxs
 
 def k_shot_gpt_prompting(csv_path,
                          split_percents,
@@ -1123,15 +1203,28 @@ def k_shot_gpt_prompting(csv_path,
                 log_frequency=log_frequency,
                 # prompt_sizes=prompt_sizes
             )
+            counter += 1
             
         else:
+            sample_idxs = sample_idx # Re-naming
             test_descriptions = test_df[text_column].iloc[step_idx * n_test_batch: (step_idx + 1) * n_test_batch]
-            samples_output_dictionary, samples_omit_idxs = run_batched_samples(
+            # if counter + n_test_batch > n_test:
+            #     n_batch = n_test - counter
+                
+            # else:
+            #     n_batch = n_test_batch
+
+            # May need to cut the last batch short
+            n_batch = min(n_test_batch, n_test - counter)
+            sample_idxs = sample_idxs[:n_batch]
+            test_descriptions = test_descriptions[:n_batch]
+            
+            sample_output_dictionary, sample_omit_idxs = run_batched_samples(
                 test_sample_prompt=test_sample_prompt,
                 test_role_list=test_role_list,
                 test_descriptions=test_descriptions,
-                sample_idxs=sample_idx,
-                n_test_batch=n_test_batch,
+                sample_idxs=sample_idxs,
+                n_test_batch=n_test_batch, # 
                 test_df=test_df,  
                 step_idx=step_idx,
                 counter=counter,
@@ -1153,6 +1246,8 @@ def k_shot_gpt_prompting(csv_path,
                 # Logging
                 log_path=log_path,
                 log_frequency=log_frequency)
+            
+            counter += len(test_descriptions) # typically this equals n_test_batch unless at the end of the test set
         # # Make sure test_description is not empty
         # if test_description == '':
         #     raise ValueError("Encountered empty description, this should've been taken care of in class_hierarchy.ipynb")
@@ -1249,7 +1344,7 @@ def k_shot_gpt_prompting(csv_path,
         #     else:
         #         raise ValueError("Prompt mode {} not supported.".format(gpt_prompt_mode))
         # Update the omit_test_idxs if this sample couldn't be tested
-        if sample_output_dictionary is None:  # Had to omit this index, update omit_test_idxs and write to file
+        if sample_output_dictionary is None and sample_omit_idxs is not None:  # Had to omit this index, update omit_test_idxs and write to file
             assert type(sample_omit_idxs) == list
             omit_test_idxs += sample_omit_idxs
             write_file(list(omit_test_idxs), omit_test_idxs_path, overwrite=True)
@@ -1257,7 +1352,7 @@ def k_shot_gpt_prompting(csv_path,
         # Otherwise update outputs_dictionary
         else:
             outputs_dictionary.update(sample_output_dictionary)
-            counter += 1
+            # counter += 1
 
         # Periodically save outputs and blacklisted test idxs
         if step_idx % save_frequency == 0:
