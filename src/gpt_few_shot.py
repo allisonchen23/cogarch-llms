@@ -559,16 +559,16 @@ def run_single_sample(test_sample_prompt,
                     response,
                     gpt_model=gpt_model)[0]
 
-                if gpt_response_type == 'prediction':
-                    outputs_dictionary = {}
-                    outputs_dictionary[(sample_idx, test_description)] = {
-                        'idx': sample_idx,
-                        'label': masked_test_label,
-                        'prediction': prediction
-                    }
-                    omit_idxs = None
-                elif gpt_response_type == 'probability_array':
-                    raise ValueError("gpt_response_type {} no longer supported".format(gpt_response_type))
+            if gpt_response_type == 'prediction':
+                outputs_dictionary = {}
+                outputs_dictionary[(sample_idx, test_description)] = {
+                    'idx': sample_idx,
+                    'label': masked_test_label,
+                    'prediction': prediction
+                }
+                omit_idxs = None
+            elif gpt_response_type == 'probability_array':
+                raise ValueError("gpt_response_type {} no longer supported".format(gpt_response_type))
         else:
             raise ValueError("Prompt mode {} not supported.".format(gpt_prompt_mode))
     return outputs_dictionary, omit_idxs
@@ -586,6 +586,9 @@ def extract_batched_predictions(response,
     Returns:
         list[str]
     '''
+    # Extract just the test descriptions and convert to list
+    descriptions = prompt[-1].split('\n')
+
     predictions = gpt_utils.get_response_strings(
         response=response,
         gpt_model=gpt_model)[0]
@@ -596,14 +599,22 @@ def extract_batched_predictions(response,
 
     # Remove the numbering in front and turn any spaces -> _
     predictions_dictionary = {}
-    for prediction in predictions:
-        num, prediction = prediction.split(': ')
+    for idx, prediction in enumerate(predictions):
+        try:
+            num, prediction = prediction.split(': ')
+        except: # Bad formatting from GPT
+            # Check if the number of predictions corresponds with the number of descriptions.
+            # If so, manually correct the numbering, otherwise, not much we can do
+            if len(predictions) == len(descriptions):
+                corresponding_description = descriptions[idx]
+                num = corresponding_description.split(': ')[0]
+            else:
+                continue
+            # raise ValueError('Prediction of incorrect format: {}'.format(prediction))
+        prediction = prediction.replace(' ', '_')
         predictions_dictionary[num] = prediction
-    # predictions = [
-    #     prediction.split(': ')[1].replace(' ', '_') for prediction in predictions
-    # ]
-    # Extract just the test descriptions and convert to list
-    descriptions = prompt[-1].split('\n')
+
+    
     # Match predictions to the corresponding prompts
     processed_predictions = []
     for description in descriptions:
@@ -1100,6 +1111,7 @@ def k_shot_gpt_prompting(csv_path,
     test_idxs = list(filter(lambda x: x not in omit_test_idxs, test_idxs))
     test_df = test_df.drop(omit_test_idxs, axis=0)
 
+
     # Make GPT prompts for testing data
     # TODO: verify we want to load if it exists
     test_prompts_save_path = os.path.join(save_dir, 'test_prompts.pickle')
@@ -1226,6 +1238,8 @@ def k_shot_gpt_prompting(csv_path,
             counter += 1
             
         else:
+            if step_idx * n_test_batch < counter:
+                continue
             sample_idxs = sample_idx # Re-naming
             test_descriptions = test_df[text_column].iloc[step_idx * n_test_batch: (step_idx + 1) * n_test_batch]
             # if counter + n_test_batch > n_test:
@@ -1389,4 +1403,12 @@ def k_shot_gpt_prompting(csv_path,
     informal_log("Average prompt_size: {}".format(np.mean(prompt_sizes)), log_path)
     informal_log("Number of requests: {}".format(len(prompt_sizes)), log_path)
     informal_log("Total number of tokens: {}".format(np.sum(prompt_sizes)), log_path)
+    prompt_size_info = {
+        'average': float(np.mean(prompt_sizes)),
+        'total': float(np.sum(prompt_sizes)),
+        'n_prompts': len(prompt_sizes)
+    }
+    prompt_size_save_path = os.path.join(log_dir, 'prompt_sizes.json')
+    write_file(prompt_size_info, prompt_size_save_path)
+    
     return outputs_save_path
