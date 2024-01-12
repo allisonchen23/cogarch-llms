@@ -175,7 +175,7 @@ def _make_multi_class_train_prompt(train_samples_df,
             elif response_type == 'probability_array':
                 raise ValueError("Response type {} no longer supported".format(response_type))
         else:
-            instructions += "Descriptions will be numbered and separated by new lines. When given a set of new descriptions, respond with the most probable class label for each description, separating responses by a new line. Only output the appropriate class label exactly how it appears in the list above. "
+            instructions += "Descriptions will be numbered and separated by new lines. When given a set of new descriptions, respond with the most probable class label for each description, numbering the responses and separating them by a new line. Write the appropriate class label exactly how it appears in the list above. "
             
         if prompt_none:
             instructions += "If you are unsure, output the word 'None' in place of the category name."
@@ -205,7 +205,10 @@ def _make_multi_class_train_prompt(train_samples_df,
             # sample_count = 1
             for sample_count, (row_idx, row) in enumerate(train_samples_df.iterrows()):
                 description = '{}: {}'.format(sample_count + 1, row[text_column])
-                class_name = row[class_name_column]
+                class_name = '{}: {}'.format(
+                    sample_count + 1,
+                    row[class_name_column])
+
                 train_descriptions_string += description
                 train_labels_string += class_name 
                 # If not the last sample, separate entries by new lines
@@ -221,6 +224,7 @@ def _make_multi_class_prompt(train_samples_df,
                              test_samples_df,
                              label_dictionary,
                              class_name_column,
+                             n_test,
                              n_test_batch=None,
                              response_type='prediction',
                              text_column='description',
@@ -271,9 +275,8 @@ def _make_multi_class_prompt(train_samples_df,
             test_sample_idxss.append(test_sample['index'])
     else:
         # Calculate number of batches
-
         n_training = len(train_samples_df)
-        n_test = len(test_samples_df)
+        # n_test = len(test_samples_df)
         n_batches = n_test // n_test_batch
         if n_test % n_test_batch != 0:
             n_batches += 1
@@ -305,6 +308,7 @@ def make_gpt_prompts(train_samples_df,
                      label_dictionary,
                      prompt_mode,
                      class_name_column,
+                     n_test,
                      n_test_batch,
                      response_type='prediction',
                      text_column='description',
@@ -341,6 +345,7 @@ def make_gpt_prompts(train_samples_df,
             test_samples_df,
             label_dictionary=label_dictionary,
             class_name_column=class_name_column,
+            n_test=n_test,
             n_test_batch=n_test_batch,
             response_type=response_type,
             text_column=text_column,
@@ -569,12 +574,14 @@ def run_single_sample(test_sample_prompt,
     return outputs_dictionary, omit_idxs
 
 def extract_batched_predictions(response,
-                                gpt_model):
+                                gpt_model,
+                                prompt):
     '''
 
     Arg(s):
         response : openai.ChatCompletion
         gpt_model : str
+        prompt : list[str]
 
     Returns:
         list[str]
@@ -582,13 +589,30 @@ def extract_batched_predictions(response,
     predictions = gpt_utils.get_response_strings(
         response=response,
         gpt_model=gpt_model)[0]
-    # Replace any spaces with underscores & make sure all are lowercase
-    predictions = predictions.replace(' ', '_')
+    # Make sure all are lowercase
     predictions.lower()
     # Split by new lines
     predictions = predictions.split('\n')
-    
-    return predictions
+
+    # Remove the numbering in front and turn any spaces -> _
+    predictions_dictionary = {}
+    for prediction in predictions:
+        num, prediction = prediction.split(': ')
+        predictions_dictionary[num] = prediction
+    # predictions = [
+    #     prediction.split(': ')[1].replace(' ', '_') for prediction in predictions
+    # ]
+    # Extract just the test descriptions and convert to list
+    descriptions = prompt[-1].split('\n')
+    # Match predictions to the corresponding prompts
+    processed_predictions = []
+    for description in descriptions:
+        num, description = description.split(': ')
+        if num in predictions_dictionary:
+            processed_predictions.append(predictions_dictionary[num])
+        else:
+            processed_predictions.append('None')
+    return processed_predictions
 
 def run_batched_samples(test_sample_prompt,
                         test_role_list,
@@ -688,9 +712,10 @@ def run_batched_samples(test_sample_prompt,
 
             predictions = extract_batched_predictions(
                 response=response,
-                gpt_model=gpt_model)
-            assert len(predictions) == len(sample_idxs)
-            
+                gpt_model=gpt_model,
+                prompt=test_sample_prompt)
+            # assert len(predictions) == len(sample_idxs)
+
             if gpt_response_type == 'prediction':
                 # Create outputs dictionary
                 outputs_dictionary = {}
@@ -1090,6 +1115,7 @@ def k_shot_gpt_prompting(csv_path,
             test_samples_df=test_df,
             label_dictionary=label_dictionary,
             class_name_column=class_name_column,
+            n_test=n_test,
             n_test_batch=n_test_batch,
             prompt_mode=gpt_prompt_mode,
             response_type=gpt_response_type,
@@ -1126,7 +1152,7 @@ def k_shot_gpt_prompting(csv_path,
         outputs_dictionary = {}
         n_tested = 0
 
-    if n_test is None or n_test > len(test_prompts):
+    if n_test is None:
         n_test = len(test_prompts)
     
 
