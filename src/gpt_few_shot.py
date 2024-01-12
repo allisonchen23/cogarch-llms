@@ -616,6 +616,24 @@ def run_batched_samples(test_sample_prompt,
             masked_test_labels.append(label_dictionary[true_label])
         except:
             masked_test_labels.append(None)
+    
+    # Log the sample indices
+    if step_idx % log_frequency == 0:
+        informal_log("Step {}/{}: Testing sample idxs {}".format(
+            step_idx + 1,
+            n_test,
+            sample_idxs
+        ))
+        # for i in range(n_test_batch):
+        for sample_idx, true_label, masked_label, description in zip(
+            sample_idxs, true_test_labels, masked_test_labels, test_descriptions
+        ):
+            informal_log("Index {} ({} ({})) {}".format(
+                sample_idx,
+                true_label,
+                masked_label,
+                description
+            ))
     return
 
 def k_shot_gpt_prompting(csv_path,
