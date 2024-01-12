@@ -271,23 +271,12 @@ def _make_multi_class_prompt(train_samples_df,
             test_sample_idxss.append(test_sample['index'])
     else:
         # Calculate number of batches
-        '''
-        get # of training samples
-        for each batch, obtain the appropriate rows using iloc:
-            get descriptions as a list of strings
-            add numberings (start with n_training + 1)
-            test_descriptions = concatenate with '\n' using join
-            test_sample_idxs = rows['index'].to_list()
-            prompt = train_strings + test_descriptions
-            test_roles = train_roles + ['user']
-            test_prompts.append(prompt)
-            test_roless.append(test_roles)
-            test_sample_idxss.append(test_sample_idxs)
-        
-        '''
+
         n_training = len(train_samples_df)
         n_test = len(test_samples_df)
-        n_batches = n_test // n_test_batch + 1
+        n_batches = n_test // n_test_batch
+        if n_test % n_test_batch != 0:
+            n_batches += 1
 
         for batch_idx in range(n_batches):
             start_idx = batch_idx * n_test_batch
@@ -641,13 +630,17 @@ def run_batched_samples(test_sample_prompt,
         except:
             masked_test_labels.append(None)
     
+    # Calculate number of batches
+    n_batches = n_test // n_test_batch
+    if n_test % n_test_batch != 0:
+        n_batches += 1
     # Log the sample indices
     if step_idx % log_frequency == 0:
         informal_log("Step {}/{}: Testing sample idxs {}".format(
             step_idx + 1,
-            n_test,
+            n_batches,
             sample_idxs
-        ))
+        ), log_path)
         # for i in range(n_test_batch):
         for sample_idx, true_label, masked_label, description in zip(
             sample_idxs, true_test_labels, masked_test_labels, test_descriptions
@@ -657,7 +650,7 @@ def run_batched_samples(test_sample_prompt,
                 true_label,
                 masked_label,
                 description
-            ))
+            ), log_path)
 
     if gpt_prompt_mode == 'multi_class':
         if no_gpt:
@@ -696,6 +689,7 @@ def run_batched_samples(test_sample_prompt,
             predictions = extract_batched_predictions(
                 response=response,
                 gpt_model=gpt_model)
+            assert len(predictions) == len(sample_idxs)
             
             if gpt_response_type == 'prediction':
                 # Create outputs dictionary
@@ -1367,4 +1361,6 @@ def k_shot_gpt_prompting(csv_path,
     write_file(list(omit_test_idxs), omit_test_idxs_path, overwrite=True)
     informal_log("Completed GPT prompting for {} test samples. Saved outputs to {}".format(n_test, outputs_save_path))
     informal_log("Average prompt_size: {}".format(np.mean(prompt_sizes)), log_path)
+    informal_log("Number of requests: {}".format(len(prompt_sizes)), log_path)
+    informal_log("Total number of tokens: {}".format(np.sum(prompt_sizes)), log_path)
     return outputs_save_path
