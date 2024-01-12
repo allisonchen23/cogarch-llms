@@ -462,8 +462,6 @@ def run_single_sample(test_sample_prompt,
                       step_idx,
                       counter,
                       n_test,
-                    #   outputs_dictionary,
-                    #   omit_test_idxs,
                       # Label related
                       class_name_column,
                       label_dictionary,
@@ -479,9 +477,7 @@ def run_single_sample(test_sample_prompt,
                       sleep_buffer,
                       # Logging
                       log_path,
-                      log_frequency,
-                    #   prompt_sizes
-                      ):
+                      log_frequency):
     '''
     
     Returns
@@ -559,7 +555,8 @@ def run_single_sample(test_sample_prompt,
                         )
                         # counter -=1 # decrement counter 
                         # omit_test_idxs.add(sample_idx)  # add to blacklisted test idxs
-                        return None, [sample_idx]
+                        outputs_dictionary = None
+                        omit_idxs = [sample_idx]
                     # Reaching here means a different type of error
                     informal_log('{} See log for details.'.format(e), log_path)
                     return e
@@ -569,7 +566,7 @@ def run_single_sample(test_sample_prompt,
                     response,
                     gpt_model=gpt_model)[0]
 
-            if not no_gpt:
+            # if not no_gpt:
                 if gpt_response_type == 'prediction':
                     outputs_dictionary = {}
                     outputs_dictionary[(sample_idx, test_description)] = {
@@ -577,11 +574,49 @@ def run_single_sample(test_sample_prompt,
                         'label': masked_test_label,
                         'prediction': prediction
                     }
+                    omit_idxs = None
                 elif gpt_response_type == 'probability_array':
                     raise ValueError("gpt_response_type {} no longer supported".format(gpt_response_type))
         else:
             raise ValueError("Prompt mode {} not supported.".format(gpt_prompt_mode))
-    return outputs_dictionary, None
+    return outputs_dictionary, omit_idxs
+
+def run_batched_samples(test_sample_prompt,
+                        test_role_list,
+                        test_descriptions,
+                        sample_idxs,  # A list of integers corresponding to sample idxs of the saved test_split.csv file
+                        n_test_batch,
+                        test_df,  # Shuffled
+                        step_idx,
+                        counter,
+                        n_test,
+                        # Label related
+                        class_name_column,
+                        label_dictionary,
+                        class_subset,
+                        gpt_prompt_mode,
+                        gpt_response_type,
+                        # OpenAI parameters
+                        no_gpt,
+                        gpt_model,
+                        n_attempts,
+                        openai_client,
+                        temperature,
+                        sleep_buffer,
+                        # Logging
+                        log_path,
+                        log_frequency):
+    # Get true test labels for batch
+    true_test_labels = test_df[class_name_column].iloc[step_idx * n_test_batch: (step_idx + 1) * n_test_batch]
+    assert (true_test_labels.index == test_descriptions.index).all()
+    true_test_labels = true_test_labels.to_list()
+    masked_test_labels = []
+    for true_label in true_test_labels:
+        try:
+            masked_test_labels.append(label_dictionary[true_label])
+        except:
+            masked_test_labels.append(None)
+    return
 
 def k_shot_gpt_prompting(csv_path,
                          split_percents,
@@ -931,17 +966,18 @@ def k_shot_gpt_prompting(csv_path,
     # test_idxs = test_sample_idxs
     # Create a dictionary mapping the test set idx -> location in test prompts
     # This must go before shuffling the indices
-    idx_location_dict = dict(zip(test_idxs, [i for i in range(len(test_idxs))]))
+    # idx_location_dict = dict(zip(test_idxs, [i for i in range(len(test_idxs))]))
 
     # Shuffle test samples
     if shuffle_test_mode == 'seed':
         rng = np.random.RandomState(seed)
         rng.shuffle(test_idxs)
-        rng = np.random.RandomState(seed)
-        test_df = test_df.sample(n=len(test_df), replace=False, random_state=rng)
+        # rng = np.random.RandomState(seed)
+        # test_df = test_df.sample(n=len(test_df), replace=False, random_state=rng)
     elif shuffle_test_mode == 'random':  
         np.random.shuffle(test_idxs)
-        test_df = test_df.sample(n=len(test_df), replace=False)
+    test_df = test_df.loc[test_idxs]
+        # test_df = test_df.sample(n=len(test_df), replace=False)
 
     # Drop omit_test_idxs from test_idxs. Only doing this after shuffling in order to maintain the test sample selection
     test_idxs = list(filter(lambda x: x not in omit_test_idxs, test_idxs))
@@ -1026,8 +1062,7 @@ def k_shot_gpt_prompting(csv_path,
         test_sample_prompt = test_prompts[step_idx]
         test_role_list = test_roles[step_idx]
 
-        test_description = test_df[text_column].iloc[step_idx]
-        sample_idx = test_sample_idxss[step_idx]
+        sample_idx = test_sample_idxss[step_idx]  # if n_test_batch is None, this is an int. Otherwise list[int]
 
         # Calculate prompt size
         prompt_size = gpt_utils.count_messages_tokens(
@@ -1037,6 +1072,7 @@ def k_shot_gpt_prompting(csv_path,
         prompt_sizes.append(prompt_size)
 
         if n_test_batch is None:
+            test_description = test_df[text_column].iloc[step_idx]
             if (sample_idx, test_description) in outputs_dictionary:
                 informal_log("Sample {} already tested".format(sample_idx), log_path)
                 counter += 1
@@ -1069,16 +1105,36 @@ def k_shot_gpt_prompting(csv_path,
                 log_frequency=log_frequency,
                 # prompt_sizes=prompt_sizes
             )
-            if sample_output_dictionary is None:  # Had to omit this index, update omit_test_idxs and write to file
-                assert type(sample_omit_idxs) == list
-                omit_test_idxs += sample_omit_idxs
-                write_file(list(omit_test_idxs), omit_test_idxs_path, overwrite=True)
-                continue
-            else:
-                outputs_dictionary.update(sample_output_dictionary)
-                counter += 1
+            
         else:
-            pass
+            test_descriptions = test_df[text_column].iloc[step_idx * n_test_batch: (step_idx + 1) * n_test_batch]
+            samples_output_dictionary, samples_omit_idxs = run_batched_samples(
+                test_sample_prompt=test_sample_prompt,
+                test_role_list=test_role_list,
+                test_descriptions=test_descriptions,
+                sample_idxs=sample_idx,
+                n_test_batch=n_test_batch,
+                test_df=test_df,  
+                step_idx=step_idx,
+                counter=counter,
+                n_test=n_test,
+                # Label related
+                class_name_column=class_name_column,
+                label_dictionary=label_dictionary,
+                # Various experimental conditions
+                class_subset=class_subset,
+                gpt_prompt_mode=gpt_prompt_mode,
+                gpt_response_type=gpt_response_type,
+                # OpenAI parameters
+                no_gpt=no_gpt,
+                gpt_model=gpt_model,
+                n_attempts=n_attempts,
+                openai_client=openai_client,
+                temperature=temperature,
+                sleep_buffer=sleep_buffer,
+                # Logging
+                log_path=log_path,
+                log_frequency=log_frequency)
         # # Make sure test_description is not empty
         # if test_description == '':
         #     raise ValueError("Encountered empty description, this should've been taken care of in class_hierarchy.ipynb")
@@ -1174,6 +1230,16 @@ def k_shot_gpt_prompting(csv_path,
         #                 raise ValueError("gpt_response_type {} no longer supported".format(gpt_response_type))
         #     else:
         #         raise ValueError("Prompt mode {} not supported.".format(gpt_prompt_mode))
+        # Update the omit_test_idxs if this sample couldn't be tested
+        if sample_output_dictionary is None:  # Had to omit this index, update omit_test_idxs and write to file
+            assert type(sample_omit_idxs) == list
+            omit_test_idxs += sample_omit_idxs
+            write_file(list(omit_test_idxs), omit_test_idxs_path, overwrite=True)
+            continue
+        # Otherwise update outputs_dictionary
+        else:
+            outputs_dictionary.update(sample_output_dictionary)
+            counter += 1
 
         # Periodically save outputs and blacklisted test idxs
         if step_idx % save_frequency == 0:

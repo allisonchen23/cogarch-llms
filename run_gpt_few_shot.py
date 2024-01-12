@@ -184,8 +184,6 @@ if __name__ == "__main__":
             mask_string=args.mask_string,
             fake_label_mode=args.fake_label_mode,
             fake_label_seed=args.fake_label_seed,
-            azure=azure,
-            region=args.region,
             dataset_id=dataset_id,
             shuffle_class_list_seed=args.shuffle_class_list_seed,
             shuffle_tags_seed=args.shuffle_tags_seed,
@@ -196,6 +194,8 @@ if __name__ == "__main__":
             gpt_response_type=gpt_response_type,
             prompt_none=prompt_none,
             # GPT parameters
+            azure=azure,
+            region=args.region,
             gpt_model=args.gpt_model,
             sleep_buffer=sleep_buffer,
             temperature=temperature,
@@ -230,8 +230,15 @@ if __name__ == "__main__":
                     class_subset=class_subset,
                     text_column=args.text_column,
                     k=args.k,
+                    n_test_batch=args.n_test_batch,
+                    # Tag filtering/selection
+                    min_n_tags=args.min_n_tags,
+                    subset_n_tags=args.subset_n_tags,
+                    subset_n_tags_seed=args.subset_n_tags_seed,
+                    # Sampling training 
                     random_sample_k_mode=random_sample_k_mode,
                     random_sample_k_seed=args.random_sample_k_seed,
+                    # Label masking/fake labels
                     do_mask_label_in_description=args.mask_label_in_description,
                     mask_string=args.mask_string,
                     fake_label_mode=args.fake_label_mode,
