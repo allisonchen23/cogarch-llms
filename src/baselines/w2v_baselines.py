@@ -1,0 +1,472 @@
+from collections import Counter
+from functools import partial
+from gensim.models import KeyedVectors
+import gensim.downloader
+import numpy as np
+from nltk.tokenize import RegexpTokenizer
+import os, sys
+import pandas as pd
+import re
+import string
+import sklearn.metrics as metrics
+from sklearn.neighbors import KNeighborsClassifier
+from tqdm import tqdm
+
+sys.path.insert(0, 'src')
+from utils import utils, gpt_utils, data_utils
+
+'''
+Helper Functions
+'''
+
+def get_word_vectors(embedding_model,
+                     pretrained_corpus=None,
+                     save_dir=None):
+    '''
+    Given embedding model name and corpus name, return word_vectors associated
+
+    Arg(s):
+        embedding_model : str
+        pretrained_corpus : str or None 
+
+    Returns:
+        word_vectors : gensim.models.keyedvectors.KeyedVectors
+    '''
+    available_models = ['word2vec', 'glove', 'conceptnet-numberbatch']
+    
+    # Get corpus name
+    assert embedding_model in available_models, "embedding_model {} not supported. Try one of {}".format(embedding_model, available_models)
+    if pretrained_corpus is None:
+        if embedding_model == 'word2vec':
+            pretrained_corpus = 'word2vec-google-news-300'
+        elif embedding_model == 'glove':
+            pretrained_corpus = 'glove-wiki-gigaword-300'
+        else:
+            pretrained_corpus = 'conceptnet-numberbatch-17-06-300'
+
+    if save_dir is not None:
+        model_path = os.path.join(save_dir, '{}.kv'.format(pretrained_corpus))
+        if os.path.exists(model_path):
+            utils.informal_log("Loading vectors from disk")
+            word_vectors = KeyedVectors.load(model_path)
+        else:
+            try:
+                utils.informal_log("Downloading vectors from gensim")
+                word_vectors = gensim.downloader.load(pretrained_corpus)
+            except Exception as e:
+                raise ValueError("Pretrained corpus {} not supported for {} ({})".format(pretrained_corpus, embedding_model, e))
+    
+    # Download pretrained model
+    else:
+        try:
+            utils.informal_log("Downloading vectors from gensim")
+            word_vectors = gensim.downloader.load(pretrained_corpus)
+        except Exception as e:
+            raise ValueError("Pretrained corpus {} not supported for {} ({})".format(pretrained_corpus, embedding_model, e))
+    return word_vectors
+    
+def make_embeddable(word_vectors,
+                   word,
+                   phrase_delim):
+    '''
+    If word is not embeddable, return None, otherwise return word
+    If word is actually a phrase, return the most similar word that is embeddable
+
+    Arg(s):
+        word_vectors : gensim.models.keyedvectors.KeyedVectors
+        word : str
+        phrase_delim : str
+
+    Returns:
+        str or None
+    '''
+    
+    try:
+        word_vectors[word]
+        embeddable_word = word
+    except:
+        if phrase_delim in word:
+            # Try to encode it by squishing words together
+            try:
+                word_no_delim = word.replace(phrase_delim, '')
+                word_vectors[word_no_delim]
+                embeddable_word = word_no_delim
+            except:
+                pass
+
+            # Find word that is most similar to the list of words
+            words = word.split(phrase_delim)
+            # Get words in phrase that are embeddable
+            embeddable_words = []
+            for w in words:
+                try:
+                    word_vectors[w]
+                    embeddable_words.append(w)
+                except:
+                    continue
+            if len(embeddable_words) == 0:  # If no words are embeddable, return None
+                embeddable_word = None
+            else:
+                embeddable_word = word_vectors.most_similar(positive=embeddable_words)[0][0]  # Otherwise get the word that is most similar to embeddable words in phrase
+        else:
+            embeddable_word = None
+    # print(word, embeddable_word)
+    return embeddable_word
+
+def make_embeddables(word_vectors,
+                     word_list,
+                     phrase_delim,
+                     ignore='[OMIT]'):
+    '''
+    Given a list of words, return a corresponding list of words that are embeddable. Ignore words that contain ignore variable
+
+    Arg(s):
+        word_vectors : gensim.models.keyedvectors.KeyedVectors
+        word_list : list[str]
+        phrase_delim : str
+        ignore : str
+
+    Returns: 
+        list[str]
+    '''
+    embeddable_words = []
+    for word in word_list:
+        if ignore in word:
+            embeddable_words.append(None)
+            continue
+        embeddable_word = make_embeddable(
+            word_vectors=word_vectors,
+            word=word,
+            phrase_delim=phrase_delim)
+        if type(embeddable_word) == str and embeddable_word.startswith('%'):
+            embeddable_words.append(None)
+        else:
+            embeddable_words.append(embeddable_word)
+    return embeddable_words
+
+def get_embeddable_samples(word_vectors,
+                           sample_texts,
+                           separate_words=False,
+                           cache_path=None,
+                           debug=False):
+    '''
+    Turn the list[str] of samples into list[list[str]] where the outer list represents each sample and inner list is the tags that correspond. 
+
+    Arg(s):
+        word_vectors : gensim.models.keyedvectors.KeyedVectors
+        sample_texts : list[list[str]]
+
+    Returns:
+        embeddable_sample_texts_list : list[list[str]] 
+    '''
+    if cache_path is not None and os.path.exists(cache_path):
+        embeddable_cache = utils.read_file(cache_path)
+    else:
+        embeddable_cache = {}
+
+    punctuation = list(string.punctuation)
+    if separate_words: 
+        # Remove all punctuation
+        sample_texts = [s.translate(str.maketrans('', '', ''.join(punctuation))) for s in sample_texts]
+        # Create tokenizer to separate based on any white space
+        tokenizer = RegexpTokenizer(r'\s+', gaps=True)
+    else:
+        # Remove all punctuation except commas
+        punctuation.remove(',')
+        sample_texts = [s.translate(str.maketrans('', '', ''.join(punctuation))) for s in sample_texts]
+        # Create tokenizer to separate based on commas
+        tokenizer = RegexpTokenizer(r',\s+', gaps=True)
+    
+    # Tokenize (aka separate words)
+    sample_texts_list = [tokenizer.tokenize(s) for s in sample_texts]
+
+    embeddable_sample_texts_list = []
+    for idx, sample_text_l in tqdm(enumerate(sample_texts_list), total=len(sample_texts_list)):
+        # Perform cache lookup
+        if tuple(sample_text_l) in embeddable_cache:
+            embeddable = embeddable_cache[tuple(sample_text_l)]
+        else:
+            embeddable = make_embeddables(
+                word_vectors=word_vectors,
+                word_list=sample_text_l,
+                phrase_delim=' ')
+            embeddable_cache[tuple(sample_text_l)] = embeddable
+        embeddable_sample_texts_list.append(embeddable)
+        assert len(sample_text_l) == len(embeddable), "idx {} Embeddable words: {} Original word: {}".format(idx, embeddable, sample_text_l)
+
+        if debug and idx == 9:
+            print(len(embeddable_sample_texts_list))
+            break
+    if cache_path is not None:
+        utils.write_file(embeddable_cache, cache_path, overwrite=True)
+        
+    return embeddable_sample_texts_list
+
+
+def remove_label_from_text(embeddable_sample_texts_list,
+                           embeddable_true_labels):
+    cleaned_embeddable_sample_texts_list = []
+    for embeddable_text, embeddable_true_label in zip(embeddable_sample_texts_list, embeddable_true_labels):
+        embeddable_true_label_list = [embeddable_true_label]
+        # If the word is a phrase, check for both words
+        if '_' in embeddable_true_label:
+            embeddable_true_label_list += embeddable_true_label.split('_')
+        for w in embeddable_true_label_list:
+            # check for plural and singulars
+            embeddable_text = [word for word in embeddable_text if word != w]
+            if w[-1] == 'y':
+                w = w[:-1] + 'ies'
+            else:
+                w = w + 's'
+            embeddable_text = [word for word in embeddable_text if word != w]
+
+        cleaned_embeddable_sample_texts_list.append(embeddable_text)
+    
+    return cleaned_embeddable_sample_texts_list
+    
+def classify_sample(wv,
+                    embeddable_sample_texts,
+                    embeddable_labels,
+                    classification_mode):
+    '''
+    Arg(s):
+        wv : gensim.models.keyedvectors.KeyedVectors
+        embeddable_sample_texts : list[str]
+            list of texts for 1 sample, all of which are embeddable
+        embeddable_labels : list[str]
+            list of strings that represent labels, all of which are embeddable
+        classification_mode : str
+            ['mean' or 'max']
+
+    Returns: 
+        int : index of most likely label
+    '''
+    similarities = []  # 2D array of similarity between each word and each label
+
+    # Remove Nones
+    embeddable_sample_texts  = list(filter(lambda x: x is not None, embeddable_sample_texts)) 
+    if len(embeddable_sample_texts) == 0:
+        return None
+
+    similarities = []
+    for text in embeddable_sample_texts:
+        word_labels_similarities = [wv.similarity(text, label) for label in embeddable_labels]
+        similarities.append(word_labels_similarities)
+
+    similarities = np.array(similarities)
+    if classification_mode == 'max':
+        row_max = np.max(similarities, axis=0)
+        max_idx = np.argmax(similarities) % len(embeddable_labels)
+
+        return max_idx
+    elif classification_mode == 'mean':
+        label_mean_similarities = np.mean(similarities, axis=0)
+        max_idx = np.argmax(label_mean_similarities)
+        return max_idx
+
+'''
+0-Shot Baselines Code
+'''
+
+def get_embeddable_labels_dict(unique_labels,
+                               word_vectors):
+    
+    embeddable_unique_labels = make_embeddables(
+        word_vectors=word_vectors,
+        word_list=unique_labels,
+        phrase_delim='_')
+    assert None not in embeddable_unique_labels
+    embeddable_label_dict = dict(zip(unique_labels, embeddable_unique_labels))
+    return embeddable_label_dict
+
+
+def zero_shot_classification(sample_texts,
+                             true_labels, 
+                             unique_labels,
+                             word_vectors=None,
+                             embedding_model='word2vec',
+                             pretrained_corpus=None,
+                             separate_words=False,
+                             classification_mode='mean',
+                             embeddable_samples_cache_path=None,
+                             save_dir=None,
+                             debug=False):
+
+    if save_dir is not None:
+        utils.ensure_dir(save_dir)
+    
+    # Convert labels to embeddable forms
+    utils.informal_log("Processing labels...")
+    if save_dir is not None:
+        embeddable_labels_dict_path = os.path.join(save_dir, 'embeddable_labels.json')
+    else:
+        embeddable_labels_dict_path = None
+
+    if embeddable_labels_dict_path is not None and os.path.exists(embeddable_labels_dict_path):
+        embeddable_labels_dict = utils.read_file(embeddable_labels_dict_path)
+    else:
+        embeddable_labels_dict = get_embeddable_labels_dict(
+            unique_labels=unique_labels,
+            word_vectors=word_vectors)
+        utils.write_file(embeddable_labels_dict, embeddable_labels_dict_path)
+
+    # Map true labels to embeddable versions of label
+    embeddable_unique_labels = list(embeddable_labels_dict.values())
+    embeddable_true_labels = [embeddable_labels_dict[true_label] for true_label in true_labels]
+    if debug:
+        embeddable_true_labels = embeddable_true_labels[:10]
+    
+    
+    # Convert text samples to embeddable forms
+    utils.informal_log("Processing {} samples...".format(len(sample_texts)))
+    if save_dir is not None:
+        embeddable_samples_path = os.path.join(save_dir, 'embeddable_samples.json')
+    else:
+        embeddable_samples_path = None
+        
+    if embeddable_samples_path is not None and os.path.exists(embeddable_samples_path):
+        embeddable_sample_texts_list = utils.read_file(embeddable_samples_path)
+    else:
+        # Load word vectors
+        if word_vectors is None:
+            utils.informal_log("Loading word vectors...")
+            word_vectors = get_word_vectors(
+                embedding_model=embedding_model,
+                pretrained_corpus=pretrained_corpus,
+                save_dir='baselines/word2vec')
+        embeddable_sample_texts_list = get_embeddable_samples(
+            word_vectors=word_vectors,
+            sample_texts=sample_texts,
+            separate_words=separate_words,
+            cache_path=embeddable_samples_cache_path,
+            debug=debug)
+
+        # Remove instances of label from sample texts
+        embeddable_sample_texts_list = remove_label_from_text(
+            embeddable_sample_texts_list=embeddable_sample_texts_list,
+            embeddable_true_labels=embeddable_true_labels)
+        utils.write_file(embeddable_sample_texts_list, embeddable_samples_path)
+
+    # Check that labels and samples have same length
+    assert len(embeddable_sample_texts_list) == len(embeddable_true_labels), "Sample texts length of {} but labels length of {}".format(
+        len(embeddable_sample_texts_list), len(embeddable_true_labels))
+    
+    # Perform classification based on similarity to labels
+    utils.informal_log("Performing classification...")
+    classifications = []
+    predicted_labels = []
+    for sample_text_list in tqdm(embeddable_sample_texts_list, total=len(embeddable_sample_texts_list)):
+        classification_idx = classify_sample(
+            wv=word_vectors,
+            embeddable_sample_texts=sample_text_list,
+            embeddable_labels=embeddable_unique_labels,
+            classification_mode=classification_mode)
+        
+        classifications.append(classification_idx)
+        # Obtain string label from index
+        if classification_idx is None:
+            predicted_labels.append('None')
+        else:
+            predicted_labels.append(unique_labels[classification_idx])
+
+    return predicted_labels
+
+
+def zero_shot_baseline(gpt_outputs_csv_path,
+                       word_vectors=None,
+                       embedding_model='word2vec',
+                       pretrained_corpus=None,
+                       separate_words=False,
+                       embeddable_samples_cache_path=None,
+                       classification_mode='mean',
+                       debug=False):
+    save_dir = os.path.join(os.path.dirname(gpt_outputs_csv_path), 'baseline', embedding_model, classification_mode)
+    if debug:
+        save_dir = os.path.join('debug', save_dir)
+    if separate_words:
+        save_dir = os.path.join(save_dir, 'separate_words')
+        
+    utils.ensure_dir(save_dir)
+
+    # Read inputs
+    label_dictionary_path = os.path.join(os.path.dirname(gpt_outputs_csv_path), 'label_dictionary.json')
+    # category_str = 'category3'
+    # assert category_str in label_dictionary_path and category_str in gpt_outputs_csv_path
+    
+    gpt_outputs_df = utils.read_file(gpt_outputs_csv_path)
+    sample_texts = gpt_outputs_df['description'].to_list()
+    
+    # Get true labels
+    true_labels = gpt_outputs_df['real_label'].to_list()
+    
+    # Get unique labels
+    label_dictionary = utils.read_file(label_dictionary_path)
+    unique_labels = list(label_dictionary.values())
+
+    predicted_labels = zero_shot_classification(
+        sample_texts=sample_texts,
+        true_labels=true_labels, 
+        unique_labels=unique_labels,
+        word_vectors=word_vectors,
+        embedding_model=embedding_model,
+        pretrained_corpus=pretrained_corpus,
+        separate_words=separate_words,
+        classification_mode=classification_mode,
+        embeddable_samples_cache_path=embeddable_samples_cache_path,
+        save_dir=save_dir,
+        debug=debug)
+    
+    if debug:
+        true_labels = true_labels[:10]
+    
+    accuracy = metrics.accuracy_score(true_labels, predicted_labels)
+    
+    metrics_dict = {
+        'n_samples': len(predicted_labels),
+        'accuracy': accuracy
+    }
+    print("Metrics: {}".format(metrics_dict))
+    metrics_save_path = os.path.join(save_dir, 'metrics.json')
+    utils.write_file(metrics_dict, metrics_save_path, overwrite=True)
+
+
+
+if __name__ == "__main__":
+    
+
+    debug = False
+    classification_mode = 'mean'
+    embeddable_samples_cache_path_template = os.path.join('baselines', 'word2vec', 'cache', 'category{}_embeddable_samples_cache.pickle')
+    utils.ensure_dir(os.path.dirname(embeddable_samples_cache_path_template))
+    embedding_model = 'word2vec'
+    pretrained_corpus = 'word2vec-google-news-300'
+    # word_vectors = get_word_vectors(
+    #     embedding_model=embedding_model,
+    # )
+    separate_words = True
+    baseline_mode = '0-shot' # ['0-shot', 'k-shot']
+    assert baseline_mode in ['0-shot', 'k-shot']
+
+    gpt_output_dirs = [
+        'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/2_classes/class_col_category0/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40',
+        'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
+        'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
+        'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_None/shuffle_tags_None/50_10_40/'
+    ]
+
+    if baseline_mode == '0-shot':
+        for idx, dir in enumerate(gpt_output_dirs):
+            gpt_outputs_csv_path = os.path.join(dir, 'gpt_outputs.csv')
+            embeddable_samples_cache_path = embeddable_samples_cache_path_template.format(idx)
+            
+            zero_shot_baseline(
+                gpt_outputs_csv_path=gpt_outputs_csv_path,
+                # word_vectors=word_vectors,
+                embedding_model=embedding_model,
+                pretrained_corpus=pretrained_corpus,
+                separate_words=separate_words,
+                embeddable_samples_cache_path=embeddable_samples_cache_path,
+                classification_mode=classification_mode,
+                debug=debug)
+    else:
+        pass
