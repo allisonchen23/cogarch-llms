@@ -337,6 +337,220 @@ def KNN_classification(train_texts,
     else:
         return test_predictions, None, None
     
+def cherry_pick_train(k_shot_train_df,
+                      train_pool,
+                      test_class_name_column,
+                      positive_test_class,
+                      test_classes,
+                      hierarchy_df,
+                      positive_l3_classes,
+                    #   selection_class,
+                      n_train,
+                      k_shot,
+                      select_train_seed):
+    '''
+    Arg(s):
+        train_pool : pd.DataFrame
+        category_name : str
+        k : int
+        select_train_seed int or None
+            >=0 sets seed, <0 is random seed, None is no shuffle
+    
+    Returns:
+        dict[l3_class : {
+            'positive': pd.DataFrame,
+            'negative': pd.DataFrame
+        }]
+    '''
+    # Set RNG
+    if select_train_seed >= 0:
+        rng = np.random.RandomState(select_train_seed)
+    else:
+        rng = np.random.RandomState(None)
+    # hierarchy_path = 'data/imagenet_captions/clean_filter_lang/imagenet_captions_hierarchy_12_19_2023.csv'
+    # hierarchy_df = utils.read_file(hierarchy_path)
+    
+    # unique_l3_classes = list(sorted(hierarchy_df['category3'].unique().to_list()))
+    # test_cla = list(sorted(hierarchy_df[test_class_name_column].unique().to_list()))
+    
+    # positive_l3_classes = hierarchy_df[hierarchy_df[test_class_name_column] == positive_test_class]['category3'].unique()
+    
+    # Create negative pool by removing from train_pool any sample where 
+        # train_pool['test_category_level'] is positive_test_class
+
+    '''
+    Obtain negative samples dataframe
+    '''
+    # Remove elements from k_shot_train_df from train_pool
+    train_pool = pd.concat([train_pool, k_shot_train_df]).drop_duplicates(keep=False)
+    # remove positive_test_class from unique_classes
+    negative_test_classes = test_classes.copy()
+    negative_test_classes.remove(positive_test_class)
+    negative_samples = []
+    for class_name in negative_test_classes:
+        # First select samples from k_shot_train_df
+        if n_train > k_shot:
+            class_samples = []
+            class_samples.append(k_shot_train_df[k_shot_train_df[test_class_name_column] == class_name])
+            pool = train_pool[train_pool[test_class_name_column] == class_name]
+            # Supplement rest of the n_train samples from pool
+            class_samples.append(pool.sample(n=min(n_train - k_shot, len(pool)), random_state=rng))
+            class_samples = pd.concat(class_samples)
+        else:
+            class_samples = k_shot_train_df.sample(n=n_train, random_state=rng)
+        negative_samples.append(class_samples)
+
+    negative_samples = pd.concat(negative_samples)
+
+    '''
+    Obtain positive samples for each L3 class in positive_test_class
+    '''
+    # old_positive_l3_classes = list(sorted(list(hierarchy_df[hierarchy_df[test_class_name_column] == positive_test_class]['category3'].unique())))
+    # assert old_positive_l3_classes == positive_l3_classes
+    splits_dict = {}
+    k_shot_positive_samples = k_shot_train_df[k_shot_train_df[test_class_name_column] == positive_test_class]
+    for l3_class in positive_l3_classes:
+        # First check if this class has samples in k_shot_train_df
+        positive_samples = [k_shot_positive_samples[k_shot_positive_samples['category3'] == l3_class]]
+        n_positive_samples = len(positive_samples[0])
+        # If not enough samples, add from pool
+        if n_positive_samples < n_train:
+            positive_pool = train_pool[train_pool['category3'] == l3_class]
+            positive_samples.append(positive_pool.sample(
+                n=n_train - n_positive_samples,
+                random_state=rng
+            ))
+            
+        # If too many samples, sample n_train amount
+        elif n_positive_samples > n_train:
+            positive_samples = positive_samples.sample(n=n_train, random_state=rng)
+        
+        # Turn list[pd.Dataframe] -> pd.DataFrame
+        positive_samples = pd.concat(positive_samples)
+        assert len(positive_samples) == k_shot
+        splits_dict[l3_class] = {
+            'positive': positive_samples,
+            'negative': negative_samples
+        }
+
+    # Get L3 level classes for positive_test_class from hierarchy
+    # positive_samples_dict = {L3_class_name : pd.DataFrame}
+    # For each L3 class, select at most k samples from train pool
+    # Add to dictionary as L3_class : {
+    # 'positive': positive_samples,
+    # 'negative': negative_samples
+    # }
+    return splits_dict
+    
+
+    # return dict
+
+    # selection_classes = train_pool[train_pool[select_category_level]].unique().to_list()
+    # positive_pool = train_pool[train_pool['category3'] == selection_class]
+    # negative_pool = train_pool - positive_pool
+    # assert len(negative_pool) + len(positive_pool) == len(train_pool)
+
+    # k = max(k, len(positive_pool))
+    # assert select_train_seed is not None
+    # if select_train_seed >= 0:
+    #     rng = np.random.RandomState(select_train_seed)
+    # else:
+    #     rng = np.random.RandomState(None)
+
+    # positive_samples = positive_pool.sample(n=k, random_state=rng)
+
+def cherry_pick_test(test_df,
+                     train_tests_splits,
+                    #  KNN parameters
+                     ):
+    '''
+    
+    '''
+    l3_classes = train_tests_splits.keys()
+    test_texts = []
+    test_labels = []
+    # for l3_class in l3_classes:
+        # select samples in test_df where 'category3' == l3_class
+        # extract text and labels
+        # append to lists
+    return test_texts, test_labels
+
+    
+def cherry_pick_baseline(gpt_outputs_csv_path,
+                    class_name_column,
+                    openai_client,
+                    # Cherry picking training samples params
+                    n_train,
+                    select_train_seed,
+                    text_column='tags',
+                    embedding_model='text-embedding-ada-002',
+                    descriptions_prompt=None,
+                    embedding_cache_path=None,
+                    drop_omit=False,
+                    shuffle_train_seed=None,
+                    # KNN parameters
+                    n_neighbors=5,
+                    weights='uniform',
+                    distance_metric='minkowski',
+                    return_neighbors=False,
+                    debug=False):
+    params_string = os.path.join('{}_neighbors-drop_omit_{}-weights_{}-dist_{}/select_train_seed_{}-shuffle_train_{}').format(
+        n_neighbors, drop_omit, weights, distance_metric, seed_string(select_train_seed), seed_string(shuffle_train_seed)
+    )
+    if descriptions_prompt is None:
+        params_string += '-prompt_None'
+    
+    save_dir = os.path.join(
+        os.path.dirname(gpt_outputs_csv_path), 
+        'k_shot_baseline', 
+        embedding_model,
+        'cherry_pick_{}'.format(n_train),
+        params_string)
+
+    if debug:
+        save_dir = os.path.join('debug', save_dir)
+    utils.ensure_dir(save_dir)
+
+    # Get train CSV
+    train_csv_path = data_utils.get_train_csv_path(gpt_outputs_csv_path)
+    train_df = utils.read_file(train_csv_path)
+    # Get train pool
+    train_pool_csv_path = os.path.join(os.path.dirname(gpt_outputs_csv_path), 'csvs', 'train_split.csv')
+    train_pool_df = utils.read_file(train_pool_csv_path)
+
+    # Get list of positive test classes
+    hierarchy_path = 'data/imagenet_captions/clean_filter_lang/imagenet_captions_hierarchy_12_19_2023.csv'
+    hierarchy_df = utils.read_file(hierarchy_path)
+    unique_test_classes = list(sorted(list(hierarchy_df[class_name_column].unique())))
+    for test_class in unique_test_classes:
+        positive_l3_classes = list(sorted(list(hierarchy_df[hierarchy_df[class_name_column] == test_class]['category3'].unique())))
+
+        splits_dict = cherry_pick_train(
+            k_shot_train_df=train_df,
+            train_pool=train_pool_df,
+            test_class_name_column=class_name_column,
+            positive_test_class=test_class,
+            test_classes=unique_test_classes,
+            hierarchy_df=hierarchy_df,
+            positive_l3_classes=positive_l3_classes,
+            n_train=n_train,
+            k_shot=3,  # k of original 
+            select_train_seed=select_train_seed
+        )
+
+        for l3_class in positive_l3_classes:
+            # Get subset of test set that corresponds with these l3 classes
+            # Get positive and negative training samples and make a train_df (add option to shuffle)
+            # Get train text, train label, test text, test label
+            # drop omit from tests and trains, but also will need to borrow the masking class name logic from gpt_few_shot
+
+            # Use KNN_classification to get test_predcitions
+            pass
+    return
+        
+
+                                       
+
 def k_shot_baseline(gpt_outputs_csv_path,
                     class_name_column,
                     openai_client,
