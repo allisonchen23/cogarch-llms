@@ -618,7 +618,8 @@ def extract_batched_predictions(response,
     # Match predictions to the corresponding prompts
     processed_predictions = []
     for description in descriptions:
-        num, description = description.split(': ')
+        description = description.split(': ')
+        num = description[0]
         if num in predictions_dictionary:
             processed_predictions.append(predictions_dictionary[num])
         else:
@@ -689,7 +690,7 @@ def run_batched_samples(test_sample_prompt,
 
     if gpt_prompt_mode == 'multi_class':
         if no_gpt:
-            prediction = 'N/A'
+            predictions = ['N/A' for _ in range(len(sample_idxs))]
         else:
             assert type(test_sample_prompt) == list
             message = gpt_utils.build_messages(
@@ -727,19 +728,19 @@ def run_batched_samples(test_sample_prompt,
                 prompt=test_sample_prompt)
             # assert len(predictions) == len(sample_idxs)
 
-            if gpt_response_type == 'prediction':
-                # Create outputs dictionary
-                outputs_dictionary = {}
-                # If last batch has less samples than n_test_batch, this will only select first n_batch samples as listed in sample_idxs
-                for sample_idx, description, masked_label, prediction in zip(sample_idxs, test_descriptions, masked_test_labels, predictions):
-                    outputs_dictionary[(sample_idx, description)] = {
-                        'idx': sample_idx,
-                        'label': masked_label,
-                        'prediction': prediction
-                    }
-                omit_idxs = None
-            else: 
-                raise ValueError("gpt_response_type {} not supported".format(gpt_response_type))
+        if gpt_response_type == 'prediction':
+            # Create outputs dictionary
+            outputs_dictionary = {}
+            # If last batch has less samples than n_test_batch, this will only select first n_batch samples as listed in sample_idxs
+            for sample_idx, description, masked_label, prediction in zip(sample_idxs, test_descriptions, masked_test_labels, predictions):
+                outputs_dictionary[(sample_idx, description)] = {
+                    'idx': sample_idx,
+                    'label': masked_label,
+                    'prediction': prediction
+                }
+            omit_idxs = None
+        else: 
+            raise ValueError("gpt_response_type {} not supported".format(gpt_response_type))
         
     else:
         raise ValueError("{} gpt prompt mode not supported".format(gpt_prompt_mode))
@@ -907,6 +908,9 @@ def k_shot_gpt_prompting(csv_path,
     for percent in split_percents:
         split_str +='{}_'.format(int(percent * 100))
     split_str = split_str[:-1]
+
+    if no_gpt:
+        experiment_id = os.path.join(experiment_id, 'no_gpt')
 
     save_dir = os.path.join(
         'saved',

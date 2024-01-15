@@ -47,7 +47,7 @@ def embed_list(string_list,
         else:
             embedding = gpt_utils.get_embedding(
                 string=string,
-                openai_client=openai_client,
+                client=openai_client,
                 embedding_model=embedding_model)
             embedding = np.array(embedding)
             cache[string] = embedding
@@ -337,6 +337,288 @@ def KNN_classification(train_texts,
     else:
         return test_predictions, None, None
     
+def cherry_pick_train(k_shot_train_df,
+                      train_pool,
+                      test_class_name_column,
+                      positive_test_class,
+                      test_classes,
+                      hierarchy_df,
+                      positive_l3_classes,
+                    #   selection_class,
+                      n_train,
+                      k_shot,  # number of training samples in original experiment
+                      select_train_seed):
+    '''
+    Arg(s):
+        train_pool : pd.DataFrame
+        category_name : str
+        k : int
+        select_train_seed int or None
+            >=0 sets seed, <0 is random seed, None is no shuffle
+    
+    Returns:
+        dict[l3_class : {
+            'positive': pd.DataFrame,
+            'negative': pd.DataFrame
+        }]
+    '''
+    # Set RNG
+    if select_train_seed >= 0:
+        rng = np.random.RandomState(select_train_seed)
+    else:
+        rng = np.random.RandomState(None)
+    '''
+    Obtain negative samples dataframe
+    '''
+    # Remove elements from k_shot_train_df from train_pool
+    train_pool = pd.concat([train_pool, k_shot_train_df]).drop_duplicates(keep=False)
+    # remove positive_test_class from unique_classes
+    negative_test_classes = test_classes.copy()
+    negative_test_classes.remove(positive_test_class)
+    negative_samples = []
+    for class_name in negative_test_classes:
+        if n_train > k_shot: # Use all of k-shot samples + supplement from training pool
+            class_samples = []
+            k_shot_class_samples = k_shot_train_df[k_shot_train_df[test_class_name_column] == class_name]
+            class_samples.append(k_shot_class_samples)
+            pool = train_pool[train_pool[test_class_name_column] == class_name]
+            # Supplement rest of the n_train samples from pool
+            if n_train - k_shot > len(pool):
+                utils.informal_log("Not enough samples for {} class, selecting all {} samples from train pool".format(
+                    class_name, len(pool)
+                ))
+            n_select = min(n_train - k_shot, len(pool))
+                           
+            class_samples.append(pool.sample(n=n_select, random_state=rng))
+            class_samples = pd.concat(class_samples)
+        else:
+            k_shot_class_samples = k_shot_train_df[k_shot_train_df[test_class_name_column] == class_name]
+            class_samples = k_shot_class_samples.sample(n=n_train, random_state=rng)
+        negative_samples.append(class_samples)
+
+    negative_samples = pd.concat(negative_samples)
+
+    '''
+    Obtain positive samples for each L3 class in positive_test_class
+    '''
+    splits_dict = {}
+    k_shot_positive_samples = k_shot_train_df[k_shot_train_df[test_class_name_column] == positive_test_class]
+    for l3_class in positive_l3_classes:
+        # First check if this class has samples in k_shot_train_df
+        positive_samples = [k_shot_positive_samples[k_shot_positive_samples['category3'] == l3_class]]
+        n_positive_samples = len(positive_samples[0])
+        # If not enough samples, add from pool
+        if n_positive_samples < n_train:
+            positive_pool = train_pool[train_pool['category3'] == l3_class]
+            positive_samples.append(positive_pool.sample(
+                n=n_train - n_positive_samples,
+                random_state=rng
+            ))
+            # Turn list[pd.Dataframe] -> pd.DataFrame
+            positive_samples = pd.concat(positive_samples)
+        # If too many samples, sample n_train amount
+        elif n_positive_samples > n_train:
+            positive_samples = positive_samples[0].sample(n=n_train, random_state=rng)
+        
+        assert len(positive_samples) == n_train
+        splits_dict[l3_class] = {
+            'positive': positive_samples,
+            'negative': negative_samples
+        }
+
+    return splits_dict
+
+    
+def cherry_pick_baseline(gpt_outputs_csv_path,
+                    class_name_column,
+                    openai_client,
+                    # Cherry picking training samples params
+                    n_train,
+                    select_train_seed,
+                    text_column='tags',
+                    embedding_model='text-embedding-ada-002',
+                    descriptions_prompt=None,
+                    embedding_cache_path=None,
+                    drop_omit=False,
+                    shuffle_train_seed=None,
+                    # KNN parameters
+                    n_neighbors=5,
+                    weights='uniform',
+                    distance_metric='minkowski',
+                    return_neighbors=False,
+                    debug=False):
+    params_string = os.path.join('{}_neighbors-drop_omit_{}-weights_{}-dist_{}/select_train_seed_{}-shuffle_train_{}').format(
+        n_neighbors, drop_omit, weights, distance_metric, seed_string(select_train_seed), seed_string(shuffle_train_seed)
+    )
+    if descriptions_prompt is None:
+        params_string += '-prompt_None'
+    
+    save_dir = os.path.join(
+        os.path.dirname(gpt_outputs_csv_path), 
+        'k_shot_baseline', 
+        embedding_model,
+        'cherry_pick_{}'.format(n_train),
+        params_string)
+    
+    # Check if post-processing has already been done
+    if os.path.exists(os.path.join(save_dir, 'metrics.json')):
+        raise ValueError("Looks like directory {} has already been post-processed. If you wish to overwrite results, remove file 'metrics.json'. Otherwise provide new save directory.".format(
+            save_dir
+        ))
+
+    log_path = os.path.join(save_dir, 'log.txt')
+    if debug:
+        save_dir = os.path.join('debug', save_dir)
+    utils.ensure_dir(save_dir)
+
+    # Get train CSV
+    train_csv_path = data_utils.get_train_csv_path(gpt_outputs_csv_path)
+    train_df = utils.read_file(train_csv_path)
+    # Get train pool
+    train_pool_csv_path = os.path.join(os.path.dirname(gpt_outputs_csv_path), 'csvs', 'train_split.csv')
+    train_pool_df = utils.read_file(train_pool_csv_path)
+
+    # Get list of positive test classes
+    hierarchy_path = 'data/imagenet_captions/clean_filter_lang/imagenet_captions_hierarchy_12_19_2023.csv'
+    hierarchy_df = utils.read_file(hierarchy_path)
+
+    # Load test DF
+    gpt_outputs_df = utils.read_file(gpt_outputs_csv_path)
+    test_df = gpt_outputs_df.fillna('')
+    if debug:
+        test_df = test_df.iloc[:10]
+
+    # For each class in the class_name_column hierarchy, obtain the train/test splits for the L3 level
+    # Fit KNN classifier & test
+    unique_test_classes = list(sorted(list(hierarchy_df[class_name_column].unique())))
+    n_test_classes = len(unique_test_classes)
+    # Initialize lists for test labels and predictions
+    test_labels = []
+    test_predictions = []
+
+    for test_class_idx, test_class in enumerate(unique_test_classes):
+        utils.informal_log("Subset {}/{}: {}".format(test_class_idx + 1, n_test_classes, test_class), log_path)
+        positive_l3_classes = list(sorted(list(hierarchy_df[hierarchy_df[class_name_column] == test_class]['category3'].unique())))
+
+        # Get train/test split for each L3 sub-class in this class
+        splits_dict = cherry_pick_train(
+            k_shot_train_df=train_df,
+            train_pool=train_pool_df,
+            test_class_name_column=class_name_column,
+            positive_test_class=test_class,
+            test_classes=unique_test_classes,
+            hierarchy_df=hierarchy_df,
+            positive_l3_classes=positive_l3_classes,
+            n_train=n_train,
+            k_shot=3,  # k of original 
+            select_train_seed=select_train_seed
+        )
+
+        for l3_class in positive_l3_classes:
+            # Get subset of test set that corresponds with these l3 classes
+            test_subset_df = test_df[test_df['category3'] == l3_class]
+            # Extract text and labels
+            test_subset_texts = test_subset_df['description'].to_list()
+            test_subset_labels = test_subset_df[class_name_column].to_list()
+
+            dfs_dict = splits_dict[l3_class]
+            positive_train_df = dfs_dict['positive']
+            negative_train_df = dfs_dict['negative']
+            train_subset_df = pd.concat([positive_train_df, negative_train_df])
+
+            # Shuffle training samples
+            if shuffle_train_seed is not None:
+                if shuffle_train_seed < 0:
+                    rng = np.random.RandomState(None)
+                else:
+                    rng = np.random.RandomState(shuffle_train_seed)
+                train_subset_df = train_subset_df.sample(n=len(train_subset_df), random_state=rng)
+
+            # Extract text and labels
+            train_subset_texts = train_subset_df[text_column].to_list()
+            train_subset_labels = train_subset_df[class_name_column].to_list()
+            # Get train text, train label, test text, test label
+            # drop omit from tests and trains, but also will need to borrow the masking class name logic from gpt_few_shot
+            if drop_omit:
+                train_subset_texts = [data_utils._replace_or_drop_word(word='[OMIT]', description=str(description), mask_string=None, mode='drop') for description in train_subset_texts]
+                test_subset_texts = [data_utils._replace_or_drop_word(word='[OMIT]', description=str(description), mask_string=None, mode='drop') for description in test_subset_texts]
+
+            # Use KNN_classification to get test_predictions
+            subset_KNN_output = KNN_classification(
+                train_texts=train_subset_texts,
+                train_labels=train_subset_labels,
+                test_texts=test_subset_texts,
+                openai_client=openai_client,
+                embedding_model=embedding_model,
+                cache_path=embedding_cache_path,
+                prompt=descriptions_prompt,
+                # KNN parameters
+                n_neighbors=n_neighbors,
+                weights=weights,
+                distance_metric=distance_metric,
+                return_neighbors=return_neighbors,
+                debug=debug)
+            
+            if return_neighbors:
+                test_subset_predictions, neighbor_distances, neighbor_idxs = subset_KNN_output
+            else:
+                test_subset_predictions, _, _ = subset_KNN_output
+            
+            # Add predictions and labels to lists
+            test_labels += test_subset_labels
+            test_predictions += list(test_subset_predictions)
+    assert len(test_labels) == len(test_df)
+    assert len(test_predictions) == len(test_df)
+
+    # Calculate Accuracy
+    accuracy = metrics.accuracy_score(test_labels, test_predictions)
+    metrics_dict = {
+        'n_samples': len(test_predictions),
+        'accuracy': accuracy
+    }
+    for k, v in metrics_dict.items():
+        utils.informal_log('{} : {}'.format(k ,v))
+
+    # Add prompt and predictions to df
+    if descriptions_prompt is not None:
+        gpt_outputs_df['description'] = gpt_outputs_df['description'].apply(
+            lambda x: descriptions_prompt + x
+        )
+    gpt_outputs_df['baseline_prediction'] = test_predictions
+    utils.write_file(gpt_outputs_df, os.path.join(save_dir, 'baseline_outputs.csv'), overwrite=True)
+    
+    utils.informal_log(metrics_dict)
+    utils.write_file(metrics_dict, os.path.join(save_dir, 'metrics.json'), overwrite=True)
+    
+    # Create a confusion matrix
+    # Get unique class list
+    class_list_path = os.path.join(os.path.dirname(gpt_outputs_csv_path), 'classes.txt')
+    if os.path.exists(class_list_path):
+        class_list = utils.read_file(class_list_path)
+    else: 
+        class_list = sorted(set(test_labels))
+
+    cmat_labels = sorted(list(class_list))
+    cmat = metrics.confusion_matrix(
+        test_labels,
+        test_predictions,
+        labels=cmat_labels)
+    
+    cmat_save_path = os.path.join(save_dir, 'cmat.png')
+    visualizations.confusion_matrix(
+        cmat=cmat,
+        cmat_labels=cmat_labels,
+        save_path=cmat_save_path,
+        show=False
+    )
+    
+    if return_neighbors:
+        utils.write_file(neighbor_distances, os.path.join(save_dir, 'neighbor_distances.pickle'), overwrite=True)
+        utils.write_file(neighbor_idxs, os.path.join(save_dir, 'neighbor_idxs.pickle'), overwrite=True)
+
+    return
+                           
+
 def k_shot_baseline(gpt_outputs_csv_path,
                     class_name_column,
                     openai_client,
@@ -417,8 +699,8 @@ def k_shot_baseline(gpt_outputs_csv_path,
         class_list = sorted(set(train_labels))
 
     if drop_omit:
-        train_texts = [data_utils._replace_or_drop_word(word='[OMIT]', description=description, mask_string=None, mode='drop') for description in train_texts]
-        test_texts = [data_utils._replace_or_drop_word(word='[OMIT]', description=description, mask_string=None, mode='drop') for description in test_texts]
+        train_texts = [data_utils._replace_or_drop_word(word='[OMIT]', description=str(description), mask_string=None, mode='drop') for description in train_texts]
+        test_texts = [data_utils._replace_or_drop_word(word='[OMIT]', description=str(description), mask_string=None, mode='drop') for description in test_texts]
 
     # Get test predictions
     KNN_output = KNN_classification(
@@ -456,7 +738,6 @@ def k_shot_baseline(gpt_outputs_csv_path,
     gpt_outputs_df['baseline_prediction'] = test_predictions
     utils.write_file(gpt_outputs_df, os.path.join(save_dir, 'baseline_outputs.csv'), overwrite=True)
     
-
     utils.informal_log(metrics_dict)
     utils.write_file(metrics_dict, os.path.join(save_dir, 'metrics.json'), overwrite=True)
     
