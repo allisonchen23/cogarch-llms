@@ -517,9 +517,283 @@ def zero_shot_baseline(gpt_outputs_csv_path,
     utils.write_file(metrics_dict, metrics_save_path, overwrite=True)
 
 
+'''
+K-Shot helper functions
+'''
+def count_n_tags_per_class(df,
+                           category_name,
+                          text_column='tags'):
+    
+    df = df.fillna('')
+
+    df['n_tags'] = df[text_column].apply(lambda x: len(x.split(', ')))
+    
+    n_tags_per_class = {
+        'class': [],
+        'n_tags': []
+    }
+    unique_classes = df[category_name].unique()
+    
+    for unique_class in unique_classes:
+        n_tags_per_class['class'].append(unique_class)
+        n_tags_per_class['n_tags'].append(df[df[category_name] == unique_class]['n_tags'].sum())
+    n_tags_per_class = pd.DataFrame(n_tags_per_class)
+    n_tags_per_class = n_tags_per_class.sort_values('n_tags')
+    
+    return n_tags_per_class
+
+def make_embedding_label_pairs(embeddable_texts,
+                        labels,
+                        wv):
+    '''
+    Given embeddable_train_texts and corresponding labels, return pairs of word embeddings and the corresponding labels
+
+    Arg(s):
+        embeddable_texts : list[list[str]]
+        train_labels : list[str]
+        wv : gensim.models.keyedvectors.KeyedVectors
+
+    Returns:
+        tuple(list[np.array], list[str], list[int])
+    '''
+    embeddings = []
+    embedding_labels = []
+    idxs = []
+    for idx, (embeddable_text, label) in enumerate(zip(embeddable_texts, labels)):
+        for word in embeddable_text:
+            embedding = wv[word]
+            embeddings.append(embedding)
+            embedding_labels.append(label)
+            idxs.append(idx)
+
+    return embeddings, embedding_labels, idxs
+        
+def get_train_csv_path(gpt_outputs_csv_path):
+    '''
+    Given the path to outputs CSV, recover path to training sample CSV
+
+    Arg(s):
+        gpt_outputs_csv_path : str
+
+    Returns:
+        str : path to training sample CSV
+    '''
+    train_csv_filename = re.compile('\d_shot_train_df.csv')
+    train_csv_dir = os.path.join(os.path.dirname(gpt_outputs_csv_path), 'csvs')
+    
+    found_train_csv_path = False
+
+    # Walk through dir looking for CSV path
+    for root, dirs, files in os.walk(train_csv_dir):
+        for file in files:
+            if train_csv_filename.match(file):
+                found_train_csv_path = True
+                train_csv_path = os.path.join(train_csv_dir, file)
+    if not found_train_csv_path:
+        raise ValueError("Could not find training CSV in {}".format(train_csv_dir))
+
+    return train_csv_path
+
+def classify_samples(knn_classifier,
+                     embeddable_samples,
+                     wv):
+    '''
+    Arg(s):
+        knn_classifier : sklearn.neighbors.KNeighborsClassifier
+        embeddable_samples : list[list[str]]
+    '''
+
+    predictions = []
+    for idx, embeddable_sample in enumerate(embeddable_samples):
+        embeddings = [wv[word] for word in embeddable_sample]
+        if len(embeddings) == 0:
+            predictions.append('None')
+            continue
+        sample_predictions = knn_classifier.predict(embeddings)
+        # Get most common prediction
+        prediction = Counter(sample_predictions).most_common(1)  # Returns list[(prediction, count)]
+        if len(prediction) > 1:
+            raise ValueError("Tie between predictions: {}".format(prediction))
+        else:
+            prediction = prediction[0][0]
+
+        # TODO: Implement breaking ties by classifying based on lowest mean distance to neighbors
+        predictions.append(prediction)
+        # if idx == 10:
+        #     break
+    return predictions
+
+'''
+K-shot classification
+'''
+def KNN_classification(train_texts,
+                       train_labels,
+                       test_texts,
+                       test_labels,
+                       category_name,
+                       word_vectors,
+                       pretrained_corpus=None,
+                       embedding_model='word2vec',
+                       cache_path=None,
+                       separate_words=False,
+                       # KNN default settings
+                       n_neighbors=5,
+                       weights='uniform',
+                       return_neighbors=False,
+                       save_dir=None,
+                       debug=False):
+    
+    # Get embeddable versions of training samples
+    if word_vectors is None:
+        utils.informal_log("Loading word vectors...")
+        word_vectors = get_word_vectors(
+            embedding_model=embedding_model,
+            pretrained_corpus=pretrained_corpus,
+            save_dir='baselines/word2vec')
+    embeddable_train_texts = get_embeddable_samples(
+        word_vectors=word_vectors,
+        sample_texts=train_texts,
+        separate_words=separate_words,
+        cache_path=cache_path,
+        debug=debug)
+    
+    # Remove Nones
+    # print(len(embeddable_train_texts))
+    embeddable_train_texts = [list(filter(lambda item: item is not None, embeddable_train_text)) for embeddable_train_text in embeddable_train_texts]
+    # print(len(embeddable_train_texts), len(train_labels))
+    # Count # tags per class
+    temp_train_df = pd.DataFrame({
+        category_name: train_labels,
+        'embeddable_tags': list(map(lambda x: ', '.join(x), embeddable_train_texts))
+    })
+    # train_df['embeddable_tags'] = list(map(lambda x: ', '.join(x), embeddable_train_texts))
+    n_tags_per_class = count_n_tags_per_class(
+        df=temp_train_df,
+        category_name=category_name,
+        text_column='embeddable_tags')
+    if save_dir is not None:
+        utils.write_file(n_tags_per_class, os.path.join(save_dir, 'train_tags_per_class.csv'))
+    
+    # Make training pairs for KNN by separating individual tags
+    assert len(train_labels) == len(embeddable_train_texts)
+    train_embeddings, train_embedding_labels, _ = make_embedding_label_pairs(
+        embeddable_texts=embeddable_train_texts,
+        labels=train_labels,
+        wv=word_vectors)
+        
+    # Get embeddable versions of testing samples
+    embeddable_samples = get_embeddable_samples(
+        word_vectors=word_vectors,
+        sample_texts=test_texts,
+        separate_words=separate_words,
+        cache_path=embeddable_samples_cache_path,
+        debug=debug)
+    # Remove Nones
+    embeddable_samples = [list(filter(lambda item: item is not None, embeddable_sample)) for embeddable_sample in embeddable_samples]
+
+    # test_embeddings, test_embedding_labels, test_sample_idxs = make_embedding_label_pairs(
+    #     embeddable_texts=embeddable_samples,
+    #     labels=test_labels,
+    #     wv=word_vectors)
+
+    # Fit KNN classifier
+    classifier = KNeighborsClassifier(
+        n_neighbors=n_neighbors,
+        weights=weights)
+
+    classifier.fit(
+        X=train_embeddings,
+        y=train_embedding_labels)
+    
+    test_predictions = classify_samples(
+        knn_classifier=classifier,
+        embeddable_samples=embeddable_samples,
+        wv=word_vectors)
+
+    return test_predictions
+
+def k_shot_baseline(gpt_outputs_csv_path,
+                    text_column='tags',
+                    word_vectors=None,
+                    embedding_model='word2vec',
+                    pretrained_corpus=None,
+                    cache_path=None,
+                    separate_words=False,
+                    # KNN parameters
+                    n_neighbors=5,
+                    weights='uniform',
+                    distance_metric='minkowski',
+                    return_neighbors=False,
+                    debug=False):
+
+    params_string = '{}_neighbors-weights_{}-dist_{}'.format(
+        n_neighbors, weights, distance_metric
+    )
+    save_dir = os.path.join(
+        os.path.dirname(gpt_outputs_csv_path), 
+        'k_shot_baseline', 
+        embedding_model,
+        params_string)
+    
+    if debug:
+        save_dir = os.path.join('debug', save_dir)
+    if separate_words:
+        save_dir = os.path.join(save_dir, 'separate_words')
+        
+    utils.ensure_dir(save_dir)
+
+    category_name = re.search(r'category\d', gpt_outputs_csv_path).group()
+    print(category_name)
+
+    # Get training samples
+    train_csv_path = get_train_csv_path(gpt_outputs_csv_path)
+    train_df = utils.read_file(train_csv_path)
+    train_df = train_df.fillna('')
+    train_texts = train_df[text_column].to_list()
+    train_labels = train_df[category_name].to_list()
+    
+    # Get testing samples
+    gpt_outputs_df = utils.read_file(gpt_outputs_csv_path)
+    sample_texts = gpt_outputs_df['description'].to_list()
+
+    # Get true labels
+    test_labels = gpt_outputs_df['real_label'].to_list()
+
+    test_predictions = KNN_classification(
+        train_texts=train_texts,
+        train_labels=train_labels,
+        test_texts=sample_texts,
+        category_name=category_name,
+        test_labels=test_labels,
+        word_vectors=word_vectors,
+        embedding_model=embedding_model,
+        pretrained_corpus=pretrained_corpus,
+        cache_path=cache_path,
+        separate_words=separate_words,
+        # KNN default settings
+        n_neighbors=n_neighbors,
+        weights=weights,
+        return_neighbors=return_neighbors,
+        save_dir=save_dir,
+        debug=debug)
+    
+    accuracy = metrics.accuracy_score(test_labels, test_predictions)
+    metrics_dict = {
+        'n_samples': len(test_predictions),
+        'accuracy': accuracy
+    }
+
+    # Add predictions to df
+    gpt_outputs_df['baseline_prediction'] = test_predictions
+    utils.write_file(gpt_outputs_df, os.path.join(save_dir, 'baseline_outputs.csv'), overwrite=True)
+    utils.informal_log(metrics_dict)
+    utils.write_file(metrics_dict, os.path.join(save_dir, 'metrics.json'), overwrite=True)
+    
 
 if __name__ == "__main__":
     
+    baseline_mode = 'k-shot' # ['0-shot', 'k-shot']
+    assert baseline_mode in ['0-shot', 'k-shot']
 
     debug = False
     classification_mode = 'mean'
@@ -534,17 +808,20 @@ if __name__ == "__main__":
         save_dir=w2v_cache_dir
     )
     separate_words = False
-    baseline_mode = '0-shot' # ['0-shot', 'k-shot']
-    assert baseline_mode in ['0-shot', 'k-shot']
 
-    gpt_output_dirs = [
-        'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/2_classes/class_col_category0/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40',
-        'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
-        'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
-        'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_None/shuffle_tags_None/50_10_40/'
-    ]
-
+    # K-shot parameters
+    n_neighbors = 3
+    weights = 'uniform' # ['uniform', 'distance']
+    return_neighbors = False
+    
     if baseline_mode == '0-shot':
+        gpt_output_dirs = [
+            'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/2_classes/class_col_category0/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40',
+            'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
+            'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
+            'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_None/shuffle_tags_None/50_10_40/'
+        ]
+        
         for idx, dir in enumerate(gpt_output_dirs):
             gpt_outputs_csv_path = os.path.join(dir, 'gpt_outputs.csv')
             embeddable_samples_cache_path = embeddable_samples_cache_path_template.format(idx)
@@ -559,4 +836,25 @@ if __name__ == "__main__":
                 classification_mode=classification_mode,
                 debug=debug)
     else:
-        pass
+        gpt_output_dirs = [
+            'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/2_classes/class_col_category0/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',   
+            'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
+            'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
+            'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/'
+        ]
+        
+        for idx, dir in enumerate(gpt_output_dirs):
+            gpt_outputs_csv_path = os.path.join(dir, 'gpt_outputs.csv')
+            embeddable_samples_cache_path = embeddable_samples_cache_path_template.format(idx)
+            
+            k_shot_baseline(
+                gpt_outputs_csv_path=gpt_outputs_csv_path,
+                word_vectors=word_vectors,
+                embedding_model=embedding_model,
+                pretrained_corpus=pretrained_corpus,
+                cache_path=embeddable_samples_cache_path,
+                separate_words=separate_words,
+                n_neighbors=n_neighbors,
+                weights=weights,
+                return_neighbors=return_neighbors,
+                debug=debug)
