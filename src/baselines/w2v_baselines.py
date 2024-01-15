@@ -19,6 +19,36 @@ from utils import utils, gpt_utils, data_utils
 Helper Functions
 '''
 
+def tokenize_tags(s_list,
+             separate_words=False):
+    '''
+    Tokenize each string based on commas. If separate_words is True, also tokenize based on spaces
+
+    Arg(s):
+        s_list : list[str]
+        separate_words : bool
+
+    Returns:
+        list[list[str]]
+    '''
+    punctuation = list(string.punctuation)
+    if separate_words: 
+        # Remove all punctuation
+        s_list = [s.translate(str.maketrans('', '', ''.join(punctuation))) for s in s_list]
+        # Create tokenizer to separate based on any white space
+        tokenizer = RegexpTokenizer(r'\s+', gaps=True)
+    else:
+        # Remove all punctuation except commas
+        punctuation.remove(',')
+        s_list = [s.translate(str.maketrans('', '', ''.join(punctuation))) for s in s_list]
+        # Create tokenizer to separate based on commas
+        tokenizer = RegexpTokenizer(r',\s+', gaps=True)
+    
+    # Tokenize (aka separate words)
+    tokenized_list = [tokenizer.tokenize(s) for s in s_list]
+
+    return tokenized_list
+
 def get_word_vectors(embedding_model,
                      pretrained_corpus=None,
                      save_dir=None):
@@ -80,12 +110,13 @@ def make_embeddable(word_vectors,
     Returns:
         str or None
     '''
-    
+    assert word_vectors is not None, "word_vectors must not be None"
+
     try:
         word_vectors[word]
         embeddable_word = word
     except:
-        if phrase_delim in word:
+        if phrase_delim is not None and phrase_delim in word:
             # Try to encode it by squishing words together
             try:
                 word_no_delim = word.replace(phrase_delim, '')
@@ -142,6 +173,8 @@ def make_embeddables(word_vectors,
             embeddable_words.append(None)
         else:
             embeddable_words.append(embeddable_word)
+    assert len(embeddable_words) == len(word_list), "Uneven lengths. Embeddable words: {} Original word: {}".format(
+        embeddable_words, word_list)
     return embeddable_words
 
 def get_embeddable_samples(word_vectors,
@@ -154,7 +187,7 @@ def get_embeddable_samples(word_vectors,
 
     Arg(s):
         word_vectors : gensim.models.keyedvectors.KeyedVectors
-        sample_texts : list[list[str]]
+        sample_texts : list[str]
 
     Returns:
         embeddable_sample_texts_list : list[list[str]] 
@@ -164,35 +197,38 @@ def get_embeddable_samples(word_vectors,
     else:
         embeddable_cache = {}
 
-    punctuation = list(string.punctuation)
-    if separate_words: 
-        # Remove all punctuation
-        sample_texts = [s.translate(str.maketrans('', '', ''.join(punctuation))) for s in sample_texts]
-        # Create tokenizer to separate based on any white space
-        tokenizer = RegexpTokenizer(r'\s+', gaps=True)
-    else:
-        # Remove all punctuation except commas
-        punctuation.remove(',')
-        sample_texts = [s.translate(str.maketrans('', '', ''.join(punctuation))) for s in sample_texts]
-        # Create tokenizer to separate based on commas
-        tokenizer = RegexpTokenizer(r',\s+', gaps=True)
+    # punctuation = list(string.punctuation)
+    # if separate_words: 
+    #     # Remove all punctuation
+    #     sample_texts = [s.translate(str.maketrans('', '', ''.join(punctuation))) for s in sample_texts]
+    #     # Create tokenizer to separate based on any white space
+    #     tokenizer = RegexpTokenizer(r'\s+', gaps=True)
+    # else:
+    #     # Remove all punctuation except commas
+    #     punctuation.remove(',')
+    #     sample_texts = [s.translate(str.maketrans('', '', ''.join(punctuation))) for s in sample_texts]
+    #     # Create tokenizer to separate based on commas
+    #     tokenizer = RegexpTokenizer(r',\s+', gaps=True)
     
-    # Tokenize (aka separate words)
-    sample_texts_list = [tokenizer.tokenize(s) for s in sample_texts]
+    # # Tokenize (aka separate words)
+    # sample_texts_list = [tokenizer.tokenize(s) for s in sample_texts]
+    tokenized_sample_texts = tokenize_tags(
+        s_list=sample_texts,
+        separate_words=separate_words)
 
     embeddable_sample_texts_list = []
-    for idx, sample_text_l in tqdm(enumerate(sample_texts_list), total=len(sample_texts_list)):
+    for idx, tokenized_sample in tqdm(enumerate(tokenized_sample_texts), total=len(tokenized_sample_texts)):
         # Perform cache lookup
-        if tuple(sample_text_l) in embeddable_cache:
-            embeddable = embeddable_cache[tuple(sample_text_l)]
+        if tuple(tokenized_sample) in embeddable_cache:
+            embeddable = embeddable_cache[tuple(tokenized_sample)]
         else:
             embeddable = make_embeddables(
                 word_vectors=word_vectors,
-                word_list=sample_text_l,
-                phrase_delim=' ')
-            embeddable_cache[tuple(sample_text_l)] = embeddable
+                word_list=tokenized_sample,
+                phrase_delim=None)
+            embeddable_cache[tuple(tokenized_sample)] = embeddable
         embeddable_sample_texts_list.append(embeddable)
-        assert len(sample_text_l) == len(embeddable), "idx {} Embeddable words: {} Original word: {}".format(idx, embeddable, sample_text_l)
+        assert len(tokenized_sample) == len(embeddable), "idx {} Embeddable words: {} Original word: {}".format(idx, embeddable, tokenized_sample)
 
         if debug and idx == 9:
             print(len(embeddable_sample_texts_list))
@@ -275,8 +311,10 @@ def get_embeddable_labels_dict(unique_labels,
         word_vectors=word_vectors,
         word_list=unique_labels,
         phrase_delim='_')
-    assert None not in embeddable_unique_labels
+    
+    # assert None not in embeddable_unique_labels
     embeddable_label_dict = dict(zip(unique_labels, embeddable_unique_labels))
+    
     return embeddable_label_dict
 
 
@@ -305,11 +343,22 @@ def zero_shot_classification(sample_texts,
     if embeddable_labels_dict_path is not None and os.path.exists(embeddable_labels_dict_path):
         embeddable_labels_dict = utils.read_file(embeddable_labels_dict_path)
     else:
+        if word_vectors is None:
+            utils.informal_log("Loading word vectors...")
+            word_vectors = get_word_vectors(
+                embedding_model=embedding_model,
+                pretrained_corpus=pretrained_corpus,
+                save_dir='baselines/word2vec')
+            
         embeddable_labels_dict = get_embeddable_labels_dict(
             unique_labels=unique_labels,
             word_vectors=word_vectors)
         utils.write_file(embeddable_labels_dict, embeddable_labels_dict_path)
 
+    if None in list(embeddable_labels_dict.values()):
+        raise ValueError("Need to manually correct a 'None' key in embeddable labels dictionary at {}".format(
+            embeddable_labels_dict_path
+        ))
     # Map true labels to embeddable versions of label
     embeddable_unique_labels = list(embeddable_labels_dict.values())
     embeddable_true_labels = [embeddable_labels_dict[true_label] for true_label in true_labels]
@@ -319,33 +368,67 @@ def zero_shot_classification(sample_texts,
     
     # Convert text samples to embeddable forms
     utils.informal_log("Processing {} samples...".format(len(sample_texts)))
+
+    # Tokenize samples
+    # tokenized_sample_texts = tokenize_tags(
+    #     s_list=sample_texts,
+    #     separate_words=separate_words
+    # )
+    # Load dictionary
+    # if save_dir is not None:
+    #     embeddable_samples_dict_path = os.path.join(save_dir, 'embeddable_samples_dict.pickle')
+    # else:
+    #     embeddable_samples_dict_path = None
+
+    # if embeddable_samples_cache_path is not None and os.path.exists(embeddable_samples_cache_path):
+    #     embeddable_samples_cache = utils.read_file(embeddable_samples_cache_path)
+    # else:
+    #     embeddable_samples_cache = {}
+    # # for item in tokenized samples
+    # embeddable_sample_texts_list = []
+    # for tokenized_sample in tokenized_sample_texts:
+    #     tokenized_sample_tuple = tuple(tokenized_sample)
+
+    #     # Check if embeddable version exists in dictionary
+    #     if tokenized_sample_tuple in embeddable_samples_cache:
+    #         embeddable_sample = embeddable_samples_cache[tokenized_sample_tuple]
+    #         embeddable_sample_texts_list.append(embeddable_sample)
+    #     else:
+    #         embeddable_sample = 
+    # if in dictionary, load value, otherwise get embeddable version using make_embeddables()
+    # if save_dir is not None:
+    #     embeddable_samples_path = os.path.join(save_dir, 'embeddable_samples.json')
+    # else:
+    #     embeddable_samples_path = None
+        
+    # if embeddable_samples_path is not None and os.path.exists(embeddable_samples_path):
+    #     embeddable_sample_texts_list = utils.read_file(embeddable_samples_path)
+    # else:
+        # Load word vectors
+    if word_vectors is None:
+        utils.informal_log("Loading word vectors...")
+        word_vectors = get_word_vectors(
+            embedding_model=embedding_model,
+            pretrained_corpus=pretrained_corpus,
+            save_dir='baselines/word2vec')
+    embeddable_sample_texts_list = get_embeddable_samples(
+        word_vectors=word_vectors,
+        sample_texts=sample_texts,
+        separate_words=separate_words,
+        cache_path=embeddable_samples_cache_path,
+        debug=debug)
+
+    # Remove instances of label from sample texts
+    embeddable_sample_texts_list = remove_label_from_text(
+        embeddable_sample_texts_list=embeddable_sample_texts_list,
+        embeddable_true_labels=embeddable_true_labels)
+    
     if save_dir is not None:
         embeddable_samples_path = os.path.join(save_dir, 'embeddable_samples.json')
-    else:
-        embeddable_samples_path = None
-        
-    if embeddable_samples_path is not None and os.path.exists(embeddable_samples_path):
-        embeddable_sample_texts_list = utils.read_file(embeddable_samples_path)
-    else:
-        # Load word vectors
-        if word_vectors is None:
-            utils.informal_log("Loading word vectors...")
-            word_vectors = get_word_vectors(
-                embedding_model=embedding_model,
-                pretrained_corpus=pretrained_corpus,
-                save_dir='baselines/word2vec')
-        embeddable_sample_texts_list = get_embeddable_samples(
-            word_vectors=word_vectors,
-            sample_texts=sample_texts,
-            separate_words=separate_words,
-            cache_path=embeddable_samples_cache_path,
-            debug=debug)
-
-        # Remove instances of label from sample texts
-        embeddable_sample_texts_list = remove_label_from_text(
-            embeddable_sample_texts_list=embeddable_sample_texts_list,
-            embeddable_true_labels=embeddable_true_labels)
         utils.write_file(embeddable_sample_texts_list, embeddable_samples_path)
+
+    # else:
+    #     embeddable_samples_path = None
 
     # Check that labels and samples have same length
     assert len(embeddable_sample_texts_list) == len(embeddable_true_labels), "Sample texts length of {} but labels length of {}".format(
@@ -380,7 +463,11 @@ def zero_shot_baseline(gpt_outputs_csv_path,
                        embeddable_samples_cache_path=None,
                        classification_mode='mean',
                        debug=False):
-    save_dir = os.path.join(os.path.dirname(gpt_outputs_csv_path), 'baseline', embedding_model, classification_mode)
+    save_dir = os.path.join(
+        os.path.dirname(gpt_outputs_csv_path), 
+        'zero_shot_baseline', 
+        embedding_model, 
+        classification_mode)
     if debug:
         save_dir = os.path.join('debug', save_dir)
     if separate_words:
@@ -436,14 +523,17 @@ if __name__ == "__main__":
 
     debug = False
     classification_mode = 'mean'
-    embeddable_samples_cache_path_template = os.path.join('baselines', 'word2vec', 'cache', 'category{}_embeddable_samples_cache.pickle')
+    w2v_cache_dir = os.path.join('baselines', 'word2vec')
+    embeddable_samples_cache_path_template = os.path.join(w2v_cache_dir, 'cache', 'category{}_embeddable_samples_cache.pickle')
     utils.ensure_dir(os.path.dirname(embeddable_samples_cache_path_template))
     embedding_model = 'word2vec'
     pretrained_corpus = 'word2vec-google-news-300'
-    # word_vectors = get_word_vectors(
-    #     embedding_model=embedding_model,
-    # )
-    separate_words = True
+    word_vectors = get_word_vectors(
+        embedding_model=embedding_model,
+        pretrained_corpus=pretrained_corpus,
+        save_dir=w2v_cache_dir
+    )
+    separate_words = False
     baseline_mode = '0-shot' # ['0-shot', 'k-shot']
     assert baseline_mode in ['0-shot', 'k-shot']
 
@@ -461,7 +551,7 @@ if __name__ == "__main__":
             
             zero_shot_baseline(
                 gpt_outputs_csv_path=gpt_outputs_csv_path,
-                # word_vectors=word_vectors,
+                word_vectors=word_vectors,
                 embedding_model=embedding_model,
                 pretrained_corpus=pretrained_corpus,
                 separate_words=separate_words,
