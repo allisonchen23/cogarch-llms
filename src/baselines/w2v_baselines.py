@@ -1,3 +1,4 @@
+import argparse
 from collections import Counter
 from functools import partial
 from gensim.models import KeyedVectors
@@ -786,17 +787,32 @@ def k_shot_baseline(gpt_outputs_csv_path,
     # Add predictions to df
     gpt_outputs_df['baseline_prediction'] = test_predictions
     utils.write_file(gpt_outputs_df, os.path.join(save_dir, 'baseline_outputs.csv'), overwrite=True)
+    
     utils.informal_log(metrics_dict)
     utils.write_file(metrics_dict, os.path.join(save_dir, 'metrics.json'), overwrite=True)
     
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument('--n_neighbors', type=int, default=3, 
+        help='Number of neighbors for KNN baseline.')
     
+    args = parser.parse_args()
     baseline_mode = 'k-shot' # ['0-shot', 'k-shot']
+    separate_words = True
+    # K-shot parameters
+    # n_neighbors = 3
+    weights = 'distance' # ['uniform', 'distance']
+    return_neighbors = False
+
+    # 0-shot parameters
+    classification_mode = 'mean'
     assert baseline_mode in ['0-shot', 'k-shot']
 
+    # Probably don't need to change
     debug = False
-    classification_mode = 'mean'
+    
     w2v_cache_dir = os.path.join('baselines', 'word2vec')
     embeddable_samples_cache_path_template = os.path.join(w2v_cache_dir, 'cache', 'category{}_embeddable_samples_cache.pickle')
     utils.ensure_dir(os.path.dirname(embeddable_samples_cache_path_template))
@@ -807,12 +823,6 @@ if __name__ == "__main__":
         pretrained_corpus=pretrained_corpus,
         save_dir=w2v_cache_dir
     )
-    separate_words = False
-
-    # K-shot parameters
-    n_neighbors = 3
-    weights = 'uniform' # ['uniform', 'distance']
-    return_neighbors = False
     
     if baseline_mode == '0-shot':
         gpt_output_dirs = [
@@ -854,7 +864,7 @@ if __name__ == "__main__":
                 pretrained_corpus=pretrained_corpus,
                 cache_path=embeddable_samples_cache_path,
                 separate_words=separate_words,
-                n_neighbors=n_neighbors,
+                n_neighbors=args.n_neighbors,
                 weights=weights,
                 return_neighbors=return_neighbors,
                 debug=debug)

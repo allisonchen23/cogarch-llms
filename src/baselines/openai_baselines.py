@@ -448,6 +448,15 @@ def k_shot_baseline(gpt_outputs_csv_path,
         'accuracy': accuracy
     }
 
+    # Add prompt and predictions to df
+    if descriptions_prompt is not None:
+        gpt_outputs_df['description'] = gpt_outputs_df['description'].apply(
+            lambda x: descriptions_prompt + x
+        )
+    gpt_outputs_df['baseline_prediction'] = test_predictions
+    utils.write_file(gpt_outputs_df, os.path.join(save_dir, 'baseline_outputs.csv'), overwrite=True)
+    
+
     utils.informal_log(metrics_dict)
     utils.write_file(metrics_dict, os.path.join(save_dir, 'metrics.json'), overwrite=True)
     
@@ -481,8 +490,8 @@ if __name__ == "__main__":
     text_column = 'tags'
     embedding_model = 'text-embedding-ada-002'
     embedding_cache_path_template = os.path.join('baselines', embedding_model, 'cache', 'category{}_embedding_cache.pickle')
-    descriptions_prompt = 'An image can be described by these tags: '
-    # descriptions_prompt = None
+    # descriptions_prompt = 'An image can be described by these tags: '
+    descriptions_prompt = None
     debug = False
     return_neighbors = True
 
@@ -494,7 +503,7 @@ if __name__ == "__main__":
     n_neighbors = 3
     weights = 'uniform'
     distance_metric = 'minkowski'  # ['minkowski', 'cosine']
-    shuffle_train_seed = 0
+    shuffle_train_seed = None
 
     baseline_mode = 'k-shot' # ['0-shot', 'k-shot']
     assert baseline_mode in ['0-shot', 'k-shot']
