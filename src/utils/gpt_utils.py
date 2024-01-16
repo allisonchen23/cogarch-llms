@@ -1,4 +1,5 @@
 # import openai
+import base64
 import numpy as np
 from openai import OpenAI, AzureOpenAI
 import os
@@ -307,31 +308,9 @@ def get_embedding(string,
         return embeddings
     # return response.data[0].embedding
 
-# def calculate_similarity(s1,
-#                          s2, 
-#                          embedding_model):
-#     '''
-#     Given 2 strings, calculate cosine similarity of embeddings
-
-#     Arg(s):
-#         s1 : str
-#             string1 to embed
-#         s2 : str
-#             string2 to embed
-#         embedding_model : str
-#             name of embedding model
-
-#     Returns:
-#         float : cosine similarity
-#     '''
-
-#     e1 = get_embedding(
-#         string=s1,
-#         embedding_model=embedding_model
-#     )
-#     e2 = get_embedding(
-#         string=s2,
-#         embedding_model=embedding_model
-#     )
-
-#     return 1 - cosine(e1, e2)
+def encode_image(image_path):
+    '''
+    From https://platform.openai.com/docs/guides/vision
+    '''
+    with open(image_path, "rb") as image_file:
+        return base64.b64encode(image_file.read()).decode('utf-8')

@@ -450,3 +450,16 @@ def get_train_csv_path(gpt_outputs_csv_path):
         raise ValueError("Could not find training CSV in {}".format(train_csv_dir))
 
     return train_csv_path
+
+def get_image_path(file_name,
+                   data_dir='data/ILSVRC2012/train'):
+    '''
+    
+    '''
+    base = file_name.split('.')[0]
+    synset = base.split('_')[0]
+    path = os.path.join(data_dir, synset, file_name)
+    if os.path.exists(path):
+        return path
+    else:
+        raise ValueError("Could not find image at {}".format(path))

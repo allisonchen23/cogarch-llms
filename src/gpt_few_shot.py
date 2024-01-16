@@ -16,7 +16,7 @@ from tqdm import tqdm
 sys.path.insert(0, 'src')
 from utils.utils import ensure_dir, list_to_dict, read_file, read_lists, informal_log, read_pickle, write_file
 from utils import gpt_utils
-from utils.data_utils import filter_n_tags, get_data_split_dir, get_data_split, mask_label_in_description
+from utils.data_utils import filter_n_tags, get_data_split_dir, get_data_split, get_image_path, mask_label_in_description
 
 # Constants
 FAKE_CLASS_GPT_PATH = os.path.join('data', 'fake_words_gpt.txt')
@@ -418,6 +418,30 @@ def shuffle_tags_fn(df,
     df[text_column] = df[text_column].map(_shuffle)
     return df
         
+def encode_images(file_names,
+                  cache):
+    '''
+    Given list of image names and the cache, return list of encodings and updated cache
+
+    Arg(s):
+        file_names : list[str]
+        cache : dict[str : str]
+
+    Returns:
+        encodings, paths, cache
+    '''
+    paths = [get_image_path(file_name) for file_name in file_names]
+    encodings = []
+    for file_name, path in zip(file_names, paths):
+        if file_name in cache:
+            encodings.append(cache[file_name])
+        else:
+            encoding = gpt_utils.encode_image(path)
+            cache[file_name] = encoding
+            encodings.append(encoding)
+
+    return encodings, paths, cache
+
 def calculate_sleep_buffer(sample_prompts,
                            model,
                            max_tokens_per_min):
@@ -788,6 +812,9 @@ def k_shot_gpt_prompting(csv_path,
                          n_test=None,
                          seed=0,
                          n_attempts=3,
+                         # GPT-4V parameters
+                         gpt_4v=False,
+                         high_image_res=False,
                          experiment_id='',
                          overwrite=False,
                          debug=False,
@@ -900,6 +927,25 @@ def k_shot_gpt_prompting(csv_path,
     # train_df = train_df[~train_df['index'].isin(list(omit_train_idxs))]
     train_df = train_df.drop(omit_train_idxs, axis=0)    
     
+    '''
+    Load GPT-4V Encoding Caches
+    '''
+    if gpt_4v:
+        encoding_cache_dir = os.path.join(data_split_dir, 'base64_caches')
+        ensure_dir(encoding_cache_dir)
+        train_encoding_cache_path = os.path.join(encoding_cache_dir, 'train_cache.pickle')
+        test_encoding_cache_path = os.path.join(encoding_cache_dir, 'test_cache.pickle') # combine test and val
+
+        if os.path.exists(train_encoding_cache_path):
+            train_encoding_cache = read_file(train_encoding_cache_path)
+        else:
+            train_encoding_cache = {}
+        
+        if os.path.exists(test_encoding_cache_path):
+            test_encoding_cache = read_file(test_encoding_cache_path)
+        else:
+            test_encoding_cache = {}
+
 
     # Make save directory
     # String for masking labels
@@ -926,6 +972,7 @@ def k_shot_gpt_prompting(csv_path,
         '{}_shot'.format(k),
         # 'use_system',
         experiment_id,  # user defined additional strings
+        'gpt_4v_{}_res'.format('high' if high_image_res else 'low') if gpt_4v else '',
         dataset_id,  # name of CSV file
         '{}_column'.format(text_column),
         '{}_classes'.format(n_classes),
@@ -970,7 +1017,7 @@ def k_shot_gpt_prompting(csv_path,
     else:
         log_path = os.path.join(log_dir, '{}.txt'.format(datetime.now().strftime('%m%d%Y_%H%M%S')))
     informal_log("Created save directory at {}".format(save_dir), log_path)
-    informal_log("Data CSV path: {}".format(csv_path))
+    informal_log("Data CSV path: {}".format(csv_path), log_path)
 
     # Save unique classes in save_dir
     unique_classes_save_path = os.path.join(save_dir, 'classes.txt')
@@ -1097,6 +1144,32 @@ def k_shot_gpt_prompting(csv_path,
             k_shot_train_df = k_shot_train_df.sample(n=len(k_shot_train_df), replace=False, random_state=shuffle_train_seed)
         elif shuffle_train_seed < 0 and k > 0:
             k_shot_train_df = k_shot_train_df.sample(n=len(k_shot_train_df), replace=False, random_state=None)
+
+    # If GPT-4V, get encodings for k_shot_train_df and test_df images
+    if gpt_4v:
+        # Obtain encodings for train images
+        train_file_names = k_shot_train_df['filename'].to_list()
+        train_encodings, train_image_paths, train_encoding_cache = encode_images(
+            file_names=train_file_names,
+            cache=train_encoding_cache
+        )
+
+        assert len(train_encodings) == len(k_shot_train_df)
+        k_shot_train_df['image_path'] = train_image_paths
+
+        # Obtain encodings for test images
+        test_file_names = test_df['filename'].to_list()
+        test_encodings, test_image_paths, test_encoding_cache = encode_images(
+            file_names=test_file_names,
+            cache=test_encoding_cache
+        )
+        assert len(test_encodings) == len(test_df)
+        test_df['image_path'] = test_image_paths
+
+        # Update caches
+        write_file(train_encoding_cache, train_encoding_cache_path, overwrite=True)
+        write_file(test_encoding_cache, test_encoding_cache_path, overwrite=True)
+
 
     # Save train_df, test_df, and k_shot_train_df
     csv_save_dir = os.path.join(save_dir, 'csvs')

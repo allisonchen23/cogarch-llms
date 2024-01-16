@@ -76,6 +76,11 @@ if __name__ == "__main__":
     parser.add_argument('--gpt_model', type=str, default='gpt-35-allison',
         help="Name of GPT model. Choose from ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']")
     parser.add_argument('--region', type=str, default='australia-east', help='Region for GPT instance to use')
+    # GPT-4V
+    parser.add_argument('--gpt_4v', action='store_true', 
+        help='If set, utilize images')
+    parser.add_argument('--high_image_res', action='store_true',
+        help='If set, utilize high image resolution. Only used if args.gpt_4v is True')
     # Debugging related parameters
     parser.add_argument('--debug', action='store_true', help='If set, create debug directory')
     parser.add_argument('--no_gpt', action='store_true', help='If set, do not send OpenAI requests')
@@ -205,6 +210,9 @@ if __name__ == "__main__":
             save_frequency=save_frequency,
             n_test=n_test,
             seed=args.seed,
+            # GPT-4V
+            gpt_4v=args.gpt_4v,
+            high_image_res=args.high_image_res,
             experiment_id=experiment_id,
             overwrite=args.overwrite,
             debug=args.debug,
@@ -265,6 +273,9 @@ if __name__ == "__main__":
                     save_frequency=save_frequency,
                     n_test=n_test,
                     seed=args.seed,
+                    # GPT-4V
+                    gpt_4v=args.gpt_4v,
+                    high_image_res=args.high_image_res,
                     experiment_id=experiment_id,
                     overwrite=args.overwrite,
                     debug=args.debug,
