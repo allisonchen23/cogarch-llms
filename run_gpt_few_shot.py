@@ -13,7 +13,7 @@ GPT_DEPLOYMENTS = {
         'gpt-35-turbo',
         # 'gpt-35-turbo-16k', 
         'gpt-4', 
-        # 'gpt-4-32k', 
+        'gpt-4-32k', 
         # 'gpt-4-vision-preview'
         ]
 }
@@ -26,7 +26,8 @@ if __name__ == "__main__":
     parser.add_argument('--csv_path', type=str, required=True, help='Path to CSV')
     parser.add_argument('--k', type=int, default=3, help='Number of samples per class in prompting')
     parser.add_argument('--n_test', type=int, default=None, help='Number of samples to prompt GPT with')
-    
+    parser.add_argument('--use_val', action='store_true', help='If set, use validation instead of test set')
+
     parser.add_argument('--seed', type=int, default=0, help='Seed for reproducibility')
     parser.add_argument('--experiment_id', type=str, default='',
         help='String to add to save path if desired to have experiment IDs')
@@ -165,6 +166,7 @@ if __name__ == "__main__":
     elif args.mode == 'prompt':
         outputs_save_path = k_shot_gpt_prompting(
             csv_path=csv_path,
+            use_val=args.use_val,
             split_percents=split_percents,
             class_name_column=args.class_name_column,
             class_name_extraction_fn=class_name_extraction_fn,
@@ -224,6 +226,7 @@ if __name__ == "__main__":
                 # sleep_buffer = sleep_buffer_dict[args.gpt_model]
                 outputs_save_path = k_shot_gpt_prompting(
                     csv_path=csv_path,
+                    use_val=args.use_val,
                     split_percents=split_percents,
                     class_name_column=args.class_name_column,
                     class_name_extraction_fn=class_name_extraction_fn,
