@@ -16,7 +16,7 @@ from tqdm import tqdm
 sys.path.insert(0, 'src')
 from utils.utils import ensure_dir, list_to_dict, read_file, read_lists, informal_log, read_pickle, write_file
 from utils import gpt_utils
-from utils.data_utils import filter_n_tags, get_data_split_dir, get_data_split, mask_label_in_description
+from utils.data_utils import filter_n_tags, get_data_split_dir, get_data_split, get_image_path, mask_label_in_description
 
 # Constants
 FAKE_CLASS_GPT_PATH = os.path.join('data', 'fake_words_gpt.txt')
@@ -24,8 +24,11 @@ FAKE_CLASS_CUSTOM_PATH = os.path.join('data', 'fake_words_custom.txt')
 TOKEN_LIMITS = {
     'gpt-4': 20000,
     'gpt-4-32k': 60000,
-    'gpt-35-allison': 49000,
-    'gpt-35-16k-allison': 240000
+    # 'gpt-35-allison': 49000,
+    'gpt-35-turbo': 49000,
+    # 'gpt-35-16k-allison': 240000,
+    'gpt-4-vision-preview': 10000,
+    'gpt-4-1106-preview': 80000
 }
 
 
@@ -98,8 +101,79 @@ def get_k_samples(df,
 Functions for converting train and test DataFrames into GPT prompts
 '''
 
+def make_instructions(gpt_4v,
+                      k,
+                      class_list,
+                      train_samples_df,
+                      class_name_column,
+                      label_dictionary,
+                      n_test_batch,
+                      response_type,
+                      do_mask_label_in_description,
+                      prompt_none):
+    n_classes = len(class_list)
+
+    if k == 0:
+        if gpt_4v:
+            instructions = 'You will be shown images from one of the following {} categories: {}. '.format(
+                n_classes, class_list)
+            instructions += "When given an image, respond with the most probable category label exactly as it appeared in the list above. "
+        else:
+            instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
+                n_classes, class_list)
+            instructions += "When given a description, respond with the most probable category label exactly as it appeared in the list above. "
+        
+        instructions += "If you are unsure, output the word 'None'."
+        
+        strings = [instructions]
+        roles = ['system']
+    
+    elif k > 0:
+        # Assert same number of samples per class
+        for class_name in label_dictionary.keys():
+            n_rows = len(train_samples_df[train_samples_df[class_name_column] == class_name])
+            if n_rows != k:
+                raise AssertionError("Class {} has {} rows. Expected {}".format(class_name, n_rows, k))
+
+        strings = []
+        roles = []
+        # Build instructions
+        if gpt_4v:
+            instructions = 'You will be shown images and their correct class labels in one of the following {} categories: {}. '.format(
+                n_classes, class_list) 
+            # if do_mask_label_in_description:
+            #     instructions += "Instances of the true class name in the description will be replaced with the word '[OMIT]'. "
+            if n_test_batch is None:
+                if response_type == 'prediction':
+                    instructions += 'When presented with a new image, predict the most probable category label exactly as it appeared in the list above. '
+                elif response_type == 'probability_array':
+                    raise ValueError("Response type {} no longer supported".format(response_type))
+            else:
+                instructions += "Images will be numbered and separated by new lines. When given a set of new images, respond with the most probable class label for each image, numbering the responses and separating them by a new line. Write the appropriate class label exactly how it appears in the list above. "
+        else:
+            instructions = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} categories: {}. '.format(
+                n_classes, class_list) 
+            if do_mask_label_in_description:
+                instructions += "Instances of the true class name in the description will be replaced with the word '[OMIT]'. "
+            if n_test_batch is None:
+                if response_type == 'prediction':
+                    instructions += 'When presented with a new image description, predict the most probable category label exactly as it appeared in the list above. '
+                elif response_type == 'probability_array':
+                    raise ValueError("Response type {} no longer supported".format(response_type))
+            else:
+                instructions += "Descriptions will be numbered and separated by new lines. When given a set of new descriptions, respond with the most probable class label for each description, numbering the responses and separating them by a new line. Write the appropriate class label exactly how it appears in the list above. "
+            
+        if prompt_none:
+            instructions += "If you are unsure, output the word 'None' in place of the category name."
+        # Append instructions
+        strings.append(instructions)
+        roles.append('system')
+
+    return strings, roles
+    
 def _make_multi_class_train_prompt(train_samples_df, 
                                    label_dictionary,
+                                   gpt_4v,
                                    response_type,
                                    class_name_column,
                                    n_test_batch=None,
@@ -147,81 +221,322 @@ def _make_multi_class_train_prompt(train_samples_df,
             rng = np.random.RandomState(shuffle_class_list_seed)
         rng.shuffle(class_list)
 
-    if k == 0:
-        instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
-            n_classes, class_list)
-        instructions += "When given a description, respond with the most probable category label exactly as it appeared in the list above. If you are unsure, output the word 'None'."
-        
-        strings = [instructions]
-        roles = ['system']
-    
-    elif k > 0:
-        # Assert same number of samples per class
-        for class_name in label_dictionary.keys():
-            n_rows = len(train_samples_df[train_samples_df[class_name_column] == class_name])
-            if n_rows != k:
-                raise AssertionError("Class {} has {} rows. Expected {}".format(class_name, n_rows, k))
+    strings, roles = make_instructions(
+        gpt_4v=gpt_4v,
+        k=k,
+        class_list=class_list,
+        train_samples_df=train_samples_df,
+        class_name_column=class_name_column,
+        label_dictionary=label_dictionary,
+        n_test_batch=n_test_batch,
+        response_type=response_type,
+        do_mask_label_in_description=do_mask_label_in_description,
+        prompt_none=prompt_none
+    )
 
-        strings = []
-        roles = []
-        # Build instructions
-        instructions = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} categories: {}. '.format(
-            n_classes, class_list) 
-        if do_mask_label_in_description:
-            instructions += "Instances of the true class name in the description will be replaced with the word '[OMIT]'. "
-        if n_test_batch is None:
-            if response_type == 'prediction':
-                instructions += 'When presented with a new image description, predict the most probable category label exactly as it appeared in the list above. '
-            elif response_type == 'probability_array':
-                raise ValueError("Response type {} no longer supported".format(response_type))
-        else:
-            instructions += "Descriptions will be numbered and separated by new lines. When given a set of new descriptions, respond with the most probable class label for each description, numbering the responses and separating them by a new line. Write the appropriate class label exactly how it appears in the list above. "
-            
-        if prompt_none:
-            instructions += "If you are unsure, output the word 'None' in place of the category name."
-        # Append instructions
-        strings.append(instructions)
-        roles.append('system')
-
+    if k > 0:
         # Add training samples (in order that they are in train_samples_df). If shuffling desired, done outside this function
         if n_test_batch is None:
             '''
             Add each sample and label in training as separate texts
             '''
-            for _, row in train_samples_df.iterrows():
-                description = 'Description: {}'.format(row[text_column])
-                class_name = row[class_name_column]
-                strings.append(description)
-                roles.append('user')
-                # Add the (masked) class label
-                strings.append(label_dictionary[class_name])
-                roles.append('assistant')
+            if gpt_4v:
+                for _, row in train_samples_df.iterrows():
+                    filename = row['filename']
+                    class_name = row[class_name_column]
+                    description = [
+                        'Image: ',
+                        filename
+                    ]
+                    strings.append(description)
+                    roles.append('user')
+
+                    strings.append(label_dictionary[class_name])
+                    roles.append('assistant')
+            else:
+                for _, row in train_samples_df.iterrows():
+                    description = 'Description: {}'.format(row[text_column])
+                    class_name = row[class_name_column]
+                    strings.append(description)
+                    roles.append('user')
+                    # Add the (masked) class label
+                    strings.append(label_dictionary[class_name])
+                    roles.append('assistant')
         else:
             '''
             Put all descriptions in one string and all labels in one string
             '''
-            train_descriptions_string = ''
-            train_labels_string = ''
-            # sample_count = 1
-            for sample_count, (row_idx, row) in enumerate(train_samples_df.iterrows()):
-                description = '{}: {}'.format(sample_count + 1, row[text_column])
-                class_name = '{}: {}'.format(
-                    sample_count + 1,
-                    row[class_name_column])
+            if gpt_4v:
+                train_descriptions = [] # list[str]
+                train_labels_string = ''
+                for sample_count, (_, row) in enumerate(train_samples_df.iterrows()):
+                    filename = row['filename']
+                    description = [
+                        '{}: '.format(sample_count + 1),
+                        filename
+                    ]
+                    # description = '{}: {}'.format(sample_count + 1, row[text_column])
+                    class_name = '{}: {}'.format(
+                        sample_count + 1,
+                        row[class_name_column])
 
-                train_descriptions_string += description
-                train_labels_string += class_name 
-                # If not the last sample, separate entries by new lines
-                if sample_count < n_train_samples - 1:
-                    train_descriptions_string += '\n'
-                    train_labels_string += '\n'
-            strings += [train_descriptions_string, train_labels_string]
-            roles += ['user', 'assistant']
+                    # train_descriptions_string += description
+                    train_descriptions += description
+                    train_labels_string += class_name 
+                    # If not the last sample, separate entries by new lines
+                    if sample_count < n_train_samples - 1:
+                        # train_descriptions_string += '\n'
+                        train_labels_string += '\n'
+                strings += [train_descriptions, train_labels_string]
+                roles += ['user', 'assistant']
+            else:
+                train_descriptions_string = ''
+                train_labels_string = ''
+                # sample_count = 1
+                for sample_count, (row_idx, row) in enumerate(train_samples_df.iterrows()):
+                    description = '{}: {}'.format(sample_count + 1, row[text_column])
+                    class_name = '{}: {}'.format(
+                        sample_count + 1,
+                        row[class_name_column])
+
+                    train_descriptions_string += description
+                    train_labels_string += class_name 
+                    # If not the last sample, separate entries by new lines
+                    if sample_count < n_train_samples - 1:
+                        train_descriptions_string += '\n'
+                        train_labels_string += '\n'
+                strings += [train_descriptions_string, train_labels_string]
+                roles += ['user', 'assistant']
         
     return strings, roles
+    
+def _make_multi_class_test_prompts(train_strings, 
+                                   train_roles,
+                                   train_samples_df,
+                                   test_samples_df,
+                                   text_column,
+                                   gpt_4v,
+                                   n_test,
+                                   n_test_batch,
+                                   ):
+    test_role = 'user'
+
+    test_prompts = []
+    test_roless = []
+    test_sample_idxss = []
+    if n_test_batch is None:
+        for _, test_sample in test_samples_df.iterrows():
+
+            if gpt_4v:
+                filename = test_sample['filename']
+                test_prompt = train_strings + [[
+                    'Image: ', filename
+                ]]
+                # test_roles = train_roles + [test_role]
+
+                # test_prompts.append(test_prompt)
+                # test_roless.append(test_roles)
+            else:
+            # for _, test_sample in test_samples_df.iterrows():
+                test_prompt = train_strings + ['Description: {}'.format(test_sample[text_column])]
+            
+            test_roles = train_roles + [test_role]
+            # Append to list of prompts per test sample
+            test_prompts.append(test_prompt)
+            test_roless.append(test_roles)
+            test_sample_idxss.append(test_sample['index'])
+    else:
+        # Calculate number of batches
+        n_training = len(train_samples_df)
+        # n_test = len(test_samples_df)
+        n_batches = n_test // n_test_batch
+        if n_test % n_test_batch != 0:
+            n_batches += 1
+
+        for batch_idx in range(n_batches):
+            start_idx = batch_idx * n_test_batch
+            end_idx = start_idx + n_test_batch
+            batch_rows = test_samples_df.iloc[start_idx:end_idx]
+            # Get descriptions, prepend the testing number to the front in same format as training
+
+            if gpt_4v:
+                test_filenames = batch_rows['filename'].to_list()
+                test_string = []
+                for i, filename in enumerate(test_filenames):
+                    test_string.append('{}: '.format(n_training + i + 1))
+                    # test_string.append('{}: '.format(i + 1))
+                    test_string.append(filename)
+                # batch_prompt = train_strings + [test_strings]
+                # test_strings = ['{}: '.format(n_training + i + 1),]
+            else:
+                test_strings = batch_rows[text_column].to_list()
+                test_strings = ['{}: {}'.format(n_training + i + 1, string) for i, string in enumerate(test_strings)]
+                # test_strings = ['{}: {}'.format(i + 1, string) for i, string in enumerate(test_strings)]
+
+                # Concatenate using new lines
+                test_string = '\n'.join(test_strings)
+            
+            batch_prompt = train_strings + [test_string]
+            test_prompts.append(batch_prompt)
+
+            # Get roles
+            batch_roles = train_roles + [test_role]
+            test_roless.append(batch_roles)
+
+            # Get sample idxs
+            batch_sample_idxs = batch_rows['index'].to_list()
+            test_sample_idxss.append(batch_sample_idxs)
+    return test_prompts, test_roless, test_sample_idxss
+
+# def _make_multi_class_train_prompt(train_samples_df, 
+#                                    label_dictionary,
+#                                    gpt_4v,
+#                                    response_type,
+#                                    class_name_column,
+#                                    n_test_batch=None,
+#                                    prompt_none=True,
+#                                    text_column='description',
+#                                    shuffle_class_list_seed=None,
+#                                    do_mask_label_in_description=False):
+#     '''
+#     Given a DataFrame of k training samples for each class, craft a training prompt for LLM
+
+#     Arg(s):
+#         train_samples_df : pd.DataFrame
+#             training samples for each class
+#         label_dictionary : dict[str : str]
+#             mapping between true and masked label
+#         response_type : str
+#             'prediction' or 'probability_array' (latter not supported)
+#         class_name_column : str
+#             name of column containing class names
+#         n_test_batch : int or None
+#             batch size of testing samples
+#         prompt_none : bool
+#             whether to tell GPT to output 'None' if not sure
+#         text_column : str
+#             name of column to find text/tags
+#         shuffle_class_list_seed : None or int
+#             seed for shuffling order of classes presented. None means no shuffle, alpha order
+#         do_mask_label_in_description : bool
+#             whether or not to mask occurrences of the label in the description
+
+#     Returns:
+#         (strings, roles) : (list[str], list[str])
+#             List of each texts and roles making up the training prompt
+#     '''
+#     n_classes = len(label_dictionary)
+#     n_train_samples = len(train_samples_df)
+#     k = n_train_samples / n_classes
+
+#     # Shuffle list of classes if desired
+#     class_list = list(label_dictionary.values())
+#     if type(shuffle_class_list_seed) == int:
+#         if shuffle_class_list_seed < 0:
+#             rng = np.random.RandomState(None)
+#         else:
+#             rng = np.random.RandomState(shuffle_class_list_seed)
+#         rng.shuffle(class_list)
+
+#     if k == 0:
+#         if gpt_4v:
+#             instructions = 'You will be shown images from one of the following {} categories: {}. '.format(
+#                 n_classes, class_list)
+#             instructions += "When given an image, respond with the most probable category label exactly as it appeared in the list above. "
+#         else:
+#             instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
+#                 n_classes, class_list)
+#             instructions += "When given a description, respond with the most probable category label exactly as it appeared in the list above. "
+        
+#         instructions += "If you are unsure, output the word 'None'."
+        
+#         strings = [instructions]
+#         roles = ['system']
+    
+#     elif k > 0:
+#         # Assert same number of samples per class
+#         for class_name in label_dictionary.keys():
+#             n_rows = len(train_samples_df[train_samples_df[class_name_column] == class_name])
+#             if n_rows != k:
+#                 raise AssertionError("Class {} has {} rows. Expected {}".format(class_name, n_rows, k))
+
+#         strings = []
+#         roles = []
+#         # Build instructions
+#         if gpt_4v:
+#             instructions = 'You will be shown images and their correct class labels in one of the following {} categories: {}. '.format(
+#                 n_classes, class_list) 
+#             # if do_mask_label_in_description:
+#             #     instructions += "Instances of the true class name in the description will be replaced with the word '[OMIT]'. "
+#             if n_test_batch is None:
+#                 if response_type == 'prediction':
+#                     instructions += 'When presented with a new image, predict the most probable category label exactly as it appeared in the list above. '
+#                 elif response_type == 'probability_array':
+#                     raise ValueError("Response type {} no longer supported".format(response_type))
+#             else:
+#                 instructions += "Images will be numbered and separated by new lines. When given a set of new images, respond with the most probable class label for each image, numbering the responses and separating them by a new line. Write the appropriate class label exactly how it appears in the list above. "
+#         else:
+#             instructions = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} categories: {}. '.format(
+#                 n_classes, class_list) 
+#             if do_mask_label_in_description:
+#                 instructions += "Instances of the true class name in the description will be replaced with the word '[OMIT]'. "
+#             if n_test_batch is None:
+#                 if response_type == 'prediction':
+#                     instructions += 'When presented with a new image description, predict the most probable category label exactly as it appeared in the list above. '
+#                 elif response_type == 'probability_array':
+#                     raise ValueError("Response type {} no longer supported".format(response_type))
+#             else:
+#                 instructions += "Descriptions will be numbered and separated by new lines. When given a set of new descriptions, respond with the most probable class label for each description, numbering the responses and separating them by a new line. Write the appropriate class label exactly how it appears in the list above. "
+            
+#         if prompt_none:
+#             instructions += "If you are unsure, output the word 'None' in place of the category name."
+#         # Append instructions
+#         strings.append(instructions)
+#         roles.append('system')
+
+#         # Add training samples (in order that they are in train_samples_df). If shuffling desired, done outside this function
+#         if n_test_batch is None:
+#             '''
+#             Add each sample and label in training as separate texts
+#             '''
+#             # if gpt_4v:
+#             # else:
+
+#             for _, row in train_samples_df.iterrows():
+#                 description = 'Description: {}'.format(row[text_column])
+#                 class_name = row[class_name_column]
+#                 strings.append(description)
+#                 roles.append('user')
+#                 # Add the (masked) class label
+#                 strings.append(label_dictionary[class_name])
+#                 roles.append('assistant')
+#         else:
+#             '''
+#             Put all descriptions in one string and all labels in one string
+#             '''
+#             train_descriptions_string = ''
+#             train_labels_string = ''
+#             # sample_count = 1
+#             for sample_count, (row_idx, row) in enumerate(train_samples_df.iterrows()):
+#                 description = '{}: {}'.format(sample_count + 1, row[text_column])
+#                 class_name = '{}: {}'.format(
+#                     sample_count + 1,
+#                     row[class_name_column])
+
+#                 train_descriptions_string += description
+#                 train_labels_string += class_name 
+#                 # If not the last sample, separate entries by new lines
+#                 if sample_count < n_train_samples - 1:
+#                     train_descriptions_string += '\n'
+#                     train_labels_string += '\n'
+#             strings += [train_descriptions_string, train_labels_string]
+#             roles += ['user', 'assistant']
+        
+#     return strings, roles
 
 def _make_multi_class_prompt(train_samples_df,
                              test_samples_df,
+                             gpt_4v,
                              label_dictionary,
                              class_name_column,
                              n_test,
@@ -239,6 +554,8 @@ def _make_multi_class_prompt(train_samples_df,
             DataFrame with all the samples used for training
         test_samples_df : pd.DataFrame
             DataFrame with test samples to evaluate LLM on
+        gpt_4v : bool
+            Whether or not we use GPT-4V with images
         class_name_column : str
             name of column with class names
         response_type : str
@@ -253,6 +570,7 @@ def _make_multi_class_prompt(train_samples_df,
     train_strings, train_roles = _make_multi_class_train_prompt(
         train_samples_df, 
         label_dictionary=label_dictionary,
+        gpt_4v=gpt_4v,
         response_type=response_type,
         class_name_column=class_name_column,
         n_test_batch=n_test_batch,
@@ -261,51 +579,61 @@ def _make_multi_class_prompt(train_samples_df,
         shuffle_class_list_seed=shuffle_class_list_seed,
         do_mask_label_in_description=do_mask_label_in_description)
     
-    test_role = 'user'
+    test_prompts, test_roless, test_sample_idxss = _make_multi_class_test_prompts(
+        train_strings=train_strings, 
+        train_roles=train_roles,
+        train_samples_df=train_samples_df,
+        test_samples_df=test_samples_df,
+        text_column=text_column,
+        gpt_4v=gpt_4v,
+        n_test=n_test,
+        n_test_batch=n_test_batch)
+    # test_role = 'user'
 
-    test_prompts = []
-    test_roless = []
-    test_sample_idxss = []
-    if n_test_batch is None:
-        for test_idx, test_sample in test_samples_df.iterrows():
-            test_prompt = train_strings + ['Description: {}'.format(test_sample[text_column])]
-            test_roles = train_roles + [test_role]
-            test_prompts.append(test_prompt)
-            test_roless.append(test_roles)
-            test_sample_idxss.append(test_sample['index'])
-    else:
-        # Calculate number of batches
-        n_training = len(train_samples_df)
-        # n_test = len(test_samples_df)
-        n_batches = n_test // n_test_batch
-        if n_test % n_test_batch != 0:
-            n_batches += 1
+    # test_prompts = []
+    # test_roless = []
+    # test_sample_idxss = []
+    # if n_test_batch is None:
+    #     for test_idx, test_sample in test_samples_df.iterrows():
+    #         test_prompt = train_strings + ['Description: {}'.format(test_sample[text_column])]
+    #         test_roles = train_roles + [test_role]
+    #         test_prompts.append(test_prompt)
+    #         test_roless.append(test_roles)
+    #         test_sample_idxss.append(test_sample['index'])
+    # else:
+    #     # Calculate number of batches
+    #     n_training = len(train_samples_df)
+    #     # n_test = len(test_samples_df)
+    #     n_batches = n_test // n_test_batch
+    #     if n_test % n_test_batch != 0:
+    #         n_batches += 1
 
-        for batch_idx in range(n_batches):
-            start_idx = batch_idx * n_test_batch
-            end_idx = start_idx + n_test_batch
-            batch_rows = test_samples_df.iloc[start_idx:end_idx]
-            # Get descriptions, prepend the testing number to the front in same format as training
-            test_strings = batch_rows[text_column].to_list()
-            test_strings = ['{}: {}'.format(n_training + i + 1, string) for i, string in enumerate(test_strings)]
-            # Concatenate using new lines
-            test_string = '\n'.join(test_strings)
-            batch_prompt = train_strings + [test_string]
-            test_prompts.append(batch_prompt)
+    #     for batch_idx in range(n_batches):
+    #         start_idx = batch_idx * n_test_batch
+    #         end_idx = start_idx + n_test_batch
+    #         batch_rows = test_samples_df.iloc[start_idx:end_idx]
+    #         # Get descriptions, prepend the testing number to the front in same format as training
+    #         test_strings = batch_rows[text_column].to_list()
+    #         test_strings = ['{}: {}'.format(n_training + i + 1, string) for i, string in enumerate(test_strings)]
+    #         # Concatenate using new lines
+    #         test_string = '\n'.join(test_strings)
+    #         batch_prompt = train_strings + [test_string]
+    #         test_prompts.append(batch_prompt)
 
-            # Get roles
-            batch_roles = train_roles + [test_role]
-            test_roless.append(batch_roles)
+    #         # Get roles
+    #         batch_roles = train_roles + [test_role]
+    #         test_roless.append(batch_roles)
 
-            # Get sample idxs
-            batch_sample_idxs = batch_rows['index'].to_list()
-            test_sample_idxss.append(batch_sample_idxs)
+    #         # Get sample idxs
+    #         batch_sample_idxs = batch_rows['index'].to_list()
+    #         test_sample_idxss.append(batch_sample_idxs)
 
     return test_prompts, test_roless, test_sample_idxss
 
 def make_gpt_prompts(train_samples_df,
                      test_samples_df,
                      label_dictionary,
+                     gpt_4v,
                      prompt_mode,
                      class_name_column,
                      n_test,
@@ -330,6 +658,9 @@ def make_gpt_prompts(train_samples_df,
             Denotes if asking GPT for predicted class or a probability array. Only applicable for multi_class prompt_mode
 
     Returns:
+        test_prompts : list[list[str]] or list[list[list[str]]] if gpt_4v is True
+        test_roles : list[list[str]]
+        test_sample_idxss : list[int]
         list :
             same length as test_samples_df
     '''
@@ -343,6 +674,7 @@ def make_gpt_prompts(train_samples_df,
         test_prompts, test_roles, test_sample_idxss = _make_multi_class_prompt(
             train_samples_df,
             test_samples_df,
+            gpt_4v=gpt_4v,
             label_dictionary=label_dictionary,
             class_name_column=class_name_column,
             n_test=n_test,
@@ -418,15 +750,40 @@ def shuffle_tags_fn(df,
     df[text_column] = df[text_column].map(_shuffle)
     return df
         
-def calculate_sleep_buffer(sample_prompts,
+def encode_images(file_names,
+                  cache):
+    '''
+    Given list of image names and the cache, return list of encodings and updated cache
+
+    Arg(s):
+        file_names : list[str]
+        cache : dict[str : str]
+
+    Returns:
+        encodings, paths, cache
+    '''
+    paths = [get_image_path(file_name) for file_name in file_names]
+    encodings = []
+    for file_name, path in zip(file_names, paths):
+        if file_name in cache:
+            encodings.append(cache[file_name])
+        else:
+            encoding = gpt_utils.encode_image(path)
+            cache[file_name] = encoding
+            encodings.append(encoding)
+
+    return encodings, paths, cache
+
+def calculate_sleep_buffer(sample_messages,
                            model,
-                           max_tokens_per_min):
+                           max_tokens_per_min,
+                           high_image_res):
     '''
     Given sample prompts and the maximum tokens per limit, calculate approximate minimum sleep buffer
 
     Arg(s):
-        sample_prompts : dict[str : list[str]]
-            key prompts using 'prompts'
+        sample_prompts : list[list[JSON]]
+            list of message payloads
         model : str
             name of model
         max_tokens_per_min : int
@@ -437,18 +794,20 @@ def calculate_sleep_buffer(sample_prompts,
     '''
 
     n_tokens_per_prompt = []
-    for prompt in sample_prompts:
-        n_tokens = gpt_utils.count_messages_tokens(
-            contents=prompt,
-            model='gpt-35-turbo-' if 'gpt-35' in model else model
+    for message in sample_messages:
+        n_tokens = gpt_utils.count_messages_token(
+            message=message,
+            model='gpt-35-turbo-' if 'gpt-35' in model else model,
+            high_image_res=high_image_res
         )
         n_tokens_per_prompt.append(n_tokens)
-    mean_tokens_per_prompt = np.max(n_tokens_per_prompt) * 2.25 # multiply by 1.75 for buffer
+    mean_tokens_per_prompt = np.max(n_tokens_per_prompt) * 1.75 # multiply by 1.75 for buffer
 
     sleep_buffer = max(0.1, mean_tokens_per_prompt / max_tokens_per_min) # Minimum sleep buffer of 0.1 seconds
     return sleep_buffer
 
 def run_single_sample(test_sample_prompt,
+                      message,
                       test_role_list,
                       test_description,
                       sample_idx,
@@ -456,6 +815,10 @@ def run_single_sample(test_sample_prompt,
                       step_idx,
                       counter,
                       n_test,
+                    #   # GPT-4V,
+                    #   gpt_4v,
+                    #   high_image_res,
+                    #   base64_encoding_cache,
                       # Label related
                       class_name_column,
                       label_dictionary,
@@ -468,8 +831,10 @@ def run_single_sample(test_sample_prompt,
                       n_attempts,
                       openai_client,
                       temperature,
+                      max_tokens_response,
                       sleep_buffer,
                       # Logging
+                      save_dir,
                       log_path,
                       log_frequency):
     '''
@@ -520,12 +885,22 @@ def run_single_sample(test_sample_prompt,
             raise ValueError("{} gpt prompt mode no longer supported".format(gpt_prompt_mode))
         elif gpt_prompt_mode == 'multi_class':
             # Each test_sample_prompt is a string
-            assert type(test_sample_prompt) == list
-            message = gpt_utils.build_messages(
-                    strings=test_sample_prompt,
-                    roles=test_role_list,
-                    gpt_model=gpt_model)
-
+            # assert type(test_sample_prompt) == list
+            # if gpt_4v:
+            #     message = gpt_utils.build_messages_4v(
+            #         contents=test_sample_prompt,
+            #         roles=test_role_list,
+            #         encoding_cache=base64_encoding_cache
+            #     )
+            # else:
+            #     message = gpt_utils.build_messages(
+            #             strings=test_sample_prompt,
+            #             roles=test_role_list,
+            #             gpt_model=gpt_model)
+            # # Save sample_prompt's corresponding message to disk
+            # if step_idx == 0:
+            #     sample_message_save_path = os.path.join(save_dir, 'sample_test_payload.json')
+            #     write_file(message, sample_message_save_path)
             if no_gpt:
                 prediction = 'N/A'
             else:
@@ -537,6 +912,7 @@ def run_single_sample(test_sample_prompt,
                         client=openai_client,
                         model=gpt_model,
                         temperature=temperature,
+                        max_tokens=max_tokens_response,
                         retry_timeout=30,
                         log_path=log_path
                     )
@@ -573,8 +949,8 @@ def run_single_sample(test_sample_prompt,
             raise ValueError("Prompt mode {} not supported.".format(gpt_prompt_mode))
     return outputs_dictionary, omit_idxs
 
-def extract_batched_predictions(response,
-                                gpt_model,
+def extract_batched_predictions(response_string,
+                                # gpt_model,
                                 prompt):
     '''
 
@@ -589,23 +965,23 @@ def extract_batched_predictions(response,
     # Extract just the test descriptions and convert to list
     descriptions = prompt[-1].split('\n')
 
-    predictions = gpt_utils.get_response_strings(
-        response=response,
-        gpt_model=gpt_model)[0]
+    # predictions = gpt_utils.get_response_strings(
+    #     response=response,
+    #     gpt_model=gpt_model)[0]
     # Make sure all are lowercase
-    predictions.lower()
+    response_string.lower()
     # Split by new lines
-    predictions = predictions.split('\n')
+    responses = response_string.split('\n')
 
     # Remove the numbering in front and turn any spaces -> _
     predictions_dictionary = {}
-    for idx, prediction in enumerate(predictions):
+    for idx, response in enumerate(responses):
         try:
-            num, prediction = prediction.split(': ')
+            num, prediction = response.split(': ')
         except: # Bad formatting from GPT
             # Check if the number of predictions corresponds with the number of descriptions.
             # If so, manually correct the numbering, otherwise, not much we can do
-            if len(predictions) == len(descriptions):
+            if len(responses) == len(descriptions):
                 corresponding_description = descriptions[idx]
                 num = corresponding_description.split(': ')[0]
             else:
@@ -623,10 +999,12 @@ def extract_batched_predictions(response,
         if num in predictions_dictionary:
             processed_predictions.append(predictions_dictionary[num])
         else:
-            processed_predictions.append('None')
+            processed_predictions.append(response_string)  # Append the whole darn response?
+            # processed_predictions.append('None')
     return processed_predictions
 
 def run_batched_samples(test_sample_prompt,
+                        message,
                         test_role_list,
                         test_descriptions,
                         sample_idxs,  # A list of integers corresponding to sample idxs of the saved test_split.csv file
@@ -635,6 +1013,10 @@ def run_batched_samples(test_sample_prompt,
                         step_idx,
                         counter,
                         n_test,
+                        # GPT-4V,
+                        # gpt_4v,
+                        # high_image_res,
+                        # base64_encoding_cache,
                         # Label related
                         class_name_column,
                         label_dictionary,
@@ -648,7 +1030,9 @@ def run_batched_samples(test_sample_prompt,
                         openai_client,
                         temperature,
                         sleep_buffer,
+                        max_tokens_response,
                         # Logging
+                        save_dir,
                         log_path,
                         log_frequency):
     # Get true test labels for batch and check indices are same as descriptions
@@ -688,15 +1072,37 @@ def run_batched_samples(test_sample_prompt,
                 description
             ), log_path)
 
+        # This print statement is here for easier looking at the batching outputs
+        informal_log("Recap Step {}/{}: Testing sample idxs {}".format(
+            step_idx + 1,
+            n_batches,
+            sample_idxs
+        ), log_path)
+
     if gpt_prompt_mode == 'multi_class':
         if no_gpt:
             predictions = ['N/A' for _ in range(len(sample_idxs))]
+            response_string = None
         else:
             assert type(test_sample_prompt) == list
-            message = gpt_utils.build_messages(
-                strings=test_sample_prompt,
-                roles=test_role_list,
-                gpt_model=gpt_model)
+
+            # Convert prompt and roles lists -> message payload
+            # if gpt_4v:
+            #     message = gpt_utils.build_message_4v(
+            #         contents=test_sample_prompt,
+            #         roles=test_role_list,
+            #         encoding_cache=base64_encoding_cache
+            #     )
+            # else:
+            #     message = gpt_utils.build_messages(
+            #         strings=test_sample_prompt,
+            #         roles=test_role_list,
+            #         gpt_model=gpt_model)
+            
+            # if step_idx == 0:
+            #     sample_message_save_path = os.path.join(save_dir, 'sample_test_payload.json')
+            #     write_file(message, sample_message_save_path)
+            
             try:
                 response = gpt_utils.submit_request_multi_tries(
                     n_attempts=n_attempts,
@@ -704,6 +1110,7 @@ def run_batched_samples(test_sample_prompt,
                         client=openai_client,
                         model=gpt_model,
                         temperature=temperature,
+                        max_tokens=max_tokens_response,
                         retry_timeout=30,
                         log_path=log_path
                     )
@@ -722,9 +1129,13 @@ def run_batched_samples(test_sample_prompt,
                 return e
             time.sleep(sleep_buffer)
 
-            predictions = extract_batched_predictions(
+            response_string = gpt_utils.get_response_strings(
                 response=response,
-                gpt_model=gpt_model,
+                gpt_model=gpt_model)[0]
+            
+            predictions = extract_batched_predictions(
+                response_string=response_string,
+                # gpt_model=gpt_model,
                 prompt=test_sample_prompt)
             # assert len(predictions) == len(sample_idxs)
 
@@ -745,7 +1156,7 @@ def run_batched_samples(test_sample_prompt,
     else:
         raise ValueError("{} gpt prompt mode not supported".format(gpt_prompt_mode))
     
-    return outputs_dictionary, omit_idxs
+    return outputs_dictionary, omit_idxs, response_string
 
 def k_shot_gpt_prompting(csv_path,
                          split_percents,
@@ -776,7 +1187,8 @@ def k_shot_gpt_prompting(csv_path,
                          shuffle_class_list_seed,
                          shuffle_tags_seed,
                          shuffle_train_seed,
-                         shuffle_test_mode,
+                        #  shuffle_test_mode,
+                         shuffle_test_seed,
                          # GPT parameters
                          azure,
                          region,
@@ -788,6 +1200,9 @@ def k_shot_gpt_prompting(csv_path,
                          n_test=None,
                          seed=0,
                          n_attempts=3,
+                         # GPT-4V parameters
+                         gpt_4v=False,
+                         high_image_res=False,
                          experiment_id='',
                          overwrite=False,
                          debug=False,
@@ -899,7 +1314,7 @@ def k_shot_gpt_prompting(csv_path,
     # Drop elements from train_df that should be omitted
     # train_df = train_df[~train_df['index'].isin(list(omit_train_idxs))]
     train_df = train_df.drop(omit_train_idxs, axis=0)    
-    
+
 
     # Make save directory
     # String for masking labels
@@ -920,6 +1335,11 @@ def k_shot_gpt_prompting(csv_path,
 
     if no_gpt:
         experiment_id = os.path.join(experiment_id, 'no_gpt')
+    
+    if gpt_4v:
+        model_str = 'gpt-4v_{}_res'.format('high' if high_image_res else 'low')
+    else:
+        model_str = gpt_model
 
     save_dir = os.path.join(
         'saved' if not use_val else 'saved_val',
@@ -937,11 +1357,12 @@ def k_shot_gpt_prompting(csv_path,
         'subset_n_tags_{}_seed_{}'.format(subset_n_tags, seed_string(subset_n_tags_seed)),
         fake_label_str,  # mask_none, mask_numeric, mask_upper, mask_lower, mask_custom
         'mask_label_{}'.format(mask_string if do_mask_label_in_description else None),
-        gpt_model, # gpt-35-allison, gpt-35-instruct-allison, gpt-4
+        model_str, # gpt-35-allison, gpt-35-instruct-allison, gpt-4, or 
         'sample_k_{}'.format('{}_{}'.format(random_sample_k_mode, random_sample_k_seed) if random_sample_k_mode == 'seed' else random_sample_k_mode),
         'shuffle_train_seed_{}'.format(seed_string(shuffle_train_seed)),
         'shuffle_class_list_{}'.format(seed_string(shuffle_class_list_seed)),
         'shuffle_tags_{}'.format(seed_string(shuffle_tags_seed)),
+        'shuffle_test_seed_{}'.format(seed_string(shuffle_test_seed)),
         # gpt_prompt_mode,  # single_class, multi_class
         # description_mode,  # 'combined', 'separate'
         # gpt_response_type,  # prediction, probability_array
@@ -970,7 +1391,7 @@ def k_shot_gpt_prompting(csv_path,
     else:
         log_path = os.path.join(log_dir, '{}.txt'.format(datetime.now().strftime('%m%d%Y_%H%M%S')))
     informal_log("Created save directory at {}".format(save_dir), log_path)
-    informal_log("Data CSV path: {}".format(csv_path))
+    informal_log("Data CSV path: {}".format(csv_path), log_path)
 
     # Save unique classes in save_dir
     unique_classes_save_path = os.path.join(save_dir, 'classes.txt')
@@ -1098,6 +1519,97 @@ def k_shot_gpt_prompting(csv_path,
         elif shuffle_train_seed < 0 and k > 0:
             k_shot_train_df = k_shot_train_df.sample(n=len(k_shot_train_df), replace=False, random_state=None)
 
+    '''
+    Load GPT-4V Encoding Caches
+    '''
+    if gpt_4v:
+        encoding_cache_dir = os.path.join(data_split_dir, 'base64_caches')
+        ensure_dir(encoding_cache_dir)
+        train_encoding_cache_path = os.path.join(encoding_cache_dir, 'train_cache.pickle')
+
+        if use_val:
+            test_encoding_cache_path = os.path.join(encoding_cache_dir, 'val_cache.pickle')
+        else:
+            test_encoding_cache_path = os.path.join(encoding_cache_dir, 'test_cache.pickle') 
+
+        # Load caches or start from scratch
+        if os.path.exists(train_encoding_cache_path):
+            train_encoding_cache = read_file(train_encoding_cache_path)
+        else:
+            train_encoding_cache = {}
+        # Only select element from train encoding from k_shot_train_df
+        train_encoding_cache_subset = {}
+        train_filenames = k_shot_train_df['filename'].to_list()
+        updated_train_cache = False
+        # Verify train files are in cache 
+        for filename in train_filenames:
+            if filename in train_encoding_cache:
+                train_encoding_cache_subset[filename] = train_encoding_cache[filename]
+            else:
+                path = get_image_path(filename)
+                encoding = gpt_utils.encode_image(path)
+                train_encoding_cache[filename] = encoding
+                train_encoding_cache_subset[filename] = encoding
+                updated_train_cache = True
+        # Save updates to disk
+        if updated_train_cache:
+            write_file(train_encoding_cache, train_encoding_cache_path, overwrite=True)
+
+        # For this experiment, we only care about a subset of the training data
+        train_encoding_cache = train_encoding_cache_subset
+        
+        
+        if os.path.exists(test_encoding_cache_path):
+            test_encoding_cache = read_file(test_encoding_cache_path)
+        else:
+            test_encoding_cache = {}
+        # Ensure test filenames are in cache
+        test_filenames = test_df['filename'].to_list()
+        updated_test_cache = False
+        for filename in test_filenames:
+            if filename not in test_encoding_cache:
+                path = get_image_path(filename)
+                encoding = gpt_utils.encode_image(path)
+                test_encoding_cache[filename] = encoding
+                updated_test_cache = True
+        if updated_test_cache:
+            write_file(test_encoding_cache, test_encoding_cache_path, overwrite=True)
+        
+
+        # Merge caches
+        base64_encoding_cache = train_encoding_cache | test_encoding_cache
+    else:
+        base64_encoding_cache = None
+    # If GPT-4V, get encodings for k_shot_train_df and test_df images
+    # if gpt_4v:
+    #     # Obtain encodings for train images
+    #     train_file_names = k_shot_train_df['filename'].to_list()
+    #     len_train_cache = len(train_encoding_cache)
+    #     train_encodings, train_image_paths, train_encoding_cache = encode_images(
+    #         file_names=train_file_names,
+    #         cache=train_encoding_cache
+    #     )
+
+    #     assert len(train_encodings) == len(k_shot_train_df)
+    #     k_shot_train_df['image_path'] = train_image_paths
+
+    #     # Obtain encodings for test images
+    #     test_file_names = test_df['filename'].to_list()
+    #     len_test_cache = len(test_encoding_cache)
+    #     test_encodings, test_image_paths, test_encoding_cache = encode_images(
+    #         file_names=test_file_names,
+    #         cache=test_encoding_cache
+    #     )
+    #     assert len(test_encodings) == len(test_df)
+    #     test_df['image_path'] = test_image_paths
+
+    #     # Update caches on disk if cache was updated
+    #     if len(train_encoding_cache) > len_train_cache:
+    #         write_file(train_encoding_cache, train_encoding_cache_path, overwrite=True)
+    #     if len(test_encoding_cache) > len_test_cache: # This will be test or val cache
+    #         write_file(test_encoding_cache, test_encoding_cache_path, overwrite=True)
+
+
     # Save train_df, test_df, and k_shot_train_df
     csv_save_dir = os.path.join(save_dir, 'csvs')
     ensure_dir(csv_save_dir)
@@ -1115,13 +1627,19 @@ def k_shot_gpt_prompting(csv_path,
     # idx_location_dict = dict(zip(test_idxs, [i for i in range(len(test_idxs))]))
 
     # Shuffle test samples
-    if shuffle_test_mode == 'seed':
-        rng = np.random.RandomState(seed)
+    if type(shuffle_test_seed) == int:
+        if shuffle_test_seed >= 0:
+            rng = np.random.RandomState(shuffle_test_seed)
+        else:
+            rng = np.random.RandomState(None)
         rng.shuffle(test_idxs)
-        # rng = np.random.RandomState(seed)
-        # test_df = test_df.sample(n=len(test_df), replace=False, random_state=rng)
-    elif shuffle_test_mode == 'random':  
-        np.random.shuffle(test_idxs)
+    # if shuffle_test_mode == 'seed':
+    #     rng = np.random.RandomState(shuffle_test_seed)
+    #     rng.shuffle(test_idxs)
+    #     # rng = np.random.RandomState(seed)
+    #     # test_df = test_df.sample(n=len(test_df), replace=False, random_state=rng)
+    # elif shuffle_test_mode == 'random':  
+    #     np.random.shuffle(test_idxs)
     test_df = test_df.loc[test_idxs]
         # test_df = test_df.sample(n=len(test_df), replace=False)
 
@@ -1143,6 +1661,7 @@ def k_shot_gpt_prompting(csv_path,
         test_prompts, test_roles, test_sample_idxss = make_gpt_prompts(
             train_samples_df=k_shot_train_df,
             test_samples_df=test_df,
+            gpt_4v=gpt_4v,
             label_dictionary=label_dictionary,
             class_name_column=class_name_column,
             n_test=n_test,
@@ -1166,6 +1685,15 @@ def k_shot_gpt_prompting(csv_path,
         }
         sample_test_prompt_path = os.path.join(save_dir, 'sample_test_prompt.json')
         write_file(sample_prompt, sample_test_prompt_path)
+    
+    # Get max number of tokens for response
+    if gpt_model == 'gpt-4-vision-preview':
+        if n_test_batch is None:
+            max_tokens_response = 10
+        else:
+            max_tokens_response = 10 * n_test_batch
+    else:
+        max_tokens_response = None
 
     # Load dictionary to keep track of outputs
     outputs_save_path = os.path.join(save_dir, 'gpt_outputs.pickle')
@@ -1185,18 +1713,37 @@ def k_shot_gpt_prompting(csv_path,
     if n_test is None:
         n_test = len(test_prompts)
     
-    if debug:
+    if debug and n_test > 10:
         n_test = 10
 
     # If sleep_buffer is None, calculate it automatically based on limits and token lengths of first 5 prompts
     if sleep_buffer is None or sleep_buffer < 0:
-        sample_prompts = [test_prompts[i] for i in test_idxs[:5]]
+        sample_prompts = test_prompts[:10] # [test_prompts[i] for i in test_idxs[:10]]
+        sample_roles = test_roles[:10]  # [test_roles[i] for i in test_idxs[:10]]
+
+        # Convert first 10 prompts -> messages
+        if gpt_4v:
+            sample_messages = [gpt_utils.build_messages_4v(
+                contents=test_sample_prompt,
+                roles=test_role_list,
+                high_image_res=high_image_res,
+                encoding_cache=base64_encoding_cache
+            ) for test_sample_prompt, test_role_list in zip(sample_prompts, sample_roles)]
+        else:
+            sample_messages = [gpt_utils.build_messages(
+                strings=test_sample_prompt,
+                roles=test_role_list,
+                gpt_model=gpt_model)
+                for test_sample_prompt, test_role_list in zip(sample_prompts, sample_roles)]
+        
         sleep_buffer = calculate_sleep_buffer(
-            sample_prompts=sample_prompts,
+            sample_messages=sample_messages,
             model=gpt_model,
-            max_tokens_per_min=TOKEN_LIMITS[gpt_model]
+            max_tokens_per_min=TOKEN_LIMITS[gpt_model],
+            high_image_res=high_image_res
         )
         informal_log("Calculated sleep buffer: {}".format(sleep_buffer), log_path)
+
     # Authenticate API key
     openai_client = gpt_utils.authenticate(
         azure=azure,
@@ -1205,6 +1752,10 @@ def k_shot_gpt_prompting(csv_path,
     counter = n_tested  # keep track of number of samples tested
     prompt_sizes = []
     # for trial_idx, sample_idx in enumerate(test_idxs):  # stopping condition at bottom of loop
+    if n_test_batch is not None:
+        raw_responses = []
+        raw_responses_save_path = os.path.join(save_dir, 'raw_responses.pickle')
+
     for step_idx in range(len(test_prompts)):
         # Index prompt, test description, and label
         # test_prompts_idx = idx_location_dict[sample_idx]
@@ -1214,10 +1765,34 @@ def k_shot_gpt_prompting(csv_path,
 
         sample_idx = test_sample_idxss[step_idx]  # if n_test_batch is None, this is an int. Otherwise list[int]
 
+        # Convert prompt to message
+        assert type(test_sample_prompt) == list
+        if gpt_4v:
+            message = gpt_utils.build_messages_4v(
+                contents=test_sample_prompt,
+                roles=test_role_list,
+                high_image_res=high_image_res,
+                encoding_cache=base64_encoding_cache
+            )
+        else:
+            message = gpt_utils.build_messages(
+                strings=test_sample_prompt,
+                roles=test_role_list,
+                gpt_model=gpt_model)
+        
+        if step_idx == 0:
+            sample_message_save_path = os.path.join(save_dir, 'sample_test_payload.json')
+            write_file(message, sample_message_save_path)
+
         # Calculate prompt size
-        prompt_size = gpt_utils.count_messages_tokens(
-            contents=test_sample_prompt,
-            model='gpt-35-turbo-' if 'gpt-35' in gpt_model else gpt_model
+        # prompt_size = gpt_utils.count_prompts_tokens(
+        #     contents=test_sample_prompt,
+        #     model='gpt-35-turbo-' if 'gpt-35' in gpt_model else gpt_model
+        # )
+        prompt_size = gpt_utils.count_messages_token(
+            message=message,
+            model=gpt_model,
+            high_image_res=high_image_res
         )
         prompt_sizes.append(prompt_size)
 
@@ -1231,6 +1806,7 @@ def k_shot_gpt_prompting(csv_path,
             
             sample_output_dictionary, sample_omit_idxs = run_single_sample(
                 test_sample_prompt=test_sample_prompt,
+                message=message,
                 test_role_list=test_role_list,
                 test_description=test_description,
                 sample_idx=sample_idx,
@@ -1238,6 +1814,10 @@ def k_shot_gpt_prompting(csv_path,
                 step_idx=step_idx,
                 counter=counter,
                 n_test=n_test,
+                # GPT-4V,
+                # gpt_4v=gpt_4v,
+                # high_image_res=high_image_res,
+                # base64_encoding_cache=base64_encoding_cache,
                 # Label related
                 class_name_column=class_name_column,
                 label_dictionary=label_dictionary,
@@ -1251,7 +1831,9 @@ def k_shot_gpt_prompting(csv_path,
                 openai_client=openai_client,
                 temperature=temperature,
                 sleep_buffer=sleep_buffer,
+                max_tokens_response=max_tokens_response,
                 # Logging
+                save_dir=save_dir,
                 log_path=log_path,
                 log_frequency=log_frequency,
                 # prompt_sizes=prompt_sizes
@@ -1275,8 +1857,9 @@ def k_shot_gpt_prompting(csv_path,
             sample_idxs = sample_idxs[:n_batch]
             test_descriptions = test_descriptions[:n_batch]
             
-            sample_output_dictionary, sample_omit_idxs = run_batched_samples(
+            sample_output_dictionary, sample_omit_idxs, raw_response = run_batched_samples(
                 test_sample_prompt=test_sample_prompt,
+                message=message,
                 test_role_list=test_role_list,
                 test_descriptions=test_descriptions,
                 sample_idxs=sample_idxs,
@@ -1285,6 +1868,10 @@ def k_shot_gpt_prompting(csv_path,
                 step_idx=step_idx,
                 counter=counter,
                 n_test=n_test,
+                # GPT-4V,
+                # gpt_4v=gpt_4v,
+                # high_image_res=high_image_res,
+                # base64_encoding_cache=base64_encoding_cache,
                 # Label related
                 class_name_column=class_name_column,
                 label_dictionary=label_dictionary,
@@ -1299,11 +1886,14 @@ def k_shot_gpt_prompting(csv_path,
                 openai_client=openai_client,
                 temperature=temperature,
                 sleep_buffer=sleep_buffer,
+                max_tokens_response=max_tokens_response,
                 # Logging
+                save_dir=save_dir,
                 log_path=log_path,
                 log_frequency=log_frequency)
             
             counter += len(test_descriptions) # typically this equals n_test_batch unless at the end of the test set
+            raw_responses.append(raw_response)
         # # Make sure test_description is not empty
         # if test_description == '':
         #     raise ValueError("Encountered empty description, this should've been taken care of in class_hierarchy.ipynb")
@@ -1413,6 +2003,8 @@ def k_shot_gpt_prompting(csv_path,
         # Periodically save outputs and blacklisted test idxs
         if step_idx % save_frequency == 0:
             write_file(outputs_dictionary, outputs_save_path, overwrite=True)
+            if n_test_batch is not None:
+                write_file(raw_responses, raw_responses_save_path, overwrite=True)
             # write_file(list(omit_test_idxs), omit_test_idxs_path, overwrite=True)
 
         # Stopping condition
@@ -1421,6 +2013,9 @@ def k_shot_gpt_prompting(csv_path,
     # When finished, save again
     write_file(outputs_dictionary, outputs_save_path, overwrite=True)
     write_file(list(omit_test_idxs), omit_test_idxs_path, overwrite=True)
+    if n_test_batch is not None:
+        write_file(raw_responses, raw_responses_save_path, overwrite=True)
+
     informal_log("Completed GPT prompting for {} test samples. Saved outputs to {}".format(n_test, outputs_save_path))
     informal_log("Average prompt_size: {}".format(np.mean(prompt_sizes)), log_path)
     informal_log("Number of requests: {}".format(len(prompt_sizes)), log_path)

@@ -12,16 +12,18 @@
 python run_gpt_few_shot.py \
 --mode prompt \
 --csv_path data/imagenet_captions/clean_filter_lang/hierarchy/86_classes/c0_2-c1_9-c2_22-c3_86-12_19_2023.csv \
---k 3 \
+--k 0 \
 --text_column tags \
---gpt_model gpt-35-turbo \
---experiment_id imagenet_captions/clean_filter_lang/hierarchy/batching/ \
---n_test 50 \
---class_name_column category1 \
+--gpt_model gpt-4-vision-preview \
+--gpt_4v \
+--experiment_id imagenet_captions/ \
+--n_test 10 \
+--n_test_batch 10 \
+--class_name_column category2 \
 --shuffle_class_list_seed 0 \
 --shuffle_tags_seed 0 \
 --shuffle_train_seed 0 \
---n_test_batch 1 \
+--shuffle_test_seed 0 \
 --mask_label_in_description \
 --mask_string [OMIT] \
 --region australia-east \

@@ -1,4 +1,5 @@
 # import openai
+import base64
 import numpy as np
 from openai import OpenAI, AzureOpenAI
 import os
@@ -14,7 +15,8 @@ from utils.utils import informal_log
 # openai.api_key = os.environ['OPENAI_API_KEY']
 START_TOKEN = '<|im_start|>'
 STOP_TOKEN = '<|im_end|>'
-AVAILABLE_REGIONS = ['us-east', 'australia-east']
+AVAILABLE_REGIONS = ['us-east', 'australia-east', 'us-west']
+
 def authenticate(azure=True,
                  region='us-east'):
     assert region in AVAILABLE_REGIONS
@@ -43,7 +45,8 @@ def authenticate(azure=True,
     return client
 
 def get_token_length(string,
-                     model):
+                     model,
+                     ):
     '''
     Given a string (or list of strings) and which model will be requested, return length of tokenized string
     
@@ -69,7 +72,7 @@ def get_token_length(string,
         return len(tokens)
             
             
-def count_messages_tokens(contents,
+def count_prompts_tokens(contents,
                           model):
     '''
     Given list of strings, calculate number of tokens for all strings
@@ -86,6 +89,45 @@ def count_messages_tokens(contents,
     for content in contents:
         n_tokens += get_token_length(content, model=model)
 
+    return n_tokens
+
+def count_messages_token(message,
+                         model, 
+                        #  base64_encoding_cache,
+                         high_image_res):
+    '''
+    Given messages (payload format), count the number of tokens
+
+    Arg(s):
+        message : list[dict]
+        model : str
+        high_image_res : bool
+
+    Returns:
+        n_tokens : int
+    '''
+    n_tokens = 0
+    for message_element in message:
+        content = message_element['content']
+        # If content is string, count tokens
+        if type(content) == str:
+            n_tokens += get_token_length(
+                string=content,
+                model=model
+            )
+        else: # content = list[JSON objects]
+            for content_element in content:
+                if content_element['type'] == 'text':
+                    n_tokens += get_token_length(
+                        string=content_element['text'],
+                        model=model
+                    )
+                elif content_element['type'] == 'image_url':
+                    # Count maximum number of tokens possible according to https://platform.openai.com/docs/guides/vision
+                    if high_image_res:
+                        n_tokens += 129
+                    else:
+                        n_tokens += 65
     return n_tokens
 
 def build_messages(strings,
@@ -125,6 +167,53 @@ def build_messages(strings,
         
     return messages
 
+def build_messages_4v(contents,
+                    #   gpt_model,
+                      roles,
+                      high_image_res,
+                      encoding_cache):
+    '''
+    Build messages for GPT-4V, inserting base64 images in place of image names
+    '''
+    assert len(contents) == len(roles), "Received {} elements for content but {} roles".format(
+        len(content), len(roles)
+    )
+    detail = "high" if high_image_res else "low"
+    messages = []
+    # Iterate through contents and roles
+    for content, role in zip(contents, roles):
+        # If the content is string, append message to list
+        if type(content) == str:
+            messages.append({
+                'role': role,
+                'content': content
+            })
+        # Otherwise if it is a list, obtain encodings for images in list
+        elif type(content) == list:
+            message = []
+            for element in content:
+                if element in encoding_cache:  # it is an image
+                    message.append({
+                        "type": "image_url",
+                        "image_url": {
+                            "url": f"data:image/jpeg;base64,{encoding_cache[element]}",
+                            "detail": detail
+                        }
+                    })
+                else:
+                    message.append({
+                        "type": "text",
+                        "text": element
+                    })
+
+            messages.append({
+                "role": role,
+                "content": message
+            })
+
+    assert len(messages) == len(contents)
+    return messages
+
 def submit_request(messages,
                    client,
                    model,
@@ -135,7 +224,8 @@ def submit_request(messages,
                 #    log_probs=False,
                 #    top_logprobs=None,
                    presence_penalty=0,
-                   frequency_penalty=0):
+                   frequency_penalty=0,
+                   max_tokens=None):
     '''
     Given model, message, and other GPT parameters, submit a GPT request and return response object
     
@@ -172,8 +262,8 @@ def submit_request(messages,
             # logprobs=log_probs,
             # top_logprobs=top_logprobs,
             presence_penalty=presence_penalty,
-            frequency_penalty=frequency_penalty
-        )
+            frequency_penalty=frequency_penalty,
+            max_tokens=max_tokens)
     else:
         response = client.chat.completions.create(
             model=model,
@@ -184,7 +274,8 @@ def submit_request(messages,
             # logprobs=log_probs,
             # top_logprobs=top_logprobs,
             presence_penalty=presence_penalty,
-            frequency_penalty=frequency_penalty)
+            frequency_penalty=frequency_penalty,
+            max_tokens=max_tokens)
     # else:
     #     response = client.chat.completions.create(
     #         model=model,
@@ -209,6 +300,7 @@ def submit_request_multi_tries(n_attempts,
                             #    top_logprobs=None,
                                presence_penalty=0,
                                frequency_penalty=0,
+                               max_tokens=None,
                                retry_timeout=30,
                                log_path=None):
     '''
@@ -239,7 +331,8 @@ def submit_request_multi_tries(n_attempts,
                 # log_probs=log_probs,
                 # top_logprobs=top_logprobs,
                 presence_penalty=presence_penalty,
-                frequency_penalty=frequency_penalty)
+                frequency_penalty=frequency_penalty,
+                max_tokens=max_tokens)
             successful_request = True
             return response
         except Exception as e:
@@ -307,31 +400,9 @@ def get_embedding(string,
         return embeddings
     # return response.data[0].embedding
 
-# def calculate_similarity(s1,
-#                          s2, 
-#                          embedding_model):
-#     '''
-#     Given 2 strings, calculate cosine similarity of embeddings
-
-#     Arg(s):
-#         s1 : str
-#             string1 to embed
-#         s2 : str
-#             string2 to embed
-#         embedding_model : str
-#             name of embedding model
-
-#     Returns:
-#         float : cosine similarity
-#     '''
-
-#     e1 = get_embedding(
-#         string=s1,
-#         embedding_model=embedding_model
-#     )
-#     e2 = get_embedding(
-#         string=s2,
-#         embedding_model=embedding_model
-#     )
-
-#     return 1 - cosine(e1, e2)
+def encode_image(image_path):
+    '''
+    From https://platform.openai.com/docs/guides/vision
+    '''
+    with open(image_path, "rb") as image_file:
+        return base64.b64encode(image_file.read()).decode('utf-8')

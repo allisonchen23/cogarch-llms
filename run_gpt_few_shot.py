@@ -15,7 +15,17 @@ GPT_DEPLOYMENTS = {
         'gpt-4', 
         'gpt-4-32k', 
         # 'gpt-4-vision-preview'
-        ]
+        'gpt-4-1106-preview', # gpt-4-turbo
+        'gpt-4-vision-preview'
+    ],
+    # 'us-west': [
+    #     'gpt-4-vision',
+    #     'gpt-4-1106-preview' # gpt-4-turbo
+    # ],
+    # 'us-east': [
+    #     'gpt-4-1106-preview'
+    # ]
+
 }
 
 if __name__ == "__main__":
@@ -43,13 +53,15 @@ if __name__ == "__main__":
     parser.add_argument('--subset_n_tags_seed', type=int, default=None,
         help='Seed for selecting tag subset. >=0 sets seed, <0 is random seed, None is no randomization')
     # Sampling training parameters, shuffling seeds
-    parser.add_argument('--random_sample_k_seed', type=int, default=None, help='Seed value for selecting training samples')
+    parser.add_argument('--random_sample_k_seed', type=int, default=0, help='Seed value for selecting training samples')
     parser.add_argument('--shuffle_class_list_seed', type=int, default=None, 
         help='Seed for shuffling order of class names in prompt. <0 is random seed, None is do not shuffle')
     parser.add_argument('--shuffle_tags_seed', type=int, default=None, 
         help='Seed for shuffling tags. >=0 sets seed, <0 is random seed, None is no shuffle')
     parser.add_argument('--shuffle_train_seed', type=int, default=None, 
         help='Seed for shuffling training samples. >=0 sets seed, <0 is random seed, None is no shuffle')
+    parser.add_argument('--shuffle_test_seed', type=int, default=0, 
+        help='Seed for shuffling testing samples. >=0 sets seed, <0 is random seed, None is no shuffle')
     
     # Masking parameters
     parser.add_argument('--mask_label_in_description', action='store_true', help='If set, mask instances of label in descriptions')
@@ -76,6 +88,11 @@ if __name__ == "__main__":
     parser.add_argument('--gpt_model', type=str, default='gpt-35-allison',
         help="Name of GPT model. Choose from ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']")
     parser.add_argument('--region', type=str, default='australia-east', help='Region for GPT instance to use')
+    # GPT-4V
+    parser.add_argument('--gpt_4v', action='store_true', 
+        help='If set, utilize images')
+    parser.add_argument('--high_image_res', action='store_true',
+        help='If set, utilize high image resolution. Only used if args.gpt_4v is True')
     # Debugging related parameters
     parser.add_argument('--debug', action='store_true', help='If set, create debug directory')
     parser.add_argument('--no_gpt', action='store_true', help='If set, do not send OpenAI requests')
@@ -120,6 +137,8 @@ if __name__ == "__main__":
     azure = True
 
     assert args.gpt_model in GPT_DEPLOYMENTS[args.region], "Unrecognized model deployment, try one of {}".format(GPT_DEPLOYMENTS[args.region])
+    if args.gpt_4v:
+        assert args.gpt_model == 'gpt-4-vision-preview', "Cannot run vision capabilities if model != 'gpt-4-vision"
     # assert args.gpt_model in [
     #     'gpt-35-allison', 
     #     'gpt-35-instruct-allison', 
@@ -129,16 +148,16 @@ if __name__ == "__main__":
     #     # 'text-embedding-ada-002' # text embedding model
     #     ]
     
-    sleep_buffer_dict = {
-        'gpt-35-16k-allison': 0.15,
-        'gpt-35-turbo': 0.1,
-        'gpt-35': 0.1,
-        'gpt-35-allison': 0.1,
-        'gpt-4': 0.5,
-        'gpt-4-32k': 0.6
-    }
-    sleep_buffer = sleep_buffer_dict[args.gpt_model]
-    # sleep_buffer = None
+    # sleep_buffer_dict = {
+    #     'gpt-35-16k-allison': 0.15,
+    #     'gpt-35-turbo': 0.1,
+    #     'gpt-35': 0.1,
+    #     'gpt-35-allison': 0.1,
+    #     'gpt-4': 0.5,
+    #     'gpt-4-32k': 0.6
+    # }
+    # sleep_buffer = sleep_buffer_dict[args.gpt_model]
+    sleep_buffer = None
     temperature = 0
 
     # Number of test samples in between logging and saving
@@ -190,7 +209,8 @@ if __name__ == "__main__":
             shuffle_class_list_seed=args.shuffle_class_list_seed,
             shuffle_tags_seed=args.shuffle_tags_seed,
             shuffle_train_seed=args.shuffle_train_seed,
-            shuffle_test_mode=shuffle_test_mode,
+            # shuffle_test_mode=shuffle_test_mode,
+            shuffle_test_seed=args.shuffle_test_seed,
             gpt_prompt_mode=gpt_prompt_mode,
             # description_mode=description_mode,
             gpt_response_type=gpt_response_type,
@@ -205,6 +225,9 @@ if __name__ == "__main__":
             save_frequency=save_frequency,
             n_test=n_test,
             seed=args.seed,
+            # GPT-4V
+            gpt_4v=args.gpt_4v,
+            high_image_res=args.high_image_res,
             experiment_id=experiment_id,
             overwrite=args.overwrite,
             debug=args.debug,
@@ -250,7 +273,8 @@ if __name__ == "__main__":
                     shuffle_class_list_seed=args.shuffle_class_list_seed,
                     shuffle_tags_seed=args.shuffle_tags_seed,
                     shuffle_train_seed=args.shuffle_train_seed,
-                    shuffle_test_mode=shuffle_test_mode,
+                    # shuffle_test_mode=shuffle_test_mode,
+                    shuffle_test_seed=args.shuffle_test_seed,
                     gpt_prompt_mode=gpt_prompt_mode,
                     # description_mode=description_mode,
                     gpt_response_type=gpt_response_type,
@@ -265,6 +289,9 @@ if __name__ == "__main__":
                     save_frequency=save_frequency,
                     n_test=n_test,
                     seed=args.seed,
+                    # GPT-4V
+                    gpt_4v=args.gpt_4v,
+                    high_image_res=args.high_image_res,
                     experiment_id=experiment_id,
                     overwrite=args.overwrite,
                     debug=args.debug,
