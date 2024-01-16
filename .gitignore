@@ -3,9 +3,11 @@ analysis/
 baselines/
 backlogs/
 data/
+debug/
 scratch.**
 !src/baselines
 saved/
+saved_val/
 slurm_logs*/
 visualizations/
 

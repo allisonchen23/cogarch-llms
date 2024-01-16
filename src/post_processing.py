@@ -369,8 +369,12 @@ def process(pickle_outputs_path,
     )
     
     # Add labels from varying hierarchies
-    test_split_csv_path = os.path.join(output_dir, 'csvs', 'test_split.csv')
-    test_split_df = read_file(test_split_csv_path)
+    try: 
+        test_split_csv_path = os.path.join(output_dir, 'csvs', 'test_split.csv')
+        test_split_df = read_file(test_split_csv_path)
+    except: 
+        test_split_csv_path = os.path.join(output_dir, 'csvs', 'val_split.csv')
+        test_split_df = read_file(test_split_csv_path)
     column_names = ['category{}'.format(i) for i in range(4)]
     output_df = add_hierarchy_labels(
         output_df=output_df,
@@ -491,8 +495,8 @@ if __name__ == "__main__":
     data_dir = None 
     n_analyze = None
     pickle_outputs_paths = [
-        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/gpt_outputs.pickle'
-        ]   
+        'debug/val/saved/3_shot/dummy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-35-turbo/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40/gpt_outputs.pickle'
+    ]   
     
 
     for path in pickle_outputs_paths:
