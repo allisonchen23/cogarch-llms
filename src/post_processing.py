@@ -329,15 +329,9 @@ def contamination_analysis(output_df,
     return results
 
 def process(pickle_outputs_path,
+            n_analyze=None,
             data_dir=None):
-    # if '/classes/' in pickle_outputs_path or '6_classes' in pickle_outputs_path:
-    #     class_mode = 'classes'
-    # elif '/categories/' in pickle_outputs_path or '3_classes' in pickle_outputs_path:
-    #     class_mode = 'categories'
-    # else:
-    #     pass
-        # raise ValueError("Could not determine class_mode from {}".format(pickle_outputs_path))
-    
+
     output_dir = os.path.dirname(pickle_outputs_path)
     log_path = os.path.join(output_dir, 'logs', '{}_post_processing.txt'.format(datetime.now().strftime('%m%d%Y_%H%M%S')))
     # outputs_path_json = os.path.join(output_dir, 'gpt_outputs.json')
@@ -397,7 +391,25 @@ def process(pickle_outputs_path,
         predictions = [pred if pred not in label_dictionary else label_dictionary[pred] for pred in predictions]
 
     
+    
     n_samples = len(labels)
+
+    # If only analyzing on the first n_analyze samples, obtain those samples here
+    if n_analyze is not None and n_analyze < n_samples:
+        informal_log("Analyzing only first {} / {} samples".format(n_analyze, n_samples))
+
+        n_samples = n_analyze
+        labels = labels[:n_samples]
+        predictions = labels[:n_samples]
+
+        output_df = output_df.iloc[:n_analyze]
+        output_df_save_path = os.path.join(
+            os.path.dirname(output_df_save_path), 
+            '{}_{}.csv'.format(os.path.basename(output_df_save_path).split('.')[0], n_analyze)
+        )
+    else:
+        n_analyze = None
+
 
     # Confusion matrix
     cmat_labels = class_list
@@ -411,7 +423,10 @@ def process(pickle_outputs_path,
     assert n_cmat == n_samples, "{}/{} samples accounted for in confusion matrix. Check patches.json".format(n_cmat, n_samples)
     
     # Calculate metrics
-    metrics_save_path = os.path.join(output_dir, 'metrics.json')
+    if n_analyze is not None:
+        metrics_save_path = os.path.join(output_dir, 'metrics_{}.json'.format(n_samples))
+    else:
+        metrics_save_path = os.path.join(output_dir, 'metrics.json')
     metric_dict = calculate_metrics(
         labels=labels,
         predictions=predictions,
@@ -455,22 +470,34 @@ def process(pickle_outputs_path,
         fig, ax = plt.subplots(figsize=(w, h))
         disp.plot(ax=ax, xticks_rotation=80)
         plt.tight_layout()
-        cmat_save_path = os.path.join(os.path.dirname(pickle_outputs_path), 'cmat.png')
+        if n_analyze is not None:
+            cmat_save_path = os.path.join(os.path.dirname(pickle_outputs_path), 'cmat_{}.png'.format(
+                n_analyze
+            ))    
+        else:
+            cmat_save_path = os.path.join(os.path.dirname(pickle_outputs_path), 'cmat.png')
         plt.savefig(cmat_save_path)
     except Exception as e:
         informal_log("Unable to make confusion matrix: {}".format(e), log_path)
+
+    # Only save subset of data
+    # if n_analyze is not None:
+        
 
     write_file(output_df, output_df_save_path, overwrite=True)
 
 
 if __name__ == "__main__":
     data_dir = None 
+    n_analyze = None
     pickle_outputs_paths = [
-        'debug/saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/min_tags_5/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40/gpt_outputs.pickle'
+        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/gpt_outputs.pickle'
         ]   
+    
 
     for path in pickle_outputs_paths:
         process(
             pickle_outputs_path=path,
+            n_analyze=n_analyze,
             data_dir=data_dir
         )
