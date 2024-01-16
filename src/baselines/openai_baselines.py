@@ -830,4 +830,4 @@ if __name__ == "__main__":
                 weights=weights,
                 return_neighbors=return_neighbors,
                 distance_metric=distance_metric,
-                debug=debug)     
+                debug=debug)

@@ -42,10 +42,10 @@ if __name__ == "__main__":
     # assert baseline_mode in ['0-shot', 'k-shot']
     
     gpt_output_dirs = [
-        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/2_classes/class_col_category0/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',   
-        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
-        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
-        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/'
+        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/2_classes/class_col_category0/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',   
+        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
+        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
+        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/'
     ]
 
     for idx, dir in enumerate(gpt_output_dirs):
@@ -67,22 +67,26 @@ if __name__ == "__main__":
         #         drop_omit=drop_omit,
         #         debug=debug)
         # elif baseline_mode == 'k-shot':
-        openai_baselines.cherry_pick_baseline(
-            gpt_outputs_csv_path=gpt_outputs_csv_path,
-            class_name_column=class_name_column,
-            # Cherry picking parameters
-            n_train=args.n_train,
-            select_train_seed=select_train_seed,
-            openai_client=openai_client,
-            text_column=text_column,
-            embedding_model=embedding_model,
-            descriptions_prompt=descriptions_prompt,
-            embedding_cache_path=embedding_cache_path,
-            drop_omit=drop_omit,
-            shuffle_train_seed=shuffle_train_seed,
-            # KNN parameters
-            n_neighbors=n_neighbors,
-            weights=weights,
-            return_neighbors=return_neighbors,
-            distance_metric=distance_metric,
-            debug=debug)
+        try:
+            openai_baselines.cherry_pick_baseline(
+                gpt_outputs_csv_path=gpt_outputs_csv_path,
+                class_name_column=class_name_column,
+                # Cherry picking parameters
+                n_train=args.n_train,
+                select_train_seed=select_train_seed,
+                openai_client=openai_client,
+                text_column=text_column,
+                embedding_model=embedding_model,
+                descriptions_prompt=descriptions_prompt,
+                embedding_cache_path=embedding_cache_path,
+                drop_omit=drop_omit,
+                shuffle_train_seed=shuffle_train_seed,
+                # KNN parameters
+                n_neighbors=n_neighbors,
+                weights=weights,
+                return_neighbors=return_neighbors,
+                distance_metric=distance_metric,
+                debug=debug)
+        except Exception as e:
+            print(e) 
+            continue
