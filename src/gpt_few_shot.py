@@ -506,7 +506,7 @@ def run_single_sample(test_sample_prompt,
     # Log
     # if trial_idx % log_frequency == 0:
     if step_idx % log_frequency == 0:
-        informal_log('Sample {}/{}: Index {} ({} ({})): {}'.format(counter, n_test, sample_idx, true_test_label, masked_test_label, test_description), log_path)
+        informal_log('Sample {}/{}: Index {} ({} ({})): {}'.format(counter + 1, n_test, sample_idx, true_test_label, masked_test_label, test_description), log_path)
     
     # Check if current test samples if part of class_subset; continue if not
     if class_subset is not None and masked_test_label is None:
@@ -749,6 +749,7 @@ def run_batched_samples(test_sample_prompt,
 
 def k_shot_gpt_prompting(csv_path,
                          split_percents,
+                         use_val,
                          class_name_column,
                          class_name_extraction_fn,
                          class_subset,
@@ -854,6 +855,11 @@ def k_shot_gpt_prompting(csv_path,
         class_name_extraction_fn=class_name_extraction_fn,
         seed=seed,
         overwrite=False)
+    
+    # Validation set
+    if use_val:
+        test_df = val_df
+
     n_classes = len(unique_class_names)
 
     # Assert class_subset in unique_class_names
@@ -866,8 +872,11 @@ def k_shot_gpt_prompting(csv_path,
         csv_path=csv_path,
         dataset_id=dataset_id
     )
+    if use_val:
+        omit_test_idxs_path = os.path.join(data_split_dir, 'omit_val_idxs.txt')
+    else:
+        omit_test_idxs_path = os.path.join(data_split_dir, 'omit_test_idxs.txt')
     
-    omit_test_idxs_path = os.path.join(data_split_dir, 'omit_test_idxs.txt')
     if os.path.exists(omit_test_idxs_path):
         omit_test_idxs = read_file(omit_test_idxs_path)
         # Convert values from str -> int and make into a set
@@ -913,7 +922,7 @@ def k_shot_gpt_prompting(csv_path,
         experiment_id = os.path.join(experiment_id, 'no_gpt')
 
     save_dir = os.path.join(
-        'saved',
+        'saved' if not use_val else 'saved_val',
         '{}_shot'.format(k),
         # 'use_system',
         experiment_id,  # user defined additional strings
@@ -938,8 +947,10 @@ def k_shot_gpt_prompting(csv_path,
         # gpt_response_type,  # prediction, probability_array
         split_str,  # train_val_test
         )  
+
     if debug:
         save_dir = os.path.join('debug', save_dir)
+    
     
     # Check if post-processing has already been done
     if os.path.exists(os.path.join(save_dir, 'metrics.json')):
@@ -1091,7 +1102,10 @@ def k_shot_gpt_prompting(csv_path,
     csv_save_dir = os.path.join(save_dir, 'csvs')
     ensure_dir(csv_save_dir)
     write_file(train_df, os.path.join(csv_save_dir, 'train_split.csv'))
-    write_file(test_df, os.path.join(csv_save_dir, 'test_split.csv'))
+    if use_val:
+        write_file(test_df, os.path.join(csv_save_dir, 'val_split.csv'))
+    else:
+        write_file(test_df, os.path.join(csv_save_dir, 'test_split.csv'))
     write_file(k_shot_train_df, os.path.join(csv_save_dir, '{}_shot_train_df.csv'.format(k)))
 
     test_idxs = test_df['index'].to_list()
@@ -1171,6 +1185,8 @@ def k_shot_gpt_prompting(csv_path,
     if n_test is None:
         n_test = len(test_prompts)
     
+    if debug:
+        n_test = 10
 
     # If sleep_buffer is None, calculate it automatically based on limits and token lengths of first 5 prompts
     if sleep_buffer is None or sleep_buffer < 0:
@@ -1208,8 +1224,9 @@ def k_shot_gpt_prompting(csv_path,
         if n_test_batch is None:
             test_description = test_df[text_column].iloc[step_idx]
             if (sample_idx, test_description) in outputs_dictionary:
-                informal_log("Sample {} already tested".format(sample_idx), log_path)
-                counter += 1
+                informal_log("Sample {} ({}/{}) already tested".format(
+                    sample_idx, counter + 1, n_test), log_path)
+                # counter += 1 already counted for by using n_tested
                 continue
             
             sample_output_dictionary, sample_omit_idxs = run_single_sample(
@@ -1240,6 +1257,7 @@ def k_shot_gpt_prompting(csv_path,
                 # prompt_sizes=prompt_sizes
             )
             counter += 1
+            
             
         else:
             if step_idx * n_test_batch < counter:
