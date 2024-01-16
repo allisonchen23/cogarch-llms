@@ -367,17 +367,6 @@ def cherry_pick_train(k_shot_train_df,
         rng = np.random.RandomState(select_train_seed)
     else:
         rng = np.random.RandomState(None)
-    # hierarchy_path = 'data/imagenet_captions/clean_filter_lang/imagenet_captions_hierarchy_12_19_2023.csv'
-    # hierarchy_df = utils.read_file(hierarchy_path)
-    
-    # unique_l3_classes = list(sorted(hierarchy_df['category3'].unique().to_list()))
-    # test_cla = list(sorted(hierarchy_df[test_class_name_column].unique().to_list()))
-    
-    # positive_l3_classes = hierarchy_df[hierarchy_df[test_class_name_column] == positive_test_class]['category3'].unique()
-    
-    # Create negative pool by removing from train_pool any sample where 
-        # train_pool['test_category_level'] is positive_test_class
-
     '''
     Obtain negative samples dataframe
     '''
@@ -412,8 +401,6 @@ def cherry_pick_train(k_shot_train_df,
     '''
     Obtain positive samples for each L3 class in positive_test_class
     '''
-    # old_positive_l3_classes = list(sorted(list(hierarchy_df[hierarchy_df[test_class_name_column] == positive_test_class]['category3'].unique())))
-    # assert old_positive_l3_classes == positive_l3_classes
     splits_dict = {}
     k_shot_positive_samples = k_shot_train_df[k_shot_train_df[test_class_name_column] == positive_test_class]
     for l3_class in positive_l3_classes:
@@ -440,47 +427,7 @@ def cherry_pick_train(k_shot_train_df,
             'negative': negative_samples
         }
 
-    # Get L3 level classes for positive_test_class from hierarchy
-    # positive_samples_dict = {L3_class_name : pd.DataFrame}
-    # For each L3 class, select at most k samples from train pool
-    # Add to dictionary as L3_class : {
-    # 'positive': positive_samples,
-    # 'negative': negative_samples
-    # }
     return splits_dict
-    
-
-    # return dict
-
-    # selection_classes = train_pool[train_pool[select_category_level]].unique().to_list()
-    # positive_pool = train_pool[train_pool['category3'] == selection_class]
-    # negative_pool = train_pool - positive_pool
-    # assert len(negative_pool) + len(positive_pool) == len(train_pool)
-
-    # k = max(k, len(positive_pool))
-    # assert select_train_seed is not None
-    # if select_train_seed >= 0:
-    #     rng = np.random.RandomState(select_train_seed)
-    # else:
-    #     rng = np.random.RandomState(None)
-
-    # positive_samples = positive_pool.sample(n=k, random_state=rng)
-
-# def cherry_pick_test(test_df,
-#                      train_tests_splits,
-#                     #  KNN parameters
-#                      ):
-#     '''
-    
-#     '''
-#     l3_classes = train_tests_splits.keys()
-#     test_texts = []
-#     test_labels = []
-#     # for l3_class in l3_classes:
-#         # select samples in test_df where 'category3' == l3_class
-#         # extract text and labels
-#         # append to lists
-#     return test_texts, test_labels
 
     
 def cherry_pick_baseline(gpt_outputs_csv_path,
@@ -622,9 +569,9 @@ def cherry_pick_baseline(gpt_outputs_csv_path,
         'n_samples': len(test_predictions),
         'accuracy': accuracy
     }
-    for k, v in metrics_dict:
+    for k, v in metrics_dict.items():
         utils.informal_log('{} : {}'.format(k ,v))
-        
+
     # Add prompt and predictions to df
     if descriptions_prompt is not None:
         gpt_outputs_df['description'] = gpt_outputs_df['description'].apply(
