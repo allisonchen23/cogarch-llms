@@ -414,13 +414,12 @@ def cherry_pick_train(k_shot_train_df,
                 n=n_train - n_positive_samples,
                 random_state=rng
             ))
-            
+            # Turn list[pd.Dataframe] -> pd.DataFrame
+            positive_samples = pd.concat(positive_samples)
         # If too many samples, sample n_train amount
         elif n_positive_samples > n_train:
-            positive_samples = positive_samples.sample(n=n_train, random_state=rng)
+            positive_samples = positive_samples[0].sample(n=n_train, random_state=rng)
         
-        # Turn list[pd.Dataframe] -> pd.DataFrame
-        positive_samples = pd.concat(positive_samples)
         assert len(positive_samples) == n_train
         splits_dict[l3_class] = {
             'positive': positive_samples,
@@ -460,7 +459,14 @@ def cherry_pick_baseline(gpt_outputs_csv_path,
         embedding_model,
         'cherry_pick_{}'.format(n_train),
         params_string)
+    
+    # Check if post-processing has already been done
+    if os.path.exists(os.path.join(save_dir, 'metrics.json')):
+        raise ValueError("Looks like directory {} has already been post-processed. If you wish to overwrite results, remove file 'metrics.json'. Otherwise provide new save directory.".format(
+            save_dir
+        ))
 
+    log_path = os.path.join(save_dir, 'log.txt')
     if debug:
         save_dir = os.path.join('debug', save_dir)
     utils.ensure_dir(save_dir)
@@ -485,11 +491,13 @@ def cherry_pick_baseline(gpt_outputs_csv_path,
     # For each class in the class_name_column hierarchy, obtain the train/test splits for the L3 level
     # Fit KNN classifier & test
     unique_test_classes = list(sorted(list(hierarchy_df[class_name_column].unique())))
+    n_test_classes = len(unique_test_classes)
     # Initialize lists for test labels and predictions
     test_labels = []
     test_predictions = []
 
-    for test_class in unique_test_classes:
+    for test_class_idx, test_class in enumerate(unique_test_classes):
+        utils.informal_log("Subset {}/{}: {}".format(test_class_idx + 1, n_test_classes, test_class), log_path)
         positive_l3_classes = list(sorted(list(hierarchy_df[hierarchy_df[class_name_column] == test_class]['category3'].unique())))
 
         # Get train/test split for each L3 sub-class in this class
@@ -506,7 +514,6 @@ def cherry_pick_baseline(gpt_outputs_csv_path,
             select_train_seed=select_train_seed
         )
 
-        
         for l3_class in positive_l3_classes:
             # Get subset of test set that corresponds with these l3 classes
             test_subset_df = test_df[test_df['category3'] == l3_class]
@@ -533,8 +540,8 @@ def cherry_pick_baseline(gpt_outputs_csv_path,
             # Get train text, train label, test text, test label
             # drop omit from tests and trains, but also will need to borrow the masking class name logic from gpt_few_shot
             if drop_omit:
-                train_subset_texts = [data_utils._replace_or_drop_word(word='[OMIT]', description=description, mask_string=None, mode='drop') for description in train_subset_texts]
-                test_subset_texts = [data_utils._replace_or_drop_word(word='[OMIT]', description=description, mask_string=None, mode='drop') for description in test_subset_texts]
+                train_subset_texts = [data_utils._replace_or_drop_word(word='[OMIT]', description=str(description), mask_string=None, mode='drop') for description in train_subset_texts]
+                test_subset_texts = [data_utils._replace_or_drop_word(word='[OMIT]', description=str(description), mask_string=None, mode='drop') for description in test_subset_texts]
 
             # Use KNN_classification to get test_predictions
             subset_KNN_output = KNN_classification(
@@ -692,8 +699,8 @@ def k_shot_baseline(gpt_outputs_csv_path,
         class_list = sorted(set(train_labels))
 
     if drop_omit:
-        train_texts = [data_utils._replace_or_drop_word(word='[OMIT]', description=description, mask_string=None, mode='drop') for description in train_texts]
-        test_texts = [data_utils._replace_or_drop_word(word='[OMIT]', description=description, mask_string=None, mode='drop') for description in test_texts]
+        train_texts = [data_utils._replace_or_drop_word(word='[OMIT]', description=str(description), mask_string=None, mode='drop') for description in train_texts]
+        test_texts = [data_utils._replace_or_drop_word(word='[OMIT]', description=str(description), mask_string=None, mode='drop') for description in test_texts]
 
     # Get test predictions
     KNN_output = KNN_classification(
@@ -823,4 +830,4 @@ if __name__ == "__main__":
                 weights=weights,
                 return_neighbors=return_neighbors,
                 distance_metric=distance_metric,
-                debug=debug)
+                debug=debug)     
