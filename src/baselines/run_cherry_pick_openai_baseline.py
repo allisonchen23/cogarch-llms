@@ -1,3 +1,4 @@
+import argparse
 import os, sys
 import re
 
@@ -6,6 +7,12 @@ sys.path.insert(0, 'src')
 from utils import gpt_utils
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument('--n_train', type=int, default=3,
+                        help='Number of training samples for each class')
+    
+    args = parser.parse_args()
     region = 'australia-east'   
     openai_client = gpt_utils.authenticate(
         azure=True,
@@ -22,7 +29,7 @@ if __name__ == "__main__":
 
     # Modifiable parameters
     labels_prompt = 'This is a(n) '  # Zero shot classification
-    n_train = 3
+    # n_train = 5
     select_train_seed = 0
     # K-shot classification
     drop_omit = True
@@ -64,7 +71,7 @@ if __name__ == "__main__":
             gpt_outputs_csv_path=gpt_outputs_csv_path,
             class_name_column=class_name_column,
             # Cherry picking parameters
-            n_train=n_train,
+            n_train=args.n_train,
             select_train_seed=select_train_seed,
             openai_client=openai_client,
             text_column=text_column,
