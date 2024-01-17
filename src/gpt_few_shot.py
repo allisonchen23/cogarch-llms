@@ -768,15 +768,16 @@ def encode_images(file_names,
 
     return encodings, paths, cache
 
-def calculate_sleep_buffer(sample_prompts,
+def calculate_sleep_buffer(sample_messages,
                            model,
-                           max_tokens_per_min):
+                           max_tokens_per_min,
+                           high_image_res):
     '''
     Given sample prompts and the maximum tokens per limit, calculate approximate minimum sleep buffer
 
     Arg(s):
-        sample_prompts : dict[str : list[str]]
-            key prompts using 'prompts'
+        sample_prompts : list[list[JSON]]
+            list of message payloads
         model : str
             name of model
         max_tokens_per_min : int
@@ -787,13 +788,14 @@ def calculate_sleep_buffer(sample_prompts,
     '''
 
     n_tokens_per_prompt = []
-    for prompt in sample_prompts:
-        n_tokens = gpt_utils.count_prompts_tokens(
-            contents=prompt,
-            model='gpt-35-turbo-' if 'gpt-35' in model else model
+    for message in sample_messages:
+        n_tokens = gpt_utils.count_messages_token(
+            message=message,
+            model='gpt-35-turbo-' if 'gpt-35' in model else model,
+            high_image_res=high_image_res
         )
         n_tokens_per_prompt.append(n_tokens)
-    mean_tokens_per_prompt = np.max(n_tokens_per_prompt) * 2.25 # multiply by 1.75 for buffer
+    mean_tokens_per_prompt = np.max(n_tokens_per_prompt) * 1.75 # multiply by 1.75 for buffer
 
     sleep_buffer = max(0.1, mean_tokens_per_prompt / max_tokens_per_min) # Minimum sleep buffer of 0.1 seconds
     return sleep_buffer
@@ -1688,14 +1690,33 @@ def k_shot_gpt_prompting(csv_path,
         n_test = 10
 
     # If sleep_buffer is None, calculate it automatically based on limits and token lengths of first 5 prompts
-    # if sleep_buffer is None or sleep_buffer < 0:
-    #     sample_prompts = [test_prompts[i] for i in test_idxs[:5]]
-    #     sleep_buffer = calculate_sleep_buffer(
-    #         sample_prompts=sample_prompts,
-    #         model=gpt_model,
-    #         max_tokens_per_min=TOKEN_LIMITS[gpt_model]
-    #     )
-    #     informal_log("Calculated sleep buffer: {}".format(sleep_buffer), log_path)
+    if sleep_buffer is None or sleep_buffer < 0:
+        sample_prompts = test_prompts[:10] # [test_prompts[i] for i in test_idxs[:10]]
+        sample_roles = test_roles[:10]  # [test_roles[i] for i in test_idxs[:10]]
+
+        # Convert first 10 prompts -> messages
+        if gpt_4v:
+            sample_messages = [gpt_utils.build_messages_4v(
+                contents=test_sample_prompt,
+                roles=test_role_list,
+                high_image_res=high_image_res,
+                encoding_cache=base64_encoding_cache
+            ) for test_sample_prompt, test_role_list in zip(sample_prompts, sample_roles)]
+        else:
+            sample_messages = [gpt_utils.build_messages(
+                strings=test_sample_prompt,
+                roles=test_role_list,
+                gpt_model=gpt_model)
+                for test_sample_prompt, test_role_list in zip(sample_prompts, sample_roles)]
+        
+        sleep_buffer = calculate_sleep_buffer(
+            sample_messages=sample_messages,
+            model=gpt_model,
+            max_tokens_per_min=TOKEN_LIMITS[gpt_model],
+            high_image_res=high_image_res
+        )
+        informal_log("Calculated sleep buffer: {}".format(sleep_buffer), log_path)
+
     # Authenticate API key
     openai_client = gpt_utils.authenticate(
         azure=azure,
