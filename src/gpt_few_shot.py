@@ -934,8 +934,13 @@ def k_shot_gpt_prompting(csv_path,
         encoding_cache_dir = os.path.join(data_split_dir, 'base64_caches')
         ensure_dir(encoding_cache_dir)
         train_encoding_cache_path = os.path.join(encoding_cache_dir, 'train_cache.pickle')
-        test_encoding_cache_path = os.path.join(encoding_cache_dir, 'test_cache.pickle') # combine test and val
 
+        if use_val:
+            test_encoding_cache_path = os.path.join(encoding_cache_dir, 'val_cache.pickle')
+        else:
+            test_encoding_cache_path = os.path.join(encoding_cache_dir, 'test_cache.pickle') 
+
+        # Load caches or start from scratch
         if os.path.exists(train_encoding_cache_path):
             train_encoding_cache = read_file(train_encoding_cache_path)
         else:
@@ -1149,6 +1154,7 @@ def k_shot_gpt_prompting(csv_path,
     if gpt_4v:
         # Obtain encodings for train images
         train_file_names = k_shot_train_df['filename'].to_list()
+        len_train_cache = len(train_encoding_cache)
         train_encodings, train_image_paths, train_encoding_cache = encode_images(
             file_names=train_file_names,
             cache=train_encoding_cache
@@ -1159,6 +1165,7 @@ def k_shot_gpt_prompting(csv_path,
 
         # Obtain encodings for test images
         test_file_names = test_df['filename'].to_list()
+        len_test_cache = len(test_encoding_cache)
         test_encodings, test_image_paths, test_encoding_cache = encode_images(
             file_names=test_file_names,
             cache=test_encoding_cache
@@ -1166,9 +1173,11 @@ def k_shot_gpt_prompting(csv_path,
         assert len(test_encodings) == len(test_df)
         test_df['image_path'] = test_image_paths
 
-        # Update caches
-        write_file(train_encoding_cache, train_encoding_cache_path, overwrite=True)
-        write_file(test_encoding_cache, test_encoding_cache_path, overwrite=True)
+        # Update caches on disk if cache was updated
+        if len(train_encoding_cache) > len_train_cache:
+            write_file(train_encoding_cache, train_encoding_cache_path, overwrite=True)
+        if len(test_encoding_cache) > len_test_cache: # This will be test or val cache
+            write_file(test_encoding_cache, test_encoding_cache_path, overwrite=True)
 
 
     # Save train_df, test_df, and k_shot_train_df
