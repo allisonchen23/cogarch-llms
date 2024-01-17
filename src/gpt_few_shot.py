@@ -264,7 +264,7 @@ def _make_multi_class_train_prompt(train_samples_df,
             Put all descriptions in one string and all labels in one string
             '''
             if gpt_4v:
-                train_descriptions = [] # list[list[str]]
+                train_descriptions = [] # list[str]
                 train_labels_string = ''
                 for sample_count, (_, row) in enumerate(train_samples_df.iterrows()):
                     filename = row['filename']
@@ -278,7 +278,7 @@ def _make_multi_class_train_prompt(train_samples_df,
                         row[class_name_column])
 
                     # train_descriptions_string += description
-                    train_descriptions.append(description)
+                    train_descriptions += description
                     train_labels_string += class_name 
                     # If not the last sample, separate entries by new lines
                     if sample_count < n_train_samples - 1:
@@ -799,6 +799,7 @@ def calculate_sleep_buffer(sample_prompts,
     return sleep_buffer
 
 def run_single_sample(test_sample_prompt,
+                      message,
                       test_role_list,
                       test_description,
                       sample_idx,
@@ -875,24 +876,22 @@ def run_single_sample(test_sample_prompt,
             raise ValueError("{} gpt prompt mode no longer supported".format(gpt_prompt_mode))
         elif gpt_prompt_mode == 'multi_class':
             # Each test_sample_prompt is a string
-            assert type(test_sample_prompt) == list
-            if gpt_4v:
-                message = gpt_utils.build_messages_4v(
-                    contents=test_sample_prompt,
-                    roles=test_role_list,
-                    # gpt_model=gpt_model,
-                    # high_image_res=high_image_res,
-                    encoding_cache=base64_encoding_cache
-                )
-            else:
-                message = gpt_utils.build_messages(
-                        strings=test_sample_prompt,
-                        roles=test_role_list,
-                        gpt_model=gpt_model)
-            # Save sample_prompt's corresponding message to disk
-            if step_idx == 0:
-                sample_message_save_path = os.path.join(save_dir, 'sample_test_payload.json')
-                write_file(message, sample_message_save_path)
+            # assert type(test_sample_prompt) == list
+            # if gpt_4v:
+            #     message = gpt_utils.build_messages_4v(
+            #         contents=test_sample_prompt,
+            #         roles=test_role_list,
+            #         encoding_cache=base64_encoding_cache
+            #     )
+            # else:
+            #     message = gpt_utils.build_messages(
+            #             strings=test_sample_prompt,
+            #             roles=test_role_list,
+            #             gpt_model=gpt_model)
+            # # Save sample_prompt's corresponding message to disk
+            # if step_idx == 0:
+            #     sample_message_save_path = os.path.join(save_dir, 'sample_test_payload.json')
+            #     write_file(message, sample_message_save_path)
             if no_gpt:
                 prediction = 'N/A'
             else:
@@ -994,6 +993,7 @@ def extract_batched_predictions(response,
     return processed_predictions
 
 def run_batched_samples(test_sample_prompt,
+                        message,
                         test_role_list,
                         test_descriptions,
                         sample_idxs,  # A list of integers corresponding to sample idxs of the saved test_split.csv file
@@ -1002,6 +1002,10 @@ def run_batched_samples(test_sample_prompt,
                         step_idx,
                         counter,
                         n_test,
+                        # GPT-4V,
+                        gpt_4v,
+                        high_image_res,
+                        base64_encoding_cache,
                         # Label related
                         class_name_column,
                         label_dictionary,
@@ -1061,14 +1065,24 @@ def run_batched_samples(test_sample_prompt,
             predictions = ['N/A' for _ in range(len(sample_idxs))]
         else:
             assert type(test_sample_prompt) == list
-            message = gpt_utils.build_messages(
-                strings=test_sample_prompt,
-                roles=test_role_list,
-                gpt_model=gpt_model)
+
+            # Convert prompt and roles lists -> message payload
+            # if gpt_4v:
+            #     message = gpt_utils.build_message_4v(
+            #         contents=test_sample_prompt,
+            #         roles=test_role_list,
+            #         encoding_cache=base64_encoding_cache
+            #     )
+            # else:
+            #     message = gpt_utils.build_messages(
+            #         strings=test_sample_prompt,
+            #         roles=test_role_list,
+            #         gpt_model=gpt_model)
             
-            if step_idx == 0:
-                sample_message_save_path = os.path.join(save_dir, 'sample_test_payload.json')
-                write_file(message, sample_message_save_path)
+            # if step_idx == 0:
+            #     sample_message_save_path = os.path.join(save_dir, 'sample_test_payload.json')
+            #     write_file(message, sample_message_save_path)
+            
             try:
                 response = gpt_utils.submit_request_multi_tries(
                     n_attempts=n_attempts,
@@ -1683,7 +1697,26 @@ def k_shot_gpt_prompting(csv_path,
 
         sample_idx = test_sample_idxss[step_idx]  # if n_test_batch is None, this is an int. Otherwise list[int]
 
+        # Convert prompt to message
+        assert type(test_sample_prompt) == list
+        if gpt_4v:
+            message = gpt_utils.build_message_4v(
+                contents=test_sample_prompt,
+                roles=test_role_list,
+                encoding_cache=base64_encoding_cache
+            )
+        else:
+            message = gpt_utils.build_messages(
+                strings=test_sample_prompt,
+                roles=test_role_list,
+                gpt_model=gpt_model)
+        
+        if step_idx == 0:
+            sample_message_save_path = os.path.join(save_dir, 'sample_test_payload.json')
+            write_file(message, sample_message_save_path)
+
         # Calculate prompt size
+        # TODO: redo function to calculate prompt size based on message
         prompt_size = gpt_utils.count_messages_tokens(
             contents=test_sample_prompt,
             model='gpt-35-turbo-' if 'gpt-35' in gpt_model else gpt_model
@@ -1700,6 +1733,7 @@ def k_shot_gpt_prompting(csv_path,
             
             sample_output_dictionary, sample_omit_idxs = run_single_sample(
                 test_sample_prompt=test_sample_prompt,
+                message=message,
                 test_role_list=test_role_list,
                 test_description=test_description,
                 sample_idx=sample_idx,
@@ -1751,9 +1785,9 @@ def k_shot_gpt_prompting(csv_path,
             
             sample_output_dictionary, sample_omit_idxs = run_batched_samples(
                 test_sample_prompt=test_sample_prompt,
+                message=message,
                 test_role_list=test_role_list,
                 test_descriptions=test_descriptions,
-                
                 sample_idxs=sample_idxs,
                 n_test_batch=n_test_batch, # 
                 test_df=test_df,  
