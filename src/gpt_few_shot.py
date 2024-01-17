@@ -307,6 +307,81 @@ def _make_multi_class_train_prompt(train_samples_df,
         
     return strings, roles
     
+def _make_multi_class_test_prompts(train_strings, 
+                                   train_roles,
+                                   train_samples_df,
+                                   test_samples_df,
+                                   text_column,
+                                   gpt_4v,
+                                   n_test,
+                                   n_test_batch,
+                                   ):
+    test_role = 'user'
+
+    test_prompts = []
+    test_roless = []
+    test_sample_idxss = []
+    if n_test_batch is None:
+        for _, test_sample in test_samples_df.iterrows():
+
+            if gpt_4v:
+                filename = test_sample['filename']
+                test_prompt = train_strings + [[
+                    'Image: ', filename
+                ]]
+                # test_roles = train_roles + [test_role]
+
+                # test_prompts.append(test_prompt)
+                # test_roless.append(test_roles)
+            else:
+            # for _, test_sample in test_samples_df.iterrows():
+                test_prompt = train_strings + ['Description: {}'.format(test_sample[text_column])]
+            
+            test_roles = train_roles + [test_role]
+            # Append to list of prompts per test sample
+            test_prompts.append(test_prompt)
+            test_roless.append(test_roles)
+            test_sample_idxss.append(test_sample['index'])
+    else:
+        # Calculate number of batches
+        n_training = len(train_samples_df)
+        # n_test = len(test_samples_df)
+        n_batches = n_test // n_test_batch
+        if n_test % n_test_batch != 0:
+            n_batches += 1
+
+        for batch_idx in range(n_batches):
+            start_idx = batch_idx * n_test_batch
+            end_idx = start_idx + n_test_batch
+            batch_rows = test_samples_df.iloc[start_idx:end_idx]
+            # Get descriptions, prepend the testing number to the front in same format as training
+
+            if gpt_4v:
+                test_filenames = batch_rows['filename'].to_list()
+                test_string = []
+                for i, filename in enumerate(test_filenames):
+                    test_string.append('{}: '.format(n_training + i + 1))
+                    test_string.append(filename)
+                # batch_prompt = train_strings + [test_strings]
+                # test_strings = ['{}: '.format(n_training + i + 1),]
+            else:
+                test_strings = batch_rows[text_column].to_list()
+                test_strings = ['{}: {}'.format(n_training + i + 1, string) for i, string in enumerate(test_strings)]
+                # Concatenate using new lines
+                test_string = '\n'.join(test_strings)
+            
+            batch_prompt = train_strings + [test_string]
+            test_prompts.append(batch_prompt)
+
+            # Get roles
+            batch_roles = train_roles + [test_role]
+            test_roless.append(batch_roles)
+
+            # Get sample idxs
+            batch_sample_idxs = batch_rows['index'].to_list()
+            test_sample_idxss.append(batch_sample_idxs)
+    return test_prompts, test_roless, test_sample_idxss
+
 # def _make_multi_class_train_prompt(train_samples_df, 
 #                                    label_dictionary,
 #                                    gpt_4v,
@@ -498,45 +573,54 @@ def _make_multi_class_prompt(train_samples_df,
         shuffle_class_list_seed=shuffle_class_list_seed,
         do_mask_label_in_description=do_mask_label_in_description)
     
-    test_role = 'user'
+    test_prompts, test_roless, test_sample_idxss = _make_multi_class_test_prompts(
+        train_strings=train_strings, 
+        train_roles=train_roles,
+        train_samples_df=train_samples_df,
+        test_samples_df=test_samples_df,
+        text_column=text_column,
+        gpt_4v=gpt_4v,
+        n_test=n_test,
+        n_test_batch=n_test_batch)
+    # test_role = 'user'
 
-    test_prompts = []
-    test_roless = []
-    test_sample_idxss = []
-    if n_test_batch is None:
-        for test_idx, test_sample in test_samples_df.iterrows():
-            test_prompt = train_strings + ['Description: {}'.format(test_sample[text_column])]
-            test_roles = train_roles + [test_role]
-            test_prompts.append(test_prompt)
-            test_roless.append(test_roles)
-            test_sample_idxss.append(test_sample['index'])
-    else:
-        # Calculate number of batches
-        n_training = len(train_samples_df)
-        # n_test = len(test_samples_df)
-        n_batches = n_test // n_test_batch
-        if n_test % n_test_batch != 0:
-            n_batches += 1
+    # test_prompts = []
+    # test_roless = []
+    # test_sample_idxss = []
+    # if n_test_batch is None:
+    #     for test_idx, test_sample in test_samples_df.iterrows():
+    #         test_prompt = train_strings + ['Description: {}'.format(test_sample[text_column])]
+    #         test_roles = train_roles + [test_role]
+    #         test_prompts.append(test_prompt)
+    #         test_roless.append(test_roles)
+    #         test_sample_idxss.append(test_sample['index'])
+    # else:
+    #     # Calculate number of batches
+    #     n_training = len(train_samples_df)
+    #     # n_test = len(test_samples_df)
+    #     n_batches = n_test // n_test_batch
+    #     if n_test % n_test_batch != 0:
+    #         n_batches += 1
 
-        for batch_idx in range(n_batches):
-            start_idx = batch_idx * n_test_batch
-            end_idx = start_idx + n_test_batch
-            batch_rows = test_samples_df.iloc[start_idx:end_idx]
-            # Get descriptions, prepend the testing number to the front in same format as training
-            test_strings = batch_rows[text_column].to_list()
-            test_strings = ['{}: {}'.format(n_training + i + 1, string) for i, string in enumerate(test_strings)]
-            # Concatenate using new lines
-            test_string = '\n'.join(test_strings)
-            batch_prompt = train_strings + [test_string]
-            test_prompts.append(batch_prompt)
+    #     for batch_idx in range(n_batches):
+    #         start_idx = batch_idx * n_test_batch
+    #         end_idx = start_idx + n_test_batch
+    #         batch_rows = test_samples_df.iloc[start_idx:end_idx]
+    #         # Get descriptions, prepend the testing number to the front in same format as training
+    #         test_strings = batch_rows[text_column].to_list()
+    #         test_strings = ['{}: {}'.format(n_training + i + 1, string) for i, string in enumerate(test_strings)]
+    #         # Concatenate using new lines
+    #         test_string = '\n'.join(test_strings)
+    #         batch_prompt = train_strings + [test_string]
+    #         test_prompts.append(batch_prompt)
 
-            # Get roles
-            batch_roles = train_roles + [test_role]
-            test_roless.append(batch_roles)
+    #         # Get roles
+    #         batch_roles = train_roles + [test_role]
+    #         test_roless.append(batch_roles)
 
-            # Get sample idxs
-            batch_sample_idxs = batch_rows['index'].to_list()
-            test_sample_idxss.append(batch_sample_idxs)
+    #         # Get sample idxs
+    #         batch_sample_idxs = batch_rows['index'].to_list()
+    #         test_sample_idxss.append(batch_sample_idxs)
 
     return test_prompts, test_roless, test_sample_idxss
 
