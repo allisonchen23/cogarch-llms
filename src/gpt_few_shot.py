@@ -788,7 +788,7 @@ def calculate_sleep_buffer(sample_prompts,
 
     n_tokens_per_prompt = []
     for prompt in sample_prompts:
-        n_tokens = gpt_utils.count_messages_tokens(
+        n_tokens = gpt_utils.count_prompts_tokens(
             contents=prompt,
             model='gpt-35-turbo-' if 'gpt-35' in model else model
         )
@@ -1309,6 +1309,10 @@ def k_shot_gpt_prompting(csv_path,
 
     if no_gpt:
         experiment_id = os.path.join(experiment_id, 'no_gpt')
+    if gpt_4v:
+        model_str = 'gpt-4v_{}_res'.format('high' if high_image_res else 'low')
+    else:
+        model_str = gpt_model
 
     save_dir = os.path.join(
         'saved' if not use_val else 'saved_val',
@@ -1327,7 +1331,7 @@ def k_shot_gpt_prompting(csv_path,
         'subset_n_tags_{}_seed_{}'.format(subset_n_tags, seed_string(subset_n_tags_seed)),
         fake_label_str,  # mask_none, mask_numeric, mask_upper, mask_lower, mask_custom
         'mask_label_{}'.format(mask_string if do_mask_label_in_description else None),
-        gpt_model, # gpt-35-allison, gpt-35-instruct-allison, gpt-4
+        model_str, # gpt-35-allison, gpt-35-instruct-allison, gpt-4, or 
         'sample_k_{}'.format('{}_{}'.format(random_sample_k_mode, random_sample_k_seed) if random_sample_k_mode == 'seed' else random_sample_k_mode),
         'shuffle_train_seed_{}'.format(seed_string(shuffle_train_seed)),
         'shuffle_class_list_{}'.format(seed_string(shuffle_class_list_seed)),
@@ -1700,7 +1704,7 @@ def k_shot_gpt_prompting(csv_path,
         # Convert prompt to message
         assert type(test_sample_prompt) == list
         if gpt_4v:
-            message = gpt_utils.build_message_4v(
+            message = gpt_utils.build_messages_4v(
                 contents=test_sample_prompt,
                 roles=test_role_list,
                 encoding_cache=base64_encoding_cache
@@ -1717,9 +1721,14 @@ def k_shot_gpt_prompting(csv_path,
 
         # Calculate prompt size
         # TODO: redo function to calculate prompt size based on message
-        prompt_size = gpt_utils.count_messages_tokens(
-            contents=test_sample_prompt,
-            model='gpt-35-turbo-' if 'gpt-35' in gpt_model else gpt_model
+        # prompt_size = gpt_utils.count_prompts_tokens(
+        #     contents=test_sample_prompt,
+        #     model='gpt-35-turbo-' if 'gpt-35' in gpt_model else gpt_model
+        # )
+        prompt_size = gpt_utils.count_messages_token(
+            message=message,
+            model=gpt_model,
+            high_image_res=high_image_res
         )
         prompt_sizes.append(prompt_size)
 

@@ -45,7 +45,8 @@ def authenticate(azure=True,
     return client
 
 def get_token_length(string,
-                     model):
+                     model,
+                     ):
     '''
     Given a string (or list of strings) and which model will be requested, return length of tokenized string
     
@@ -71,7 +72,7 @@ def get_token_length(string,
         return len(tokens)
             
             
-def count_messages_tokens(contents,
+def count_prompts_tokens(contents,
                           model):
     '''
     Given list of strings, calculate number of tokens for all strings
@@ -88,6 +89,45 @@ def count_messages_tokens(contents,
     for content in contents:
         n_tokens += get_token_length(content, model=model)
 
+    return n_tokens
+
+def count_messages_token(message,
+                         model, 
+                        #  base64_encoding_cache,
+                         high_image_res):
+    '''
+    Given messages (payload format), count the number of tokens
+
+    Arg(s):
+        message : list[dict]
+        model : str
+        high_image_res : bool
+
+    Returns:
+        n_tokens : int
+    '''
+    n_tokens = 0
+    for message_element in message:
+        content = message_element['content']
+        # If content is string, count tokens
+        if type(content) == str:
+            n_tokens += get_token_length(
+                string=content,
+                model=model
+            )
+        else: # content = list[JSON objects]
+            for content_element in content:
+                if content_element['type'] == 'text':
+                    n_tokens += get_token_length(
+                        string=content_element['text'],
+                        model=model
+                    )
+                elif content_element['type'] == 'image_url':
+                    # Count maximum number of tokens possible according to https://platform.openai.com/docs/guides/vision
+                    if high_image_res:
+                        n_tokens += 129
+                    else:
+                        n_tokens += 65
     return n_tokens
 
 def build_messages(strings,
