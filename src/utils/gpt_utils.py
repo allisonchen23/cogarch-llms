@@ -170,7 +170,7 @@ def build_messages(strings,
 def build_messages_4v(contents,
                     #   gpt_model,
                       roles,
-                    #   high_image_res,
+                      high_image_res,
                       encoding_cache):
     '''
     Build messages for GPT-4V, inserting base64 images in place of image names
@@ -178,7 +178,7 @@ def build_messages_4v(contents,
     assert len(contents) == len(roles), "Received {} elements for content but {} roles".format(
         len(content), len(roles)
     )
-
+    detail = "high" if high_image_res else "low"
     messages = []
     # Iterate through contents and roles
     for content, role in zip(contents, roles):
@@ -196,7 +196,8 @@ def build_messages_4v(contents,
                     message.append({
                         "type": "image_url",
                         "image_url": {
-                            "url": encoding_cache[element]
+                            "url": encoding_cache[element],
+                            "detail": detail
                         }
                     })
                 else:
@@ -223,7 +224,8 @@ def submit_request(messages,
                 #    log_probs=False,
                 #    top_logprobs=None,
                    presence_penalty=0,
-                   frequency_penalty=0):
+                   frequency_penalty=0,
+                   max_tokens=None):
     '''
     Given model, message, and other GPT parameters, submit a GPT request and return response object
     
@@ -260,8 +262,8 @@ def submit_request(messages,
             # logprobs=log_probs,
             # top_logprobs=top_logprobs,
             presence_penalty=presence_penalty,
-            frequency_penalty=frequency_penalty
-        )
+            frequency_penalty=frequency_penalty,
+            max_tokens=max_tokens)
     else:
         response = client.chat.completions.create(
             model=model,
@@ -272,7 +274,8 @@ def submit_request(messages,
             # logprobs=log_probs,
             # top_logprobs=top_logprobs,
             presence_penalty=presence_penalty,
-            frequency_penalty=frequency_penalty)
+            frequency_penalty=frequency_penalty,
+            max_tokens=max_tokens)
     # else:
     #     response = client.chat.completions.create(
     #         model=model,
@@ -297,6 +300,7 @@ def submit_request_multi_tries(n_attempts,
                             #    top_logprobs=None,
                                presence_penalty=0,
                                frequency_penalty=0,
+                               max_tokens=None,
                                retry_timeout=30,
                                log_path=None):
     '''
@@ -327,7 +331,8 @@ def submit_request_multi_tries(n_attempts,
                 # log_probs=log_probs,
                 # top_logprobs=top_logprobs,
                 presence_penalty=presence_penalty,
-                frequency_penalty=frequency_penalty)
+                frequency_penalty=frequency_penalty,
+                max_tokens=max_tokens)
             successful_request = True
             return response
         except Exception as e:

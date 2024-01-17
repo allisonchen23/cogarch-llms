@@ -807,10 +807,10 @@ def run_single_sample(test_sample_prompt,
                       step_idx,
                       counter,
                       n_test,
-                      # GPT-4V,
-                      gpt_4v,
-                      high_image_res,
-                      base64_encoding_cache,
+                    #   # GPT-4V,
+                    #   gpt_4v,
+                    #   high_image_res,
+                    #   base64_encoding_cache,
                       # Label related
                       class_name_column,
                       label_dictionary,
@@ -823,6 +823,7 @@ def run_single_sample(test_sample_prompt,
                       n_attempts,
                       openai_client,
                       temperature,
+                      max_tokens_response,
                       sleep_buffer,
                       # Logging
                       save_dir,
@@ -903,6 +904,7 @@ def run_single_sample(test_sample_prompt,
                         client=openai_client,
                         model=gpt_model,
                         temperature=temperature,
+                        max_tokens=max_tokens_response,
                         retry_timeout=30,
                         log_path=log_path
                     )
@@ -1003,9 +1005,9 @@ def run_batched_samples(test_sample_prompt,
                         counter,
                         n_test,
                         # GPT-4V,
-                        gpt_4v,
-                        high_image_res,
-                        base64_encoding_cache,
+                        # gpt_4v,
+                        # high_image_res,
+                        # base64_encoding_cache,
                         # Label related
                         class_name_column,
                         label_dictionary,
@@ -1019,6 +1021,7 @@ def run_batched_samples(test_sample_prompt,
                         openai_client,
                         temperature,
                         sleep_buffer,
+                        max_tokens_response,
                         # Logging
                         save_dir,
                         log_path,
@@ -1090,6 +1093,7 @@ def run_batched_samples(test_sample_prompt,
                         client=openai_client,
                         model=gpt_model,
                         temperature=temperature,
+                        max_tokens=max_tokens_response,
                         retry_timeout=30,
                         log_path=log_path
                     )
@@ -1309,6 +1313,7 @@ def k_shot_gpt_prompting(csv_path,
 
     if no_gpt:
         experiment_id = os.path.join(experiment_id, 'no_gpt')
+    
     if gpt_4v:
         model_str = 'gpt-4v_{}_res'.format('high' if high_image_res else 'low')
     else:
@@ -1319,7 +1324,6 @@ def k_shot_gpt_prompting(csv_path,
         '{}_shot'.format(k),
         # 'use_system',
         experiment_id,  # user defined additional strings
-        'gpt_4v_{}_res'.format('high' if high_image_res else 'low') if gpt_4v else '',
         dataset_id,  # name of CSV file
         '{}_column'.format(text_column),
         '{}_classes'.format(n_classes),
@@ -1652,6 +1656,15 @@ def k_shot_gpt_prompting(csv_path,
         }
         sample_test_prompt_path = os.path.join(save_dir, 'sample_test_prompt.json')
         write_file(sample_prompt, sample_test_prompt_path)
+    
+    # Get max number of tokens for response
+    if gpt_4v:
+        if n_test_batch is None:
+            max_tokens_response = 10
+        else:
+            max_tokens_response = 10 * n_test_batch
+    else:
+        max_tokens_response = None
 
     # Load dictionary to keep track of outputs
     outputs_save_path = os.path.join(save_dir, 'gpt_outputs.pickle')
@@ -1675,14 +1688,14 @@ def k_shot_gpt_prompting(csv_path,
         n_test = 10
 
     # If sleep_buffer is None, calculate it automatically based on limits and token lengths of first 5 prompts
-    if sleep_buffer is None or sleep_buffer < 0:
-        sample_prompts = [test_prompts[i] for i in test_idxs[:5]]
-        sleep_buffer = calculate_sleep_buffer(
-            sample_prompts=sample_prompts,
-            model=gpt_model,
-            max_tokens_per_min=TOKEN_LIMITS[gpt_model]
-        )
-        informal_log("Calculated sleep buffer: {}".format(sleep_buffer), log_path)
+    # if sleep_buffer is None or sleep_buffer < 0:
+    #     sample_prompts = [test_prompts[i] for i in test_idxs[:5]]
+    #     sleep_buffer = calculate_sleep_buffer(
+    #         sample_prompts=sample_prompts,
+    #         model=gpt_model,
+    #         max_tokens_per_min=TOKEN_LIMITS[gpt_model]
+    #     )
+    #     informal_log("Calculated sleep buffer: {}".format(sleep_buffer), log_path)
     # Authenticate API key
     openai_client = gpt_utils.authenticate(
         azure=azure,
@@ -1707,6 +1720,7 @@ def k_shot_gpt_prompting(csv_path,
             message = gpt_utils.build_messages_4v(
                 contents=test_sample_prompt,
                 roles=test_role_list,
+                high_image_res=high_image_res,
                 encoding_cache=base64_encoding_cache
             )
         else:
@@ -1720,7 +1734,6 @@ def k_shot_gpt_prompting(csv_path,
             write_file(message, sample_message_save_path)
 
         # Calculate prompt size
-        # TODO: redo function to calculate prompt size based on message
         # prompt_size = gpt_utils.count_prompts_tokens(
         #     contents=test_sample_prompt,
         #     model='gpt-35-turbo-' if 'gpt-35' in gpt_model else gpt_model
@@ -1751,9 +1764,9 @@ def k_shot_gpt_prompting(csv_path,
                 counter=counter,
                 n_test=n_test,
                 # GPT-4V,
-                gpt_4v=gpt_4v,
-                high_image_res=high_image_res,
-                base64_encoding_cache=base64_encoding_cache,
+                # gpt_4v=gpt_4v,
+                # high_image_res=high_image_res,
+                # base64_encoding_cache=base64_encoding_cache,
                 # Label related
                 class_name_column=class_name_column,
                 label_dictionary=label_dictionary,
@@ -1767,6 +1780,7 @@ def k_shot_gpt_prompting(csv_path,
                 openai_client=openai_client,
                 temperature=temperature,
                 sleep_buffer=sleep_buffer,
+                max_tokens_response=max_tokens_response,
                 # Logging
                 save_dir=save_dir,
                 log_path=log_path,
@@ -1804,9 +1818,9 @@ def k_shot_gpt_prompting(csv_path,
                 counter=counter,
                 n_test=n_test,
                 # GPT-4V,
-                gpt_4v=gpt_4v,
-                high_image_res=high_image_res,
-                base64_encoding_cache=base64_encoding_cache,
+                # gpt_4v=gpt_4v,
+                # high_image_res=high_image_res,
+                # base64_encoding_cache=base64_encoding_cache,
                 # Label related
                 class_name_column=class_name_column,
                 label_dictionary=label_dictionary,
@@ -1821,6 +1835,7 @@ def k_shot_gpt_prompting(csv_path,
                 openai_client=openai_client,
                 temperature=temperature,
                 sleep_buffer=sleep_buffer,
+                max_tokens_response=max_tokens_response,
                 # Logging
                 save_dir=save_dir,
                 log_path=log_path,
