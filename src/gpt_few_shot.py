@@ -100,6 +100,7 @@ Functions for converting train and test DataFrames into GPT prompts
 
 def _make_multi_class_train_prompt(train_samples_df, 
                                    label_dictionary,
+                                   gpt_4v,
                                    response_type,
                                    class_name_column,
                                    n_test_batch=None,
@@ -148,9 +149,14 @@ def _make_multi_class_train_prompt(train_samples_df,
         rng.shuffle(class_list)
 
     if k == 0:
-        instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
-            n_classes, class_list)
-        instructions += "When given a description, respond with the most probable category label exactly as it appeared in the list above. If you are unsure, output the word 'None'."
+        if gpt_4v:
+            instructions = 'You will be shown images from one of the following {} categories: {}. '.format(
+                n_classes, class_list)
+            instructions += "When given an image, respond with the most probable category label exactly as it appeared in the list above. If you are unsure, output the word 'None'."
+        else:
+            instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
+                n_classes, class_list)
+            instructions += "When given a description, respond with the most probable category label exactly as it appeared in the list above. If you are unsure, output the word 'None'."
         
         strings = [instructions]
         roles = ['system']
@@ -222,6 +228,7 @@ def _make_multi_class_train_prompt(train_samples_df,
 
 def _make_multi_class_prompt(train_samples_df,
                              test_samples_df,
+                             gpt_4v,
                              label_dictionary,
                              class_name_column,
                              n_test,
@@ -239,6 +246,8 @@ def _make_multi_class_prompt(train_samples_df,
             DataFrame with all the samples used for training
         test_samples_df : pd.DataFrame
             DataFrame with test samples to evaluate LLM on
+        gpt_4v : bool
+            Whether or not we use GPT-4V with images
         class_name_column : str
             name of column with class names
         response_type : str
@@ -253,6 +262,7 @@ def _make_multi_class_prompt(train_samples_df,
     train_strings, train_roles = _make_multi_class_train_prompt(
         train_samples_df, 
         label_dictionary=label_dictionary,
+        gpt_4v=gpt_4v,
         response_type=response_type,
         class_name_column=class_name_column,
         n_test_batch=n_test_batch,
@@ -306,6 +316,7 @@ def _make_multi_class_prompt(train_samples_df,
 def make_gpt_prompts(train_samples_df,
                      test_samples_df,
                      label_dictionary,
+                     gpt_4v,
                      prompt_mode,
                      class_name_column,
                      n_test,
@@ -330,6 +341,9 @@ def make_gpt_prompts(train_samples_df,
             Denotes if asking GPT for predicted class or a probability array. Only applicable for multi_class prompt_mode
 
     Returns:
+        test_prompts : list[list[str]] or list[list[list[str]]] if gpt_4v is True
+        test_roles : list[list[str]]
+        test_sample_idxss : list[int]
         list :
             same length as test_samples_df
     '''
@@ -343,6 +357,7 @@ def make_gpt_prompts(train_samples_df,
         test_prompts, test_roles, test_sample_idxss = _make_multi_class_prompt(
             train_samples_df,
             test_samples_df,
+            gpt_4v=gpt_4v,
             label_dictionary=label_dictionary,
             class_name_column=class_name_column,
             n_test=n_test,
@@ -1151,33 +1166,33 @@ def k_shot_gpt_prompting(csv_path,
             k_shot_train_df = k_shot_train_df.sample(n=len(k_shot_train_df), replace=False, random_state=None)
 
     # If GPT-4V, get encodings for k_shot_train_df and test_df images
-    if gpt_4v:
-        # Obtain encodings for train images
-        train_file_names = k_shot_train_df['filename'].to_list()
-        len_train_cache = len(train_encoding_cache)
-        train_encodings, train_image_paths, train_encoding_cache = encode_images(
-            file_names=train_file_names,
-            cache=train_encoding_cache
-        )
+    # if gpt_4v:
+    #     # Obtain encodings for train images
+    #     train_file_names = k_shot_train_df['filename'].to_list()
+    #     len_train_cache = len(train_encoding_cache)
+    #     train_encodings, train_image_paths, train_encoding_cache = encode_images(
+    #         file_names=train_file_names,
+    #         cache=train_encoding_cache
+    #     )
 
-        assert len(train_encodings) == len(k_shot_train_df)
-        k_shot_train_df['image_path'] = train_image_paths
+    #     assert len(train_encodings) == len(k_shot_train_df)
+    #     k_shot_train_df['image_path'] = train_image_paths
 
-        # Obtain encodings for test images
-        test_file_names = test_df['filename'].to_list()
-        len_test_cache = len(test_encoding_cache)
-        test_encodings, test_image_paths, test_encoding_cache = encode_images(
-            file_names=test_file_names,
-            cache=test_encoding_cache
-        )
-        assert len(test_encodings) == len(test_df)
-        test_df['image_path'] = test_image_paths
+    #     # Obtain encodings for test images
+    #     test_file_names = test_df['filename'].to_list()
+    #     len_test_cache = len(test_encoding_cache)
+    #     test_encodings, test_image_paths, test_encoding_cache = encode_images(
+    #         file_names=test_file_names,
+    #         cache=test_encoding_cache
+    #     )
+    #     assert len(test_encodings) == len(test_df)
+    #     test_df['image_path'] = test_image_paths
 
-        # Update caches on disk if cache was updated
-        if len(train_encoding_cache) > len_train_cache:
-            write_file(train_encoding_cache, train_encoding_cache_path, overwrite=True)
-        if len(test_encoding_cache) > len_test_cache: # This will be test or val cache
-            write_file(test_encoding_cache, test_encoding_cache_path, overwrite=True)
+    #     # Update caches on disk if cache was updated
+    #     if len(train_encoding_cache) > len_train_cache:
+    #         write_file(train_encoding_cache, train_encoding_cache_path, overwrite=True)
+    #     if len(test_encoding_cache) > len_test_cache: # This will be test or val cache
+    #         write_file(test_encoding_cache, test_encoding_cache_path, overwrite=True)
 
 
     # Save train_df, test_df, and k_shot_train_df
