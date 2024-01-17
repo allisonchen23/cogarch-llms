@@ -806,6 +806,10 @@ def run_single_sample(test_sample_prompt,
                       step_idx,
                       counter,
                       n_test,
+                      # GPT-4V,
+                      gpt_4v,
+                      high_image_res,
+                      base64_encoding_cache,
                       # Label related
                       class_name_column,
                       label_dictionary,
@@ -820,6 +824,7 @@ def run_single_sample(test_sample_prompt,
                       temperature,
                       sleep_buffer,
                       # Logging
+                      save_dir,
                       log_path,
                       log_frequency):
     '''
@@ -871,11 +876,23 @@ def run_single_sample(test_sample_prompt,
         elif gpt_prompt_mode == 'multi_class':
             # Each test_sample_prompt is a string
             assert type(test_sample_prompt) == list
-            message = gpt_utils.build_messages(
-                    strings=test_sample_prompt,
+            if gpt_4v:
+                message = gpt_utils.build_messages_4v(
+                    contents=test_sample_prompt,
                     roles=test_role_list,
-                    gpt_model=gpt_model)
-
+                    # gpt_model=gpt_model,
+                    # high_image_res=high_image_res,
+                    encoding_cache=base64_encoding_cache
+                )
+            else:
+                message = gpt_utils.build_messages(
+                        strings=test_sample_prompt,
+                        roles=test_role_list,
+                        gpt_model=gpt_model)
+            # Save sample_prompt's corresponding message to disk
+            if step_idx == 0:
+                sample_message_save_path = os.path.join(save_dir, 'sample_test_payload.json')
+                write_file(message, sample_message_save_path)
             if no_gpt:
                 prediction = 'N/A'
             else:
@@ -999,6 +1016,7 @@ def run_batched_samples(test_sample_prompt,
                         temperature,
                         sleep_buffer,
                         # Logging
+                        save_dir,
                         log_path,
                         log_frequency):
     # Get true test labels for batch and check indices are same as descriptions
@@ -1047,6 +1065,10 @@ def run_batched_samples(test_sample_prompt,
                 strings=test_sample_prompt,
                 roles=test_role_list,
                 gpt_model=gpt_model)
+            
+            if step_idx == 0:
+                sample_message_save_path = os.path.join(save_dir, 'sample_test_payload.json')
+                write_file(message, sample_message_save_path)
             try:
                 response = gpt_utils.submit_request_multi_tries(
                     n_attempts=n_attempts,
@@ -1252,30 +1274,6 @@ def k_shot_gpt_prompting(csv_path,
     # Drop elements from train_df that should be omitted
     # train_df = train_df[~train_df['index'].isin(list(omit_train_idxs))]
     train_df = train_df.drop(omit_train_idxs, axis=0)    
-    
-    '''
-    Load GPT-4V Encoding Caches
-    '''
-    if gpt_4v:
-        encoding_cache_dir = os.path.join(data_split_dir, 'base64_caches')
-        ensure_dir(encoding_cache_dir)
-        train_encoding_cache_path = os.path.join(encoding_cache_dir, 'train_cache.pickle')
-
-        if use_val:
-            test_encoding_cache_path = os.path.join(encoding_cache_dir, 'val_cache.pickle')
-        else:
-            test_encoding_cache_path = os.path.join(encoding_cache_dir, 'test_cache.pickle') 
-
-        # Load caches or start from scratch
-        if os.path.exists(train_encoding_cache_path):
-            train_encoding_cache = read_file(train_encoding_cache_path)
-        else:
-            train_encoding_cache = {}
-        
-        if os.path.exists(test_encoding_cache_path):
-            test_encoding_cache = read_file(test_encoding_cache_path)
-        else:
-            test_encoding_cache = {}
 
 
     # Make save directory
@@ -1476,6 +1474,67 @@ def k_shot_gpt_prompting(csv_path,
         elif shuffle_train_seed < 0 and k > 0:
             k_shot_train_df = k_shot_train_df.sample(n=len(k_shot_train_df), replace=False, random_state=None)
 
+    '''
+    Load GPT-4V Encoding Caches
+    '''
+    if gpt_4v:
+        encoding_cache_dir = os.path.join(data_split_dir, 'base64_caches')
+        ensure_dir(encoding_cache_dir)
+        train_encoding_cache_path = os.path.join(encoding_cache_dir, 'train_cache.pickle')
+
+        if use_val:
+            test_encoding_cache_path = os.path.join(encoding_cache_dir, 'val_cache.pickle')
+        else:
+            test_encoding_cache_path = os.path.join(encoding_cache_dir, 'test_cache.pickle') 
+
+        # Load caches or start from scratch
+        if os.path.exists(train_encoding_cache_path):
+            train_encoding_cache = read_file(train_encoding_cache_path)
+        else:
+            train_encoding_cache = {}
+        # Only select element from train encoding from k_shot_train_df
+        train_encoding_cache_subset = {}
+        train_filenames = k_shot_train_df['filename'].to_list()
+        updated_train_cache = False
+        # Verify train files are in cache 
+        for filename in train_filenames:
+            if filename in train_encoding_cache:
+                train_encoding_cache_subset[filename] = train_encoding_cache[filename]
+            else:
+                path = get_image_path(filename)
+                encoding = gpt_utils.encode_image(path)
+                train_encoding_cache[filename] = encoding
+                train_encoding_cache_subset[filename] = encoding
+                updated_train_cache = True
+        # Save updates to disk
+        if updated_train_cache:
+            write_file(train_encoding_cache, train_encoding_cache_path, overwrite=True)
+
+        # For this experiment, we only care about a subset of the training data
+        train_encoding_cache = train_encoding_cache_subset
+        
+        
+        if os.path.exists(test_encoding_cache_path):
+            test_encoding_cache = read_file(test_encoding_cache_path)
+        else:
+            test_encoding_cache = {}
+        # Ensure test filenames are in cache
+        test_filenames = test_df['filename'].to_list()
+        updated_test_cache = False
+        for filename in test_filenames:
+            if filename not in test_encoding_cache:
+                path = get_image_path(filename)
+                encoding = gpt_utils.encode_image(path)
+                test_encoding_cache[filename] = encoding
+                updated_test_cache = True
+        if updated_test_cache:
+            write_file(test_encoding_cache, test_encoding_cache_path, overwrite=True)
+        
+
+        # Merge caches
+        base64_encoding_cache = train_encoding_cache | test_encoding_cache
+    else:
+        base64_encoding_cache = None
     # If GPT-4V, get encodings for k_shot_train_df and test_df images
     # if gpt_4v:
     #     # Obtain encodings for train images
@@ -1614,6 +1673,7 @@ def k_shot_gpt_prompting(csv_path,
     counter = n_tested  # keep track of number of samples tested
     prompt_sizes = []
     # for trial_idx, sample_idx in enumerate(test_idxs):  # stopping condition at bottom of loop
+
     for step_idx in range(len(test_prompts)):
         # Index prompt, test description, and label
         # test_prompts_idx = idx_location_dict[sample_idx]
@@ -1647,6 +1707,10 @@ def k_shot_gpt_prompting(csv_path,
                 step_idx=step_idx,
                 counter=counter,
                 n_test=n_test,
+                # GPT-4V,
+                gpt_4v=gpt_4v,
+                high_image_res=high_image_res,
+                base64_encoding_cache=base64_encoding_cache,
                 # Label related
                 class_name_column=class_name_column,
                 label_dictionary=label_dictionary,
@@ -1661,6 +1725,7 @@ def k_shot_gpt_prompting(csv_path,
                 temperature=temperature,
                 sleep_buffer=sleep_buffer,
                 # Logging
+                save_dir=save_dir,
                 log_path=log_path,
                 log_frequency=log_frequency,
                 # prompt_sizes=prompt_sizes
@@ -1688,12 +1753,17 @@ def k_shot_gpt_prompting(csv_path,
                 test_sample_prompt=test_sample_prompt,
                 test_role_list=test_role_list,
                 test_descriptions=test_descriptions,
+                
                 sample_idxs=sample_idxs,
                 n_test_batch=n_test_batch, # 
                 test_df=test_df,  
                 step_idx=step_idx,
                 counter=counter,
                 n_test=n_test,
+                # GPT-4V,
+                gpt_4v=gpt_4v,
+                high_image_res=high_image_res,
+                base64_encoding_cache=base64_encoding_cache,
                 # Label related
                 class_name_column=class_name_column,
                 label_dictionary=label_dictionary,
@@ -1709,6 +1779,7 @@ def k_shot_gpt_prompting(csv_path,
                 temperature=temperature,
                 sleep_buffer=sleep_buffer,
                 # Logging
+                save_dir=save_dir,
                 log_path=log_path,
                 log_frequency=log_frequency)
             

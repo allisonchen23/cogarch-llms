@@ -16,6 +16,7 @@ from utils.utils import informal_log
 START_TOKEN = '<|im_start|>'
 STOP_TOKEN = '<|im_end|>'
 AVAILABLE_REGIONS = ['us-east', 'australia-east']
+
 def authenticate(azure=True,
                  region='us-east'):
     assert region in AVAILABLE_REGIONS
@@ -124,6 +125,52 @@ def build_messages(strings,
                 'content': string
             })
         
+    return messages
+
+def build_messages_4v(contents,
+                    #   gpt_model,
+                      roles,
+                    #   high_image_res,
+                      encoding_cache):
+    '''
+    Build messages for GPT-4V, inserting base64 images in place of image names
+    '''
+    assert len(contents) == len(roles), "Received {} elements for content but {} roles".format(
+        len(content), len(roles)
+    )
+
+    messages = []
+    # Iterate through contents and roles
+    for content, role in zip(contents, roles):
+        # If the content is string, append message to list
+        if type(content) == str:
+            messages.append({
+                'role': role,
+                'content': content
+            })
+        # Otherwise if it is a list, obtain encodings for images in list
+        elif type(content) == list:
+            message = []
+            for element in content:
+                if element in encoding_cache:  # it is an image
+                    message.append({
+                        "type": "image_url",
+                        "image_url": {
+                            "url": encoding_cache[element]
+                        }
+                    })
+                else:
+                    message.append({
+                        "type": "text",
+                        "text": element
+                    })
+
+            messages.append({
+                "role": role,
+                "content": message
+            })
+
+    assert len(messages) == len(contents)
     return messages
 
 def submit_request(messages,
