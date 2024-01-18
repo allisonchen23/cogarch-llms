@@ -17,8 +17,7 @@ python run_gpt_few_shot.py \
 --gpt_model gpt-4-vision-preview \
 --gpt_4v \
 --experiment_id imagenet_captions/clean_filter_lang/hierarchy \
---n_test 1000 \
---n_test_batch 10 \
+--n_test 500 \
 --class_name_column category${SLURM_ARRAY_TASK_ID} \
 --shuffle_class_list_seed 0 \
 --random_sample_k_seed 0 \
@@ -26,9 +25,6 @@ python run_gpt_few_shot.py \
 --mask_label_in_description \
 --mask_string [OMIT] \
 --region australia-east \
-# --class_subset_id 0 \
-# --gpt_model gpt-35-allison gpt-4 \
-# --mask_class_mode fake_gpt \
-# --mask_class_seed 0 \
+
 
 

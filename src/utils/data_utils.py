@@ -451,11 +451,20 @@ def get_train_csv_path(gpt_outputs_csv_path):
 
     return train_csv_path
 
+def get_class_name_column(path):
+    try:
+        class_name_column = re.search(r'category\d+', path).group(0)
+        return class_name_column
+    except:
+        return None
+
+
 def get_image_path(file_name,
                    data_dir='data/ILSVRC2012/train'):
     '''
     
     '''
+    
     base = file_name.split('.')[0]
     synset = base.split('_')[0]
     path = os.path.join(data_dir, synset, file_name)
@@ -463,3 +472,8 @@ def get_image_path(file_name,
         return path
     else:
         raise ValueError("Could not find image at {}".format(path))
+    
+def get_image_paths(file_names,
+                    data_dir='data/ILSVRC2012/train'):
+    assert type(file_names) == list
+    return [get_image_path(f, data_dir=data_dir) for f in file_names]

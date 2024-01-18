@@ -10,7 +10,8 @@ import time
 import tiktoken
 
 sys.path.insert(0, 'src')
-from utils.utils import informal_log
+from utils import utils, data_utils
+
 # openai.organization = os.environ['OPENAI_ORG_KEY']
 # openai.api_key = os.environ['OPENAI_API_KEY']
 START_TOKEN = '<|im_start|>'
@@ -336,7 +337,7 @@ def submit_request_multi_tries(n_attempts,
             successful_request = True
             return response
         except Exception as e:
-            informal_log(e, log_path)
+            utils.informal_log(e, log_path)
             exception = e
             time.sleep(retry_timeout)
     if not successful_request:
@@ -406,3 +407,41 @@ def encode_image(image_path):
     '''
     with open(image_path, "rb") as image_file:
         return base64.b64encode(image_file.read()).decode('utf-8')
+
+def manually_add_output(outputs_pickle_path,
+                        test_csv_path,  # test_split csv path
+                        idxs,  # sample idxs of samples to manually patch
+                        text_column='tags',
+                        prediction='content_filtered',
+                        debug=True):
+    '''
+    Manually add predictions for specified idxs, most likely due to unexplainable content filtering
+    '''
+    outputs = utils.read_file(outputs_pickle_path)
+    test_df = utils.read_file(test_csv_path)
+
+    class_name_column = data_utils.get_class_name_column(outputs_pickle_path)
+
+    utils.informal_log("Outputs has {} entries".format(len(outputs)))
+    utils.informal_log("Example: ")
+    key_ex = list(outputs.keys())[0]
+    val_ex = list(outputs.values())[0]
+    utils.informal_log("{}: {}".format(key_ex, val_ex))
+    for idx in idxs:
+        data = test_df[test_df['index'] == idx][text_column].item()
+        label = test_df[test_df['index'] == idx][class_name_column].item()
+
+        if (idx, data) in outputs:
+            print("{} {} in outputs".format(idx, data))
+        else:
+            outputs[(idx, data)] = {
+                'idx': idx,
+                'label': label,
+                'prediction': prediction
+            }
+    utils.informal_log("Outputs has {} entries".format(len(outputs)))
+
+    if not debug:
+        utils.write_file(outputs, outputs_pickle_path, overwrite=True)
+
+
