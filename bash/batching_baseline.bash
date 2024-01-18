@@ -19,9 +19,11 @@ python run_gpt_few_shot.py \
 --n_test 250 \
 --class_name_column category2 \
 --shuffle_train_seed 0 \
+--shuffle_test_seed 1 \
 --mask_label_in_description \
 --mask_string [OMIT] \
 --region australia-east \
+
 
 
 

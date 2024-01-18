@@ -16,14 +16,12 @@ python run_gpt_few_shot.py \
 --use_val \
 --text_column tags \
 --gpt_model gpt-4 \
---experiment_id imagenet_captions/batching/ \
+--experiment_id imagenet_captions/batching/ctr_i \
 --n_test 250 \
 --class_name_column category2 \
 --shuffle_train_seed 0 \
+--shuffle_test_seed 1 \
 --n_test_batch ${SLURM_ARRAY_TASK_ID} \
 --mask_label_in_description \
 --mask_string [OMIT] \
---region australia-east 
-
-
-
+--region australia-east

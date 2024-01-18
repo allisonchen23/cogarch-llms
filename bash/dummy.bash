@@ -15,16 +15,18 @@ python run_gpt_few_shot.py \
 --k 3 \
 --text_column tags \
 --gpt_model gpt-35-turbo \
---experiment_id imagenet_captions/clean_filter_lang/hierarchy/batching/ \
---n_test 50 \
---class_name_column category1 \
+--experiment_id imagenet_captions/debug \
+--n_test 500 \
+--class_name_column category2 \
 --shuffle_class_list_seed 0 \
 --shuffle_tags_seed 0 \
 --shuffle_train_seed 0 \
+--shuffle_test_seed 0 \
 --n_test_batch 1 \
 --mask_label_in_description \
 --mask_string [OMIT] \
 --region australia-east \
+--no_gpt
 # --class_subset_id 0 \
 # --gpt_model gpt-35-allison gpt-4 \
 # --mask_class_mode fake_gpt \
