@@ -117,11 +117,17 @@ def make_instructions(gpt_4v,
         if gpt_4v:
             instructions = 'You will be shown images from one of the following {} categories: {}. '.format(
                 n_classes, class_list)
-            instructions += "When given an image, respond with the most probable category label exactly as it appeared in the list above. "
+            if n_test_batch is not None:
+                instructions += "When given new images, respond with the most probable class label for each image exactly as it appeared in the list above. Each image will be numbered and your response should be formatted by the image's number, followed by a colon and space, then your response. Answer in order of the images provided and separate responses by a new line. "
+            else:
+                instructions += "When given an image, respond with the most probable category label exactly as it appeared in the list above. "
         else:
             instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
                 n_classes, class_list)
-            instructions += "When given a description, respond with the most probable category label exactly as it appeared in the list above. "
+            if n_test_batch is not None:
+                instructions += "When given new descriptions, respond with the most probable class label for each description exactly as it appeared in the list above. Each description will be numbered and your response should be formatted by the description's number, followed by a colon and space, then your response. Answer in order of the descriptions provided and separate responses by a new line. "
+            else:
+                instructions += "When given a description, respond with the most probable category label exactly as it appeared in the list above. "
         
         instructions += "If you are unsure, output the word 'None'."
         
@@ -963,7 +969,16 @@ def extract_batched_predictions(response_string,
         list[str]
     '''
     # Extract just the test descriptions and convert to list
-    descriptions = prompt[-1].split('\n')
+    if type(prompt[-1]) == str:
+        descriptions = prompt[-1].split('\n')
+
+    # In the case of using images, not text
+    elif type(prompt[-1]) == list:
+        nums = prompt[-1][::2]
+        filenames = prompt[-1][1::2]
+        descriptions = [num + filename for num, filename in zip(nums, filenames)]
+
+
 
     # predictions = gpt_utils.get_response_strings(
     #     response=response,
@@ -1333,8 +1348,8 @@ def k_shot_gpt_prompting(csv_path,
         split_str +='{}_'.format(int(percent * 100))
     split_str = split_str[:-1]
 
-    if no_gpt:
-        experiment_id = os.path.join(experiment_id, 'no_gpt')
+    # if no_gpt:
+    #     experiment_id = os.path.join(experiment_id, 'no_gpt')
     
     if gpt_4v:
         model_str = 'gpt-4v_{}_res'.format('high' if high_image_res else 'low')
@@ -1343,6 +1358,7 @@ def k_shot_gpt_prompting(csv_path,
 
     save_dir = os.path.join(
         'saved' if not use_val else 'saved_val',
+        '{}'.format('no_gpt' if no_gpt else ''),
         '{}_shot'.format(k),
         # 'use_system',
         experiment_id,  # user defined additional strings
@@ -1651,40 +1667,40 @@ def k_shot_gpt_prompting(csv_path,
     # Make GPT prompts for testing data
     # TODO: verify we want to load if it exists
     test_prompts_save_path = os.path.join(save_dir, 'test_prompts.pickle')
-    if os.path.exists(test_prompts_save_path) and not overwrite:
-        prompts = read_file(test_prompts_save_path)
-        test_prompts = prompts['prompts']
-        test_roles = prompts['roles']
-        test_sample_idxss = prompts['sample_idxs']
-        informal_log("Loaded test prompts from {}".format(test_prompts_save_path), log_path)
-    else:
-        test_prompts, test_roles, test_sample_idxss = make_gpt_prompts(
-            train_samples_df=k_shot_train_df,
-            test_samples_df=test_df,
-            gpt_4v=gpt_4v,
-            label_dictionary=label_dictionary,
-            class_name_column=class_name_column,
-            n_test=n_test,
-            n_test_batch=n_test_batch,
-            prompt_mode=gpt_prompt_mode,
-            response_type=gpt_response_type,
-            text_column=text_column,
-            shuffle_class_list_seed=shuffle_class_list_seed,
-            prompt_none=prompt_none)
-        assert len(test_prompts) == len(test_roles)
-        prompts = {
-            'prompts': test_prompts,
-            'roles': test_roles,
-            'sample_idxs': test_sample_idxss
-        }
-        write_file(prompts, test_prompts_save_path, overwrite=True)
-        informal_log("Created and saved test prompts to {}".format(test_prompts_save_path), log_path)
-        sample_prompt = {
-            'prompt': test_prompts[0],
-            'roles': test_roles[0]
-        }
-        sample_test_prompt_path = os.path.join(save_dir, 'sample_test_prompt.json')
-        write_file(sample_prompt, sample_test_prompt_path)
+    # if os.path.exists(test_prompts_save_path) and not overwrite:
+    #     prompts = read_file(test_prompts_save_path)
+    #     test_prompts = prompts['prompts']
+    #     test_roles = prompts['roles']
+    #     test_sample_idxss = prompts['sample_idxs']
+    #     informal_log("Loaded test prompts from {}".format(test_prompts_save_path), log_path)
+    # else:
+    test_prompts, test_roles, test_sample_idxss = make_gpt_prompts(
+        train_samples_df=k_shot_train_df,
+        test_samples_df=test_df,
+        gpt_4v=gpt_4v,
+        label_dictionary=label_dictionary,
+        class_name_column=class_name_column,
+        n_test=n_test,
+        n_test_batch=n_test_batch,
+        prompt_mode=gpt_prompt_mode,
+        response_type=gpt_response_type,
+        text_column=text_column,
+        shuffle_class_list_seed=shuffle_class_list_seed,
+        prompt_none=prompt_none)
+    assert len(test_prompts) == len(test_roles)
+    prompts = {
+        'prompts': test_prompts,
+        'roles': test_roles,
+        'sample_idxs': test_sample_idxss
+    }
+    write_file(prompts, test_prompts_save_path, overwrite=True)
+    informal_log("Created and saved test prompts to {}".format(test_prompts_save_path), log_path)
+    sample_prompt = {
+        'prompt': test_prompts[0],
+        'roles': test_roles[0]
+    }
+    sample_test_prompt_path = os.path.join(save_dir, 'sample_test_prompt.json')
+    write_file(sample_prompt, sample_test_prompt_path, overwrite=True)
     
     # Get max number of tokens for response
     if gpt_model == 'gpt-4-vision-preview':
@@ -2016,7 +2032,7 @@ def k_shot_gpt_prompting(csv_path,
     if n_test_batch is not None:
         write_file(raw_responses, raw_responses_save_path, overwrite=True)
 
-    informal_log("Completed GPT prompting for {} test samples. Saved outputs to {}".format(n_test, outputs_save_path))
+    informal_log("Completed GPT prompting for {} test samples. Saved outputs to {}".format(n_test, outputs_save_path), log_path)
     informal_log("Average prompt_size: {}".format(np.mean(prompt_sizes)), log_path)
     informal_log("Number of requests: {}".format(len(prompt_sizes)), log_path)
     informal_log("Total number of tokens: {}".format(np.sum(prompt_sizes)), log_path)
