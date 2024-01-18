@@ -17,6 +17,7 @@ python run_gpt_few_shot.py \
 --gpt_model gpt-4-1106-preview \
 --experiment_id imagenet_captions/clean_filter_lang/hierarchy \
 --n_test 2500 \
+--n_test_batch 10 \
 --class_name_column category${SLURM_ARRAY_TASK_ID} \
 --shuffle_class_list_seed 0 \
 --random_sample_k_seed 0 \
