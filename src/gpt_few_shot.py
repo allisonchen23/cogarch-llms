@@ -25,6 +25,7 @@ TOKEN_LIMITS = {
     'gpt-4': 20000,
     'gpt-4-32k': 60000,
     'gpt-35-allison': 49000,
+    'gpt-35-turbo': 49000,
     'gpt-35-16k-allison': 240000
 }
 
@@ -361,12 +362,15 @@ def _make_multi_class_test_prompts(train_strings,
                 test_string = []
                 for i, filename in enumerate(test_filenames):
                     test_string.append('{}: '.format(n_training + i + 1))
+                    # test_string.append('{}: '.format(i + 1))
                     test_string.append(filename)
                 # batch_prompt = train_strings + [test_strings]
                 # test_strings = ['{}: '.format(n_training + i + 1),]
             else:
                 test_strings = batch_rows[text_column].to_list()
                 test_strings = ['{}: {}'.format(n_training + i + 1, string) for i, string in enumerate(test_strings)]
+                # test_strings = ['{}: {}'.format(i + 1, string) for i, string in enumerate(test_strings)]
+
                 # Concatenate using new lines
                 test_string = '\n'.join(test_strings)
             
@@ -943,8 +947,8 @@ def run_single_sample(test_sample_prompt,
             raise ValueError("Prompt mode {} not supported.".format(gpt_prompt_mode))
     return outputs_dictionary, omit_idxs
 
-def extract_batched_predictions(response,
-                                gpt_model,
+def extract_batched_predictions(response_string,
+                                # gpt_model,
                                 prompt):
     '''
 
@@ -959,23 +963,23 @@ def extract_batched_predictions(response,
     # Extract just the test descriptions and convert to list
     descriptions = prompt[-1].split('\n')
 
-    predictions = gpt_utils.get_response_strings(
-        response=response,
-        gpt_model=gpt_model)[0]
+    # predictions = gpt_utils.get_response_strings(
+    #     response=response,
+    #     gpt_model=gpt_model)[0]
     # Make sure all are lowercase
-    predictions.lower()
+    response_string.lower()
     # Split by new lines
-    predictions = predictions.split('\n')
+    responses = response_string.split('\n')
 
     # Remove the numbering in front and turn any spaces -> _
     predictions_dictionary = {}
-    for idx, prediction in enumerate(predictions):
+    for idx, response in enumerate(responses):
         try:
-            num, prediction = prediction.split(': ')
+            num, prediction = response.split(': ')
         except: # Bad formatting from GPT
             # Check if the number of predictions corresponds with the number of descriptions.
             # If so, manually correct the numbering, otherwise, not much we can do
-            if len(predictions) == len(descriptions):
+            if len(responses) == len(descriptions):
                 corresponding_description = descriptions[idx]
                 num = corresponding_description.split(': ')[0]
             else:
@@ -993,7 +997,8 @@ def extract_batched_predictions(response,
         if num in predictions_dictionary:
             processed_predictions.append(predictions_dictionary[num])
         else:
-            processed_predictions.append('None')
+            processed_predictions.append(response_string)  # Append the whole darn response?
+            # processed_predictions.append('None')
     return processed_predictions
 
 def run_batched_samples(test_sample_prompt,
@@ -1065,9 +1070,17 @@ def run_batched_samples(test_sample_prompt,
                 description
             ), log_path)
 
+        # This print statement is here for easier looking at the batching outputs
+        informal_log("Recap Step {}/{}: Testing sample idxs {}".format(
+            step_idx + 1,
+            n_batches,
+            sample_idxs
+        ), log_path)
+
     if gpt_prompt_mode == 'multi_class':
         if no_gpt:
             predictions = ['N/A' for _ in range(len(sample_idxs))]
+            response_string = None
         else:
             assert type(test_sample_prompt) == list
 
@@ -1114,9 +1127,13 @@ def run_batched_samples(test_sample_prompt,
                 return e
             time.sleep(sleep_buffer)
 
-            predictions = extract_batched_predictions(
+            response_string = gpt_utils.get_response_strings(
                 response=response,
-                gpt_model=gpt_model,
+                gpt_model=gpt_model)[0]
+            
+            predictions = extract_batched_predictions(
+                response_string=response_string,
+                # gpt_model=gpt_model,
                 prompt=test_sample_prompt)
             # assert len(predictions) == len(sample_idxs)
 
@@ -1137,7 +1154,7 @@ def run_batched_samples(test_sample_prompt,
     else:
         raise ValueError("{} gpt prompt mode not supported".format(gpt_prompt_mode))
     
-    return outputs_dictionary, omit_idxs
+    return outputs_dictionary, omit_idxs, response_string
 
 def k_shot_gpt_prompting(csv_path,
                          split_percents,
@@ -1168,7 +1185,8 @@ def k_shot_gpt_prompting(csv_path,
                          shuffle_class_list_seed,
                          shuffle_tags_seed,
                          shuffle_train_seed,
-                         shuffle_test_mode,
+                        #  shuffle_test_mode,
+                         shuffle_test_seed,
                          # GPT parameters
                          azure,
                          region,
@@ -1342,6 +1360,7 @@ def k_shot_gpt_prompting(csv_path,
         'shuffle_train_seed_{}'.format(seed_string(shuffle_train_seed)),
         'shuffle_class_list_{}'.format(seed_string(shuffle_class_list_seed)),
         'shuffle_tags_{}'.format(seed_string(shuffle_tags_seed)),
+        'shuffle_test_seed_{}'.format(seed_string(shuffle_test_seed)),
         # gpt_prompt_mode,  # single_class, multi_class
         # description_mode,  # 'combined', 'separate'
         # gpt_response_type,  # prediction, probability_array
@@ -1606,13 +1625,19 @@ def k_shot_gpt_prompting(csv_path,
     # idx_location_dict = dict(zip(test_idxs, [i for i in range(len(test_idxs))]))
 
     # Shuffle test samples
-    if shuffle_test_mode == 'seed':
-        rng = np.random.RandomState(seed)
+    if type(shuffle_test_seed) == int:
+        if shuffle_test_seed >= 0:
+            rng = np.random.RandomState(shuffle_test_seed)
+        else:
+            rng = np.random.RandomState(None)
         rng.shuffle(test_idxs)
-        # rng = np.random.RandomState(seed)
-        # test_df = test_df.sample(n=len(test_df), replace=False, random_state=rng)
-    elif shuffle_test_mode == 'random':  
-        np.random.shuffle(test_idxs)
+    # if shuffle_test_mode == 'seed':
+    #     rng = np.random.RandomState(shuffle_test_seed)
+    #     rng.shuffle(test_idxs)
+    #     # rng = np.random.RandomState(seed)
+    #     # test_df = test_df.sample(n=len(test_df), replace=False, random_state=rng)
+    # elif shuffle_test_mode == 'random':  
+    #     np.random.shuffle(test_idxs)
     test_df = test_df.loc[test_idxs]
         # test_df = test_df.sample(n=len(test_df), replace=False)
 
@@ -1725,6 +1750,9 @@ def k_shot_gpt_prompting(csv_path,
     counter = n_tested  # keep track of number of samples tested
     prompt_sizes = []
     # for trial_idx, sample_idx in enumerate(test_idxs):  # stopping condition at bottom of loop
+    if n_test_batch is not None:
+        raw_responses = []
+        raw_responses_save_path = os.path.join(save_dir, 'raw_responses.pickle')
 
     for step_idx in range(len(test_prompts)):
         # Index prompt, test description, and label
@@ -1827,7 +1855,7 @@ def k_shot_gpt_prompting(csv_path,
             sample_idxs = sample_idxs[:n_batch]
             test_descriptions = test_descriptions[:n_batch]
             
-            sample_output_dictionary, sample_omit_idxs = run_batched_samples(
+            sample_output_dictionary, sample_omit_idxs, raw_response = run_batched_samples(
                 test_sample_prompt=test_sample_prompt,
                 message=message,
                 test_role_list=test_role_list,
@@ -1863,6 +1891,7 @@ def k_shot_gpt_prompting(csv_path,
                 log_frequency=log_frequency)
             
             counter += len(test_descriptions) # typically this equals n_test_batch unless at the end of the test set
+            raw_responses.append(raw_response)
         # # Make sure test_description is not empty
         # if test_description == '':
         #     raise ValueError("Encountered empty description, this should've been taken care of in class_hierarchy.ipynb")
@@ -1972,6 +2001,8 @@ def k_shot_gpt_prompting(csv_path,
         # Periodically save outputs and blacklisted test idxs
         if step_idx % save_frequency == 0:
             write_file(outputs_dictionary, outputs_save_path, overwrite=True)
+            if n_test_batch is not None:
+                write_file(raw_responses, raw_responses_save_path, overwrite=True)
             # write_file(list(omit_test_idxs), omit_test_idxs_path, overwrite=True)
 
         # Stopping condition
@@ -1980,6 +2011,9 @@ def k_shot_gpt_prompting(csv_path,
     # When finished, save again
     write_file(outputs_dictionary, outputs_save_path, overwrite=True)
     write_file(list(omit_test_idxs), omit_test_idxs_path, overwrite=True)
+    if n_test_batch is not None:
+        write_file(raw_responses, raw_responses_save_path, overwrite=True)
+
     informal_log("Completed GPT prompting for {} test samples. Saved outputs to {}".format(n_test, outputs_save_path))
     informal_log("Average prompt_size: {}".format(np.mean(prompt_sizes)), log_path)
     informal_log("Number of requests: {}".format(len(prompt_sizes)), log_path)

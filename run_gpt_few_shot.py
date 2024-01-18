@@ -43,13 +43,15 @@ if __name__ == "__main__":
     parser.add_argument('--subset_n_tags_seed', type=int, default=None,
         help='Seed for selecting tag subset. >=0 sets seed, <0 is random seed, None is no randomization')
     # Sampling training parameters, shuffling seeds
-    parser.add_argument('--random_sample_k_seed', type=int, default=None, help='Seed value for selecting training samples')
+    parser.add_argument('--random_sample_k_seed', type=int, default=0, help='Seed value for selecting training samples')
     parser.add_argument('--shuffle_class_list_seed', type=int, default=None, 
         help='Seed for shuffling order of class names in prompt. <0 is random seed, None is do not shuffle')
     parser.add_argument('--shuffle_tags_seed', type=int, default=None, 
         help='Seed for shuffling tags. >=0 sets seed, <0 is random seed, None is no shuffle')
     parser.add_argument('--shuffle_train_seed', type=int, default=None, 
         help='Seed for shuffling training samples. >=0 sets seed, <0 is random seed, None is no shuffle')
+    parser.add_argument('--shuffle_test_seed', type=int, default=None, 
+        help='Seed for shuffling testing samples. >=0 sets seed, <0 is random seed, None is no shuffle')
     
     # Masking parameters
     parser.add_argument('--mask_label_in_description', action='store_true', help='If set, mask instances of label in descriptions')
@@ -195,7 +197,8 @@ if __name__ == "__main__":
             shuffle_class_list_seed=args.shuffle_class_list_seed,
             shuffle_tags_seed=args.shuffle_tags_seed,
             shuffle_train_seed=args.shuffle_train_seed,
-            shuffle_test_mode=shuffle_test_mode,
+            # shuffle_test_mode=shuffle_test_mode,
+            shuffle_test_seed=args.shuffle_test_seed,
             gpt_prompt_mode=gpt_prompt_mode,
             # description_mode=description_mode,
             gpt_response_type=gpt_response_type,
@@ -258,7 +261,8 @@ if __name__ == "__main__":
                     shuffle_class_list_seed=args.shuffle_class_list_seed,
                     shuffle_tags_seed=args.shuffle_tags_seed,
                     shuffle_train_seed=args.shuffle_train_seed,
-                    shuffle_test_mode=shuffle_test_mode,
+                    # shuffle_test_mode=shuffle_test_mode,
+                    shuffle_test_seed=args.shuffle_test_seed,
                     gpt_prompt_mode=gpt_prompt_mode,
                     # description_mode=description_mode,
                     gpt_response_type=gpt_response_type,
