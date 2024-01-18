@@ -376,11 +376,29 @@ def process(pickle_outputs_path,
         test_split_csv_path = os.path.join(output_dir, 'csvs', 'val_split.csv')
         test_split_df = read_file(test_split_csv_path)
     column_names = ['category{}'.format(i) for i in range(4)]
+    # Sneak in the filename as well
+    column_names.append('filename')
     output_df = add_hierarchy_labels(
         output_df=output_df,
         test_split_df=test_split_df,
         column_names=column_names
     )
+    
+    # If only analyzing on the first n_analyze samples, obtain those samples here
+    if n_analyze is not None and n_analyze < len(output_df):
+        informal_log("Analyzing only first {} / {} samples".format(n_analyze, len(output_df)))
+
+        # n_samples = n_analyze
+        # labels = labels[:n_samples]
+        # predictions = labels[:n_samples]
+
+        output_df = output_df.iloc[:n_analyze]
+        output_df_save_path = os.path.join(
+            os.path.dirname(output_df_save_path), 
+            '{}_{}.csv'.format(os.path.basename(output_df_save_path).split('.')[0], n_analyze)
+        )
+    else:
+        n_analyze = None
 
     descriptions, labels, predictions, logits = get_output_arrays(
         output_df=output_df,
@@ -393,26 +411,10 @@ def process(pickle_outputs_path,
         # label_dictionary = read_file(label_dictionary_path)
         labels = [label_dictionary[label] for label in labels]
         predictions = [pred if pred not in label_dictionary else label_dictionary[pred] for pred in predictions]
-
-    
     
     n_samples = len(labels)
 
-    # If only analyzing on the first n_analyze samples, obtain those samples here
-    if n_analyze is not None and n_analyze < n_samples:
-        informal_log("Analyzing only first {} / {} samples".format(n_analyze, n_samples))
-
-        n_samples = n_analyze
-        labels = labels[:n_samples]
-        predictions = labels[:n_samples]
-
-        output_df = output_df.iloc[:n_analyze]
-        output_df_save_path = os.path.join(
-            os.path.dirname(output_df_save_path), 
-            '{}_{}.csv'.format(os.path.basename(output_df_save_path).split('.')[0], n_analyze)
-        )
-    else:
-        n_analyze = None
+    
 
 
     # Confusion matrix
@@ -493,10 +495,10 @@ def process(pickle_outputs_path,
 
 if __name__ == "__main__":
     data_dir = None 
-    n_analyze = None
+    n_analyze = 500
     pickle_outputs_paths = [
-        'debug/val/saved/3_shot/dummy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-35-turbo/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40/gpt_outputs.pickle'
-    ]   
+        'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4-1106-preview/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40/gpt_outputs.pickle'
+    ]
     
 
     for path in pickle_outputs_paths:
