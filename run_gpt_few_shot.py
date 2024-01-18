@@ -15,7 +15,17 @@ GPT_DEPLOYMENTS = {
         'gpt-4', 
         'gpt-4-32k', 
         # 'gpt-4-vision-preview'
-        ]
+        'gpt-4-1106-preview', # gpt-4-turbo
+        'gpt-4-vision-preview'
+    ],
+    # 'us-west': [
+    #     'gpt-4-vision',
+    #     'gpt-4-1106-preview' # gpt-4-turbo
+    # ],
+    # 'us-east': [
+    #     'gpt-4-1106-preview'
+    # ]
+
 }
 
 if __name__ == "__main__":
@@ -50,7 +60,7 @@ if __name__ == "__main__":
         help='Seed for shuffling tags. >=0 sets seed, <0 is random seed, None is no shuffle')
     parser.add_argument('--shuffle_train_seed', type=int, default=None, 
         help='Seed for shuffling training samples. >=0 sets seed, <0 is random seed, None is no shuffle')
-    parser.add_argument('--shuffle_test_seed', type=int, default=None, 
+    parser.add_argument('--shuffle_test_seed', type=int, default=0, 
         help='Seed for shuffling testing samples. >=0 sets seed, <0 is random seed, None is no shuffle')
     
     # Masking parameters
@@ -127,6 +137,8 @@ if __name__ == "__main__":
     azure = True
 
     assert args.gpt_model in GPT_DEPLOYMENTS[args.region], "Unrecognized model deployment, try one of {}".format(GPT_DEPLOYMENTS[args.region])
+    if args.gpt_4v:
+        assert args.gpt_model == 'gpt-4-vision-preview', "Cannot run vision capabilities if model != 'gpt-4-vision"
     # assert args.gpt_model in [
     #     'gpt-35-allison', 
     #     'gpt-35-instruct-allison', 

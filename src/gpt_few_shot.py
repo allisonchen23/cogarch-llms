@@ -24,9 +24,11 @@ FAKE_CLASS_CUSTOM_PATH = os.path.join('data', 'fake_words_custom.txt')
 TOKEN_LIMITS = {
     'gpt-4': 20000,
     'gpt-4-32k': 60000,
-    'gpt-35-allison': 49000,
+    # 'gpt-35-allison': 49000,
     'gpt-35-turbo': 49000,
-    'gpt-35-16k-allison': 240000
+    # 'gpt-35-16k-allison': 240000,
+    'gpt-4-vision-preview': 10000,
+    'gpt-4-1106-preview': 80000
 }
 
 
@@ -1685,7 +1687,7 @@ def k_shot_gpt_prompting(csv_path,
         write_file(sample_prompt, sample_test_prompt_path)
     
     # Get max number of tokens for response
-    if gpt_4v:
+    if gpt_model == 'gpt-4-vision-preview':
         if n_test_batch is None:
             max_tokens_response = 10
         else:
@@ -1711,7 +1713,7 @@ def k_shot_gpt_prompting(csv_path,
     if n_test is None:
         n_test = len(test_prompts)
     
-    if debug:
+    if debug and n_test > 10:
         n_test = 10
 
     # If sleep_buffer is None, calculate it automatically based on limits and token lengths of first 5 prompts
