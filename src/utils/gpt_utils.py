@@ -15,7 +15,7 @@ from utils.utils import informal_log
 # openai.api_key = os.environ['OPENAI_API_KEY']
 START_TOKEN = '<|im_start|>'
 STOP_TOKEN = '<|im_end|>'
-AVAILABLE_REGIONS = ['us-east', 'australia-east']
+AVAILABLE_REGIONS = ['us-east', 'australia-east', 'us-west']
 
 def authenticate(azure=True,
                  region='us-east'):
@@ -196,7 +196,7 @@ def build_messages_4v(contents,
                     message.append({
                         "type": "image_url",
                         "image_url": {
-                            "url": encoding_cache[element],
+                            "url": f"data:image/jpeg;base64,{encoding_cache[element]}",
                             "detail": detail
                         }
                     })
