@@ -138,7 +138,7 @@ if __name__ == "__main__":
 
     assert args.gpt_model in GPT_DEPLOYMENTS[args.region], "Unrecognized model deployment, try one of {}".format(GPT_DEPLOYMENTS[args.region])
     if args.gpt_4v:
-        assert args.gpt_model == 'gpt-4-vision-preview', "Cannot run vision capabilities if model != 'gpt-4-vision"
+        assert args.gpt_model == 'gpt-4-vision-preview', "Cannot run vision capabilities if model != 'gpt-4-vision'"
     # assert args.gpt_model in [
     #     'gpt-35-allison', 
     #     'gpt-35-instruct-allison', 
@@ -162,7 +162,7 @@ if __name__ == "__main__":
 
     # Number of test samples in between logging and saving
     log_frequency = 1
-    save_frequency = 3
+    save_frequency = 1
 
     # seed = 0
 
