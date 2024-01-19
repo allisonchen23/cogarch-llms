@@ -516,6 +516,7 @@ def histogram(data,
 
 def plot(xs,
          ys,
+         errors=None,
          fig=None,
          ax=None,
          labels=None,
@@ -599,9 +600,13 @@ def plot(xs,
 
     assert len(ys) == n_lines, "ys list must be same length as xs. Received {} and {}".format(len(ys), n_lines)
     assert len(labels) == n_lines, "Labels list must be same length as xs. Received {} and {}".format(len(labels), n_lines)
-
+    
+    if errors is not None:
+        assert len(errors) == n_lines, "Errors list must be same length as xs. Received {} and {}".format(len(errors), n_lines)
+        for err_row in errors:
+            assert len(err_row) == len(xs[0]), "Each row in errors must be same length as xs' rows. Received {} and {}".format(len(err_row), len(xs[0]))
     if colors is not None:
-        assert len(colors) == n_lines, "Length of color array must match length of xs. Received {} and {}".format(len_colors, n_lines)
+        assert len(colors) == n_lines, "Length of color array must match length of xs. Received {} and {}".format(len(colors), n_lines)
 
     # if alphas is not None:
     #     assert type(alphas) == float or len(alphas) == n_lines
@@ -621,6 +626,7 @@ def plot(xs,
     for idx in range(n_lines):
         x = xs[idx]
         y = ys[idx]
+            
         label = labels[idx]
 
         if point_annotations is not None:
@@ -638,21 +644,41 @@ def plot(xs,
         # if colors is not None:
         #     format_str += colors[idx]
 
-        if label is not None:
-            ax.plot(x, y,
+        if errors is not None:
+            yerr = errors[idx]
+            if label is not None:
+                ax.errorbar(x, y,
+                    yerr=yerr,
+                    fmt=format_str,
+                    alpha=alpha,
+                    markersize=marker_size,
+                    color=COLORS_RGB[idx],
+                    zorder=1,
+                    label=label)
+            else:
+                ax.plot(x, y,
+                yerr=yerr,
+                fmt=format_str,
+                alpha=alpha,
+                markersize=marker_size,
+                color=COLORS_RGB[idx],
+                zorder=1)
+        else:
+            if label is not None:
+                ax.plot(x, y,
+                    format_str,
+                    alpha=alpha,
+                    markersize=marker_size,
+                    color=COLORS_RGB[idx],
+                    zorder=1,
+                    label=label)
+            else:
+                ax.plot(x, y,
                 format_str,
                 alpha=alpha,
                 markersize=marker_size,
                 color=COLORS_RGB[idx],
-                zorder=1,
-                label=label)
-        else:
-            ax.plot(x, y,
-            format_str,
-            alpha=alpha,
-            markersize=marker_size,
-            color=COLORS_RGB[idx],
-            zorder=1)
+                zorder=1)
 
         # Annotate points
         if point_annotation is not None:
