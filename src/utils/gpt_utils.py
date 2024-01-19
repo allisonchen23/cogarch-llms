@@ -409,7 +409,7 @@ def encode_image(image_path):
         return base64.b64encode(image_file.read()).decode('utf-8')
 
 def manually_add_output(outputs_pickle_path,
-                        test_csv_path,
+                        test_csv_path,  # test_split csv path
                         idxs,  # sample idxs of samples to manually patch
                         text_column='tags',
                         prediction='content_filtered',
@@ -423,7 +423,10 @@ def manually_add_output(outputs_pickle_path,
     class_name_column = data_utils.get_class_name_column(outputs_pickle_path)
 
     utils.informal_log("Outputs has {} entries".format(len(outputs)))
-
+    utils.informal_log("Example: ")
+    key_ex = list(outputs.keys())[0]
+    val_ex = list(outputs.values())[0]
+    utils.informal_log("{}: {}".format(key_ex, val_ex))
     for idx in idxs:
         data = test_df[test_df['index'] == idx][text_column].item()
         label = test_df[test_df['index'] == idx][class_name_column].item()
