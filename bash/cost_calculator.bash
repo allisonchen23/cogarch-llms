@@ -11,14 +11,14 @@
 python run_gpt_few_shot.py \
 --mode prompt \
 --csv_path data/imagenet_captions/clean_filter_lang/hierarchy/86_classes/c0_2-c1_9-c2_22-c3_86-12_19_2023.csv \
---k 3 \
+--k 0 \
 --text_column tags \
---gpt_model gpt-4 \
+--gpt_model gpt-4-vision-preview \
 --gpt_4v \
 --experiment_id imagenet_captions/cost_calculations/ \
 --n_test 2500 \
---n_test_batch 128 \
---class_name_column category3 \
+--n_test_batch 10 \
+--class_name_column category2 \
 --shuffle_train_seed 0 \
 --mask_label_in_description \
 --mask_string [OMIT] \
