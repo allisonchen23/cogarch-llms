@@ -458,6 +458,7 @@ def get_class_name_column(path):
     except:
         return None
 
+
 def get_image_path(file_name,
                    data_dir='data/ILSVRC2012/train'):
     '''
