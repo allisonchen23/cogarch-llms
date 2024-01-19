@@ -37,6 +37,8 @@ def get_train_single_class(k_shot_train_df,
     
     n_k_shot = len(k_shot_samples)
 
+    # Keep track of how many samples short we are
+    n_short = 0
     if n_k_shot < n_train:
         train_samples = [k_shot_samples]
         pool = train_pool_df[train_pool_df[class_name_column] == target_class]
@@ -44,6 +46,7 @@ def get_train_single_class(k_shot_train_df,
         if n_needed > len(pool):
             utils.informal_log("Not enough samples for {} class, selecting all {} samples from train pool".format(
                     target_class, len(pool)), log_path)
+            n_short += n_needed - len(pool)
             n_needed = len(pool)
         
         train_samples.append(pool.sample(n=n_needed, random_state=rng))
@@ -55,8 +58,8 @@ def get_train_single_class(k_shot_train_df,
     else:
         train_samples = k_shot_samples
 
-    assert len(train_samples) == n_train
-    return train_samples
+    assert len(train_samples) == n_train - n_short
+    return train_samples, n_short
 
 
 def get_train_all_classes(k_shot_train_df,
@@ -66,11 +69,19 @@ def get_train_all_classes(k_shot_train_df,
                           select_train_seed,
                           drop_duplicates_subset=['index', 'filename'],
                           log_path=None):
+    '''
+    Given a k-shot train df and the pool, obtain correct number of training samples per class,
+    pulling from k-shot train df first.
+
+    Returns:
+        train_df : pd.DataFrame with n_train * n_classes rows
+    '''
     class_list = list(sorted(set(k_shot_train_df[class_name_column].to_list())))
 
     train_dfs = []
+    n_short = 0
     for target_class in class_list:
-        train_df = get_train_single_class(
+        train_df, n_short_target_class = get_train_single_class(
             k_shot_train_df=k_shot_train_df,
             train_pool_df=train_pool_df,
             class_name_column=class_name_column,
@@ -81,8 +92,9 @@ def get_train_all_classes(k_shot_train_df,
             log_path=log_path
         )
         train_dfs.append(train_df)
+        n_short += n_short_target_class
 
-    train_dfs = pd.concat(train_dfs)
+    train_df = pd.concat(train_dfs)
 
-    assert len(train_dfs) == len(class_list) * n_train
-    return train_dfs
+    assert len(train_df) == len(class_list) * n_train - n_short
+    return train_df, n_short

@@ -263,7 +263,7 @@ def get_test_features_and_labels(gpt_outputs_csv_path,
         data_dir=data_dir,
         labels=test_labels,
         split='test',
-        model=model_name,
+        model_name=model_name,
         n_gpu=n_gpu,
         log_path=log_path)
 
@@ -272,25 +272,34 @@ def get_test_features_and_labels(gpt_outputs_csv_path,
 
 def get_train_features_and_labels(k_shot_train_csv_path,
                                   train_pool_path,
+                                  # Select train samples params
                                   save_train_csv_path,
                                   n_train,
                                   select_train_seed,
                                   drop_duplicates_subset,
+                                  # Get features params
                                   model_name,
-                                  data_dir = 'data/ILSVRC2012/train',
+                                  data_dir='data/ILSVRC2012/train',
                                   n_gpu=1,
                                   log_path=None):
+    '''
+    Obtain correct # of training samples and features and labels for training samples
+    '''
+
+    k_shot_train_df = utils.read_file(k_shot_train_csv_path)
+    class_name_column = data_utils.get_class_name_column(k_shot_train_csv_path)
+    n_classes = len(set(k_shot_train_df[class_name_column].to_list()))
+
+    # Load training DF or make from scratch
     if save_train_csv_path is not None and os.path.exists(save_train_csv_path):
         train_df = utils.read_file(save_train_csv_path)
     else:
-        k_shot_train_df = utils.read_file(k_shot_train_csv_path)
+        # Read in pool dataframe
         train_pool_df = utils.read_file(train_pool_path)
-    
-        class_name_column = data_utils.get_class_name_column(k_shot_train_csv_path)
         
-        train_df = baseline_utils.get_train_all_classes(
+        train_df, n_short = baseline_utils.get_train_all_classes(
             k_shot_train_df=k_shot_train_df,
-            tain_pool_df=train_pool_df,
+            train_pool_df=train_pool_df,
             class_name_column=class_name_column,
             n_train=n_train,
             select_train_seed=select_train_seed,
@@ -298,18 +307,12 @@ def get_train_features_and_labels(k_shot_train_csv_path,
         if save_train_csv_path is not None:
             utils.write_file(train_df, save_train_csv_path, overwrite=True)
 
-    n_classes = len(set(k_shot_train_csv_path[class_name_column].to_list()))
-    assert len(train_df) == n_classes * n_train, "Expected {} * {} = {} samples in train_df, received {}".format(
+    if n_short > 0:
+        utils.informal_log("Short {} samples due to not enough samples / class".format(n_short))
+    assert len(train_df) == n_classes * n_train - n_short, "Expected {} * {} = {} samples in train_df, received {}".format(
         n_classes, n_train, n_classes * n_train, len(train_df))
         
-    # train_image_paths = get_image_paths_from_df(
-    #     df=train_df,
-    #     filename_column='filename',
-    #     data_dir=data_dir)
-
-    # class_name_column = re.search(r'category\d+', train_csv_path).group(0)
-    # class_name_column = data_utils.get_class_name_column(train_csv_path)
-    # print(class_name_column)
+    # Get features from cache or run model
     train_labels = train_df[class_name_column].to_list()
     train_filenames = train_df['filename'].to_list()
 
@@ -318,7 +321,7 @@ def get_train_features_and_labels(k_shot_train_csv_path,
         data_dir=data_dir,
         labels=train_labels,
         split='train',
-        model=model_name,
+        model_name=model_name,
         n_gpu=n_gpu,
         log_path=log_path)
 
@@ -332,7 +335,9 @@ def get_features_labels(trial_dir,
                         n_train,
                         select_train_seed=0,
                         drop_duplicates_subset=['index', 'filename'],
+                        save_dir=None,
                         log_path=None):
+    
     gpt_outputs_csv_path = os.path.join(trial_dir, 'gpt_outputs.csv')
     
     test_filenames, test_labels, test_features = get_test_features_and_labels(
@@ -345,12 +350,19 @@ def get_features_labels(trial_dir,
     k_shot_train_csv_path = data_utils.get_train_csv_path(gpt_outputs_csv_path)
     train_pool_csv_path = os.path.join(os.path.dirname(k_shot_train_csv_path), 'train_split.csv')
 
+    if save_dir is not None:
+        save_train_csv_path = os.path.join(save_dir, 'train.csv'.format(n_train))
+    else:
+        save_train_csv_path = None
     train_filenames, train_labels, train_features = get_train_features_and_labels(
-        train_csv_path=k_shot_train_csv_path,
+        k_shot_train_csv_path=k_shot_train_csv_path,
         train_pool_path=train_pool_csv_path,
+        # Select train samples params
+        save_train_csv_path=save_train_csv_path,
         n_train=n_train,
         select_train_seed=select_train_seed,
         drop_duplicates_subset=drop_duplicates_subset,
+        # Get features params
         model_name=model_name,
         data_dir=data_dir,
         n_gpu=n_gpu,
@@ -423,12 +435,22 @@ def train_linear_layer(train_features,
         class_list=class_list)
     return metrics
 
+def process_trials(metrics_df):
+    mean_acc = metrics_df['accuracy'].mean()
+    std_acc = metrics_df['accuracy'].std()
+    summary = {
+        'n_trials': len(metrics_df),
+        'mean_accuracy': mean_acc,
+        'std_accuracy': std_acc
+    }
+    return summary
+
 def repeat_trials(trial_dir, 
-                  model_name, 
                   data_dir, 
-                  n_gpu,
                   n_trials,
                   # Parameters for selecting training samples
+                  model_name, 
+                  n_gpu,
                   n_train_per_class,
                   select_train_seed,
                   drop_duplicates_subset,
@@ -438,7 +460,22 @@ def repeat_trials(trial_dir,
                   log_path=None,
                   random_state=None,
                   debug=False):
+    save_dir = os.path.join(dir, 'baselines', 'image_models', model_name, 'n_train_{}'.format(n_train_per_class))
+    log_dir = os.path.join(save_dir, 'logs')
+    utils.ensure_dir(log_dir)
+    log_path = os.path.join(log_dir, '{}.txt'.format(datetime.now().strftime('%m%d%Y_%H%M%S')))
+    
+    metrics_save_path = os.path.join(save_dir, '{}_trials.csv'.format(n_trials))
+    summary_save_path = os.path.join(save_dir, '{}_summary.json'.format(n_trials))
+    if os.path.exists(metrics_save_path):
+        utils.informal_log("Metrics exist at {}. Remove file to re-run trials".format(metrics_save_path), log_path)
+        metrics_df = utils.read_file(metrics_save_path)
+        summary = process_trials(metrics_df)
+        utils.informal_log("Summary of trials: {}".format(summary), log_path)
+        utils.write_file(summary, summary_save_path, overwrite=True)
 
+        return summary
+    
     data = get_features_labels(
         trial_dir=trial_dir,
         model_name=model_name,
@@ -447,6 +484,7 @@ def repeat_trials(trial_dir,
         n_train=n_train_per_class,
         select_train_seed=select_train_seed,
         drop_duplicates_subset=drop_duplicates_subset,
+        save_dir=save_dir,
         log_path=log_path)
 
     train_filenames, train_labels, train_features = data['train']
@@ -460,8 +498,8 @@ def repeat_trials(trial_dir,
     # class_list = list(sorted(list(set(train_labels))))
     # n_labels = len(class_list)
     metrics = []
-    for i in range(n_trials):
-        utils.informal_log("Trial {}/{}...".format(i+1, n_trials), log_path)
+    for idx in range(n_trials):
+        utils.informal_log("Trial {}/{}...".format(idx+1, n_trials), log_path)
         trial_metrics = train_linear_layer(
             train_features=train_features,
             train_labels=train_labels,
@@ -471,56 +509,96 @@ def repeat_trials(trial_dir,
             max_iter=max_iter,
             lr=lr,
             log_path=log_path,
-            random_state=random_state,
-            debug=debug)
-        trial_metrics['n_trial'] = i
+            random_state=random_state)
+        
+        trial_metrics['n_trial'] = idx
         metrics.append(trial_metrics)
         utils.informal_log(trial_metrics, log_path)
-    metrics = pd.DataFrame(metrics)
-    return metrics 
+    metrics_df = pd.DataFrame(metrics)
+
+    utils.write_file(metrics_df, metrics_save_path)
+    summary = process_trials(metrics_df)
+    utils.informal_log("Summary of trials: {}".format(summary), log_path)
+    utils.write_file(summary, summary_save_path, overwrite=True)
+
+    return summary
+
 
 if __name__ == "__main__":
     # Parameters for extracting features
-    model_name = 'dino_vits16'
+    model_name = 'moco_resnet50' # Have done 'dino_vits16' and 'moco_resnet50'
     n_gpu = 1
     data_dir = 'data/ILSVRC2012/train'
 
     # Training sample selection
-    n_train_per_class = 3
+    n_train_per_class = [4, 8, 16, 32]
+    # n_train_per_class = 3
+    select_train_seed = 0
+    drop_duplicates_subset = ['index', 'filename']
     
     # MLPClassifier Parameters
-    max_iter = 2000
+    max_iter = 3000
     lr = [0.5, 0.1, 0.05, 0.01, 0.001, 1e-4]
     random_state_seed = 54879452
-    random_state = np.random.RandomState(54879452)
-    n_trials = 10
+    random_state = np.random.RandomState(random_state_seed)
+    n_trials = 25
 
     debug = False
 
     output_dirs = [
         'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/2_classes/class_col_category0/subset_all/prompt_none/fake_label_fake_gpt_0/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40/',
-        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/fake_label_fake_gpt_0/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40/',
-        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_fake_gpt_0/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40',
-        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_fake_gpt_0/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40/'
+        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/fake_label_fake_gpt_0/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40/',
+        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_fake_gpt_0/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40',
+        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_fake_gpt_0/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40/'
     ]
 
+    summaries = []
+    trial_descriptions = []
     for dir in output_dirs:
-        save_dir = os.path.join(dir, 'baselines', 'image_models', model_name, 'n_train_{}'.format(n_train_per_class))
-        log_dir = os.path.join(save_dir, 'logs')
-        utils.ensure_dir(log_dir)
-        log_path = os.path.join(log_dir, '{}.txt'.format(datetime.now().strftime('%m%d%Y_%H%M%S')))
+        class_name_column = data_utils.get_class_name_column(dir)
+        if type(n_train_per_class) == int:
+            trial_descriptions.append("{}, n_train = {}".format(class_name_column, n_train_per_class))
+            summary = repeat_trials(
+                trial_dir=dir,
+                data_dir=data_dir,
+                n_trials=n_trials,
+                # Obtain features Params
+                model_name=model_name,
+                n_gpu=n_gpu,
+                n_train_per_class=n_train_per_class,
+                select_train_seed=select_train_seed,
+                drop_duplicates_subset=drop_duplicates_subset,
+                # MLP Classifier Params
+                lr=lr,
+                max_iter=max_iter,
+                random_state=random_state,
+                debug=debug)
+            summaries.append(summary)
 
-        metrics = repeat_trials(
-            trial_dir=dir,
-            model_name=model_name,
-            n_gpu=n_gpu,
-            data_dir=data_dir,
-            n_trials=n_trials,
-            # MLP Classifier Params
-            lr=lr,
-            max_iter=max_iter,
-            random_state=random_state,
-            log_path=log_path,
-            debug=debug)
-        metrics_save_path = os.path.join(save_dir, '{}_trials_summary.csv'.format(n_trials))
-        utils.write_file(metrics, metrics_save_path)
+        else:
+            
+            for n_train in n_train_per_class:
+                trial_descriptions.append("{}, n_train = {}".format(
+                    class_name_column, n_train))
+                
+                summary = repeat_trials(
+                    trial_dir=dir,
+                    data_dir=data_dir,
+                    n_trials=n_trials,
+                    # Obtain features Params
+                    model_name=model_name,
+                    n_gpu=n_gpu,
+                    n_train_per_class=n_train,
+                    select_train_seed=select_train_seed,
+                    drop_duplicates_subset=drop_duplicates_subset,
+                    # MLP Classifier Params
+                    lr=lr,
+                    max_iter=max_iter,
+                    random_state=random_state,
+                    debug=debug)
+                summaries.append(summary)
+        
+    for description, summary in zip(trial_descriptions, summaries):
+        print(description)
+        print(summary)
+        print('---***---')
