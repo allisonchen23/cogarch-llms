@@ -7,6 +7,10 @@
 #SBATCH -o slurm_logs/%A_%a_out.txt         # send stdout to outfile
 #SBATCH -e slurm_logs/%A_%a_err.txt         # send stderr to errfile
 #SBATCH -t 72:00:00           # time requested in hour:minute:second
+#SBATCH --mail-user=allisonchen@princeton.edu
+#SBATCH --mail-type=BEGIN
+#SBATCH --mail-type=END
+#SBATCH --mail-type=FAIL
 #SBATCH --array=0,1,2,3%1
 
 python run_gpt_few_shot.py \
@@ -17,7 +21,8 @@ python run_gpt_few_shot.py \
 --gpt_model gpt-4-vision-preview \
 --gpt_4v \
 --experiment_id imagenet_captions/clean_filter_lang/hierarchy \
---n_test 500 \
+--n_test 2500 \
+--n_test_batch 10 \
 --class_name_column category${SLURM_ARRAY_TASK_ID} \
 --shuffle_class_list_seed 0 \
 --random_sample_k_seed 0 \

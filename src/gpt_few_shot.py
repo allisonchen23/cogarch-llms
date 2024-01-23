@@ -1132,8 +1132,8 @@ def run_batched_samples(test_sample_prompt,
             except Exception as e:
                 # Prompt filtering error
                 if 'filter' in str(e) and 'modify' in str(e):
-                    print("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
-                        sample_idx, test_sample_prompt)
+                    informal_log("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
+                        sample_idx, test_sample_prompt), log_path
                     )
                     # counter -=1 # decrement counter 
                     # omit_test_idxs.add(sample_idx)  # add to blacklisted test idxs

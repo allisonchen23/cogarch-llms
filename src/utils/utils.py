@@ -340,6 +340,18 @@ def print_dict(dictionary, indent_level=0):
 
             print("{}{} : {}".format(tabs, key, val))
 
+def make_log_path(save_dir,
+                  log_id=None):
+    '''
+    Given the save directory, return path to log file
+    '''
+    log_dir = os.path.join(save_dir, 'logs')
+    if log_id is not None:
+        log_path = os.path.join(log_dir, '{}_{}.txt'.format(log_id, datetime.now().strftime('%m%d%Y_%H%M%S')))
+    else:
+        log_path = os.path.join(log_dir, '{}.txt'.format(datetime.now().strftime('%m%d%Y_%H%M%S')))
+    ensure_dir(log_dir)
+    return log_path
 
 def informal_log(s, filepath=None, to_console=True, timestamp=True):
     '''
