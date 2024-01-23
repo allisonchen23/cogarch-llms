@@ -16,22 +16,23 @@ from tqdm import tqdm
 
 sys.path.insert(0, 'src')
 from utils import utils, gpt_utils, data_utils
+from utils import baseline_utils
 
-CLASSIFIER_DEFAULTS = {
-    'knn': {
-        'n_neighbors': 5,
-        'weights': 'uniform',
-        'distance_metric': 'minkowski',
-        'return_neighbors': True
-    },
-    'mlp': {
-        'max_iter': 3000,
-        'lr': [0.5, 0.1, 0.05, 0.01, 0.001, 1e-4],
-        'random_state_seed': 54879452,
-        'n_trials': 10
+# CLASSIFIER_DEFAULTS = {
+#     'knn': {
+#         'n_neighbors': 5,
+#         'weights': 'uniform',
+#         'distance_metric': 'minkowski',
+#         'return_neighbors': True
+#     },
+#     'mlp': {
+#         'max_iter': 3000,
+#         'lr': [0.5, 0.1, 0.05, 0.01, 0.001, 1e-4],
+#         'random_state_seed': 54879452,
+#         'n_trials': 10
 
-    }
-}
+#     }
+# }
 '''
 Helper Functions
 '''
@@ -247,9 +248,9 @@ def get_embeddable_samples(word_vectors,
         embeddable_sample_texts_list.append(embeddable)
         assert len(tokenized_sample) == len(embeddable), "idx {} Embeddable words: {} Original word: {}".format(idx, embeddable, tokenized_sample)
 
-        if debug and idx == 9:
-            print(len(embeddable_sample_texts_list))
-            break
+        # if debug and idx == 9:
+        #     print(len(embeddable_sample_texts_list))
+        #     break
     if cache_path is not None:
         utils.write_file(embeddable_cache, cache_path, overwrite=True)
         
@@ -457,6 +458,8 @@ def zero_shot_baseline(gpt_outputs_csv_path,
     label_dictionary_path = os.path.join(os.path.dirname(gpt_outputs_csv_path), 'label_dictionary.json')
     
     gpt_outputs_df = utils.read_file(gpt_outputs_csv_path)
+    if debug:
+        gpt_outputs_df = gpt_outputs_df.iloc[:10]
     sample_texts = gpt_outputs_df['description'].to_list()
     
     # Get true labels
@@ -479,8 +482,8 @@ def zero_shot_baseline(gpt_outputs_csv_path,
         save_dir=save_dir,
         debug=debug)
     
-    if debug:
-        true_labels = true_labels[:10]
+    # if debug:
+    #     true_labels = true_labels[:10]
     
     accuracy = metrics.accuracy_score(true_labels, predicted_labels)
     
@@ -571,7 +574,7 @@ def make_embedding_label_pairs(embeddable_texts,
 #     return train_csv_path
 
 def classify_samples(classifier, 
-                     embeddable_samples,
+                     test_features,  # used to be named embeddable_samples, renamed for consistency across interface
                      wv):
     '''
     Arg(s):
@@ -581,7 +584,7 @@ def classify_samples(classifier,
     Returns: 
         predictions : list[str]
     '''
-
+    embeddable_samples = test_features
     predictions = []
     for idx, embeddable_sample in enumerate(embeddable_samples):
         embeddings = [wv[word] for word in embeddable_sample]
@@ -598,100 +601,98 @@ def classify_samples(classifier,
 
         # TODO: Implement breaking ties by classifying based on lowest mean distance to neighbors
         predictions.append(prediction)
-        # if idx == 10:
-        #     break
+
     return predictions
 
 '''
 K-shot classification
 '''
-def get_MLPClassifier(train_features,
-                      train_labels,
-                      max_iter,
-                      lr=1e-3,
-                      random_state=None,
-                    #   random_state_seed=None,
-                      log_path=None):
-    '''
-    Given parameters to initialize and potentially find best LR, return the best classifier fit to the training data
+# def get_MLPClassifier(train_features,
+#                       train_labels,
+#                       max_iter,
+#                       lr=1e-3,
+#                       random_state=None,
+#                     #   random_state_seed=None,
+#                       log_path=None):
+#     '''
+#     Given parameters to initialize and potentially find best LR, return the best classifier fit to the training data
 
-    Returns:
-        sklearn.neural_network.MLPClassifier
-    '''
-    # Get number of output nodes
-    class_list = list(sorted(list(set(train_labels))))
-    n_labels = len(class_list)
-    if type(lr) == list:
-        utils.informal_log("Performing hyperparameter search on learning rate...", log_path)
-        lrs = lr
-        best_loss = np.inf
-        best_lr = None
-        best_classifier = None
-        for lr in lrs:
+#     Returns:
+#         sklearn.neural_network.MLPClassifier
+#     '''
+#     # Get number of output nodes
+#     class_list = list(sorted(list(set(train_labels))))
+#     n_labels = len(class_list)
+#     if type(lr) == list:
+#         utils.informal_log("Performing hyperparameter search on learning rate...", log_path)
+#         lrs = lr
+#         best_loss = np.inf
+#         best_lr = None
+#         best_classifier = None
+#         for lr in lrs:
             
-            classifier = MLPClassifier(
-                hidden_layer_sizes=(), 
-                learning_rate_init=lr,
-                max_iter=max_iter,
-                random_state=random_state)
+#             classifier = MLPClassifier(
+#                 hidden_layer_sizes=(), 
+#                 learning_rate_init=lr,
+#                 max_iter=max_iter,
+#                 random_state=random_state)
 
-            classifier.fit(train_features, train_labels)
-            loss = classifier.best_loss_
-            if loss < best_loss:
-            # val = classifier.best_validation_score_
-            # if val > best_val:
-                best_loss = loss
-                best_lr = lr
-                best_classifier = classifier
+#             classifier.fit(train_features, train_labels)
+#             loss = classifier.best_loss_
+#             if loss < best_loss:
+#             # val = classifier.best_validation_score_
+#             # if val > best_val:
+#                 best_loss = loss
+#                 best_lr = lr
+#                 best_classifier = classifier
             
-        utils.informal_log("Best learning rate was {}".format(best_lr), log_path)
-    else:
-        best_classifier = MLPClassifier(
-            hidden_layer_sizes=(),
-            max_iter=max_iter,
-            lr=lr,
-            random_state=random_state
-        )
-    # Assert no hidden layers
-    assert best_classifier.n_layers_ == 2
+#         utils.informal_log("Best learning rate was {}".format(best_lr), log_path)
+#     else:
+#         best_classifier = MLPClassifier(
+#             hidden_layer_sizes=(),
+#             max_iter=max_iter,
+#             lr=lr,
+#             random_state=random_state
+#         )
+#     # Assert no hidden layers
+#     assert best_classifier.n_layers_ == 2
 
-    return best_classifier
+#     return best_classifier
 
-def MLP_trials(train_features,
-               train_labels,
-               test_features,
-               word_vectors,
-               n_trials,
-               max_iter,
-               lr=1e-3,
-               random_state=None,
-               random_state_seed=None,
-               log_path=None):
-    '''
-    Run n_trials of fitting MLP classifier then testing on test samples.
-    Return test_predictions : list[np.array(str)]
-    '''
-    test_predictionss = []
-    for idx in range(n_trials):
-        utils.informal_log("Trial {}/{}...".format(idx+1, n_trials), log_path)
+# def MLP_trials(train_features,
+#                train_labels,
+#                test_features,
+#                word_vectors,
+#                n_trials,
+#                max_iter,
+#                lr=1e-3,
+#                random_state=None,
+#                random_state_seed=None,
+#                log_path=None):
+#     '''
+#     Run n_trials of fitting MLP classifier then testing on test samples.
+#     Return test_predictions : list[np.array(str)]
+#     '''
+#     test_predictionss = []
+#     for idx in range(n_trials):
+#         utils.informal_log("Trial {}/{}...".format(idx+1, n_trials), log_path)
 
-        classifier = get_MLPClassifier(
-            train_features=train_features,
-            train_labels=train_labels,
-            max_iter=max_iter,
-            lr=lr,
-            random_state=random_state,
-            # random_st
-            log_path=log_path
-        )
+#         classifier = get_MLPClassifier(
+#             train_features=train_features,
+#             train_labels=train_labels,
+#             max_iter=max_iter,
+#             lr=lr,
+#             random_state=random_state,
+#             log_path=log_path
+#         )
 
-        test_predictions = classify_samples(
-            classifier=classifier,
-            embeddable_samples=test_features,
-            wv=word_vectors
-        )
-        test_predictionss.append(test_predictions)
-    return test_predictionss
+#         test_predictions = classify_samples(
+#             classifier=classifier,
+#             embeddable_samples=test_features,
+#             wv=word_vectors
+#         )
+#         test_predictionss.append(test_predictions)
+#     return test_predictionss
         
 
 def set_params(classifier_mode,
@@ -701,8 +702,8 @@ def set_params(classifier_mode,
 
 
     '''
-    assert classifier_mode in CLASSIFIER_DEFAULTS.keys()
-    defaults = CLASSIFIER_DEFAULTS[classifier_mode]
+    assert classifier_mode in baseline_utils.CLASSIFIER_DEFAULTS.keys()
+    defaults = baseline_utils.CLASSIFIER_DEFAULTS[classifier_mode]
     settings = {}
     for key in defaults.keys():
         # if key == 'random_state_seed':
@@ -732,7 +733,7 @@ def k_shot_classification(train_texts,
                        # Classifier settings
                        classifier_mode='knn',
                        # default settings
-                       classifier_settings=CLASSIFIER_DEFAULTS['knn'],
+                       classifier_settings=baseline_utils.CLASSIFIER_DEFAULTS['knn'],
                     #    n_neighbors=5,
                     #    weights='uniform',
                     #    return_neighbors=False,
@@ -740,7 +741,7 @@ def k_shot_classification(train_texts,
                        log_path=None,
                        debug=False):
     '''
-    Returns list[list], outer list for each trial
+    Returns list[list] of test predictions, outer list for each trial
     '''
     
 
@@ -759,9 +760,8 @@ def k_shot_classification(train_texts,
         debug=debug)
     
     # Remove Nones
-    # print(len(embeddable_train_texts))
     embeddable_train_texts = [list(filter(lambda item: item is not None, embeddable_train_text)) for embeddable_train_text in embeddable_train_texts]
-    # print(len(embeddable_train_texts), len(train_labels))
+
     # Count # tags per class
     temp_train_df = pd.DataFrame({
         category_name: train_labels,
@@ -792,11 +792,14 @@ def k_shot_classification(train_texts,
     # Remove Nones
     embeddable_samples = [list(filter(lambda item: item is not None, embeddable_sample)) for embeddable_sample in embeddable_samples]
 
+    assert len(embeddable_samples) == len(test_labels), "Received {} test samples but {} test labels".format(len(embeddable_samples), len(test_labels))
+
     # Fit classifier
     if classifier_mode == 'knn':
         classifier = KNeighborsClassifier(
             n_neighbors=classifier_settings['n_neighbors'],
-            weights=classifier_settings['weights'])
+            weights=classifier_settings['weights'],
+            metric=classifier_settings['distance_metric'])
 
         classifier.fit(
             X=train_embeddings,
@@ -815,18 +818,14 @@ def k_shot_classification(train_texts,
         #     train_labels=train_embedding_labels,
         #     log_path=log_path,
         #     **classifier_settings)  # Function fits the classifier
-
-        test_predictionss = MLP_trials(
+        classify_fn = partial(classify_samples, wv=word_vectors)
+        test_predictionss = baseline_utils.MLP_trials(
             train_features=train_embeddings,
             train_labels=train_embedding_labels,
             test_features=embeddable_samples,
-            word_vectors=word_vectors,
-            # n_trials,
-            # max_iter,
-            # lr=1e-3,
-            # random_state=None,
-            # random_state_seed=None,
-            log_path=None,
+            # word_vectors=word_vectors,
+            classify_fn=classify_fn,
+            log_path=log_path,
             **classifier_settings)
 
     return test_predictionss
@@ -840,7 +839,7 @@ def k_shot_baseline(gpt_outputs_csv_path,
                     separate_words=False,
                     # Classifier settings
                     classifier_mode='knn',
-                    classifier_settings=CLASSIFIER_DEFAULTS['knn'],
+                    classifier_settings=baseline_utils.CLASSIFIER_DEFAULTS['knn'],
                     # n_neighbors=5,
                     # weights='uniform',
                     # distance_metric='minkowski',
@@ -891,10 +890,16 @@ def k_shot_baseline(gpt_outputs_csv_path,
     
     # Get testing samples
     gpt_outputs_df = utils.read_file(gpt_outputs_csv_path)
+
+    if debug:
+        gpt_outputs_df = gpt_outputs_df[:10]
+
     sample_texts = gpt_outputs_df['description'].to_list()
 
     # Get true labels
     test_labels = gpt_outputs_df['real_label'].to_list()
+    # if debug: 
+    #     test_labels = test_labels[:10]
 
     test_predictionss = k_shot_classification(
         train_texts=train_texts,
@@ -916,7 +921,7 @@ def k_shot_baseline(gpt_outputs_csv_path,
         save_dir=save_dir,
         log_path=log_path,
         debug=debug)
-    
+
     '''
     if len test_predictions == 1: do code below
     else:

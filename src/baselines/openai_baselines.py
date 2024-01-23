@@ -10,7 +10,7 @@ from sklearn.neighbors import KNeighborsClassifier
 from tqdm import tqdm
 
 sys.path.insert(0, 'src')
-from utils import utils, gpt_utils, data_utils, visualizations
+from utils import utils, gpt_utils, data_utils, baseline_utils, visualizations
 
 """
 Helper functions for embedding list of strings
@@ -268,20 +268,24 @@ def zero_shot_baseline(gpt_outputs_csv_path,
 """
 Functions for k-shot classification baselines
 """
-def KNN_classification(train_texts,
-                       train_labels,
-                       test_texts,
-                       openai_client,
-                       # Embedding Parameters
-                       embedding_model='text-embedding-ada-002',
-                       cache_path=None,
-                       prompt=None,
-                       # KNN default settings
-                       n_neighbors=5,
-                       weights='uniform',
-                       distance_metric='minkowski',
-                       return_neighbors=False,
-                       debug=False):
+def classify_fn(classifier,
+                test_features):
+    return classifier.predict(test_features)
+
+def k_shot_classification(train_texts,
+                          train_labels,
+                          test_texts,
+                          openai_client,
+                          # Embedding Parameters
+                          embedding_model='text-embedding-ada-002',
+                          cache_path=None,
+                          prompt=None,
+                          # Classifier settings
+                          classifier_mode='knn',
+                          # default settings
+                          classifier_settings=baseline_utils.CLASSIFIER_DEFAULTS['knn'],
+                          log_path=None,
+                          debug=False):
     '''
     Given training texts and labels, get embeddings and fit a KNN classifier. Run on test embeddings and return test classification
 
@@ -292,15 +296,10 @@ def KNN_classification(train_texts,
             Same length as train_embeddings
         test_embeddings : list[str]
             each element is text for 1 sample
-        n_neighbors : int
-            Parameter for KNN
-        weights : str
-            Parameter for KNN
-        distance_metric : str or callable
-            metric parameter in KNeighborsClassifier
 
     Returns:
-        test_labels : list[str]
+        test_predictionss : list[list[str]] 
+            outer list for each trial
     '''
 
     # Embed training text
@@ -320,22 +319,105 @@ def KNN_classification(train_texts,
         cache_path=cache_path,
         prompt=prompt,
         debug=debug)
+    if classifier_mode == 'knn':
+        classifier = KNeighborsClassifier(
+            n_neighbors=classifier_settings['n_neighbors'],
+            weights=classifier_settings['weights'],
+            metric=classifier_settings['distance_metric'])
+
+        classifier.fit(
+            X=train_embeddings,
+            y=train_labels)
+
+        test_predictions = classifier.predict(test_embeddings)
+        # Wrap test_predictions in list
+        test_predictionss = [test_predictions]
+        if classifier_settings['return_neighbors']:
+            neighbor_distances, neighbor_idxs = classifier.kneighbors(X=test_embeddings)
+            return test_predictionss, neighbor_distances, neighbor_idxs
+        else:
+            return test_predictionss, None, None
+        
+    elif classifier_mode == 'mlp':
+        test_predictionss = baseline_utils.MLP_trials(
+            train_features=train_embeddings,
+            train_labels=train_labels,
+            test_features=test_embeddings,
+            classify_fn=classify_fn,
+            log_path=log_path,
+            **classifier_settings
+            # test_labels=test_labels,
+        )
+        return test_predictionss
+
+# def KNN_classification(train_texts,
+#                        train_labels,
+#                        test_texts,
+#                        openai_client,
+#                        # Embedding Parameters
+#                        embedding_model='text-embedding-ada-002',
+#                        cache_path=None,
+#                        prompt=None,
+#                        # KNN default settings
+#                        n_neighbors=5,
+#                        weights='uniform',
+#                        distance_metric='minkowski',
+#                        return_neighbors=False,
+#                        debug=False):
+#     '''
+#     Given training texts and labels, get embeddings and fit a KNN classifier. Run on test embeddings and return test classification
+
+#     Arg(s):
+#         train_embeddings : list[str]
+#             each element is text for 1 sample
+#         train_labels : list[str]
+#             Same length as train_embeddings
+#         test_embeddings : list[str]
+#             each element is text for 1 sample
+#         n_neighbors : int
+#             Parameter for KNN
+#         weights : str
+#             Parameter for KNN
+#         distance_metric : str or callable
+#             metric parameter in KNeighborsClassifier
+
+#     Returns:
+#         test_labels : list[str]
+#     '''
+
+#     # Embed training text
+#     train_embeddings, train_texts = embed_texts(
+#         text_descriptions=train_texts,
+#         openai_client=openai_client,
+#         embedding_model=embedding_model,
+#         cache_path=cache_path,
+#         prompt=prompt,
+#         debug=debug)
+
+#     # Embed testing text
+#     test_embeddings, test_texts = embed_texts(
+#         openai_client=openai_client,
+#         text_descriptions=test_texts,
+#         embedding_model=embedding_model,
+#         cache_path=cache_path,
+#         prompt=prompt,
+#         debug=debug)
     
-    classifier = KNeighborsClassifier(
-        n_neighbors=n_neighbors,
-        weights=weights,
-        metric=distance_metric)
+#     classifier = KNeighborsClassifier(
+#         n_neighbors=n_neighbors,
+#         weights=weights,
+#         metric=distance_metric)
 
-    classifier.fit(
-        X=train_embeddings,
-        y=train_labels)
+#     classifier.fit(
+#         X=train_embeddings,
+#         y=train_labels)
 
-    test_predictions = classifier.predict(test_embeddings)
-    if return_neighbors:
-        neighbor_distances, neighbor_idxs = classifier.kneighbors(X=test_embeddings)
-        return test_predictions, neighbor_distances, neighbor_idxs
-    else:
-        return test_predictions, None, None
+#     test_predictions = classifier.predict(test_embeddings)
+#     if return_neighbors:
+#         neighbor_distances, neighbor_idxs = classifier.kneighbors(X=test_embeddings)
+#         return test_predictions, neighbor_distances, neighbor_idxs
+#     else:
+#         return test_predictions, None, None
     
 def cherry_pick_train(k_shot_train_df,
                       train_pool,
@@ -428,7 +510,7 @@ def cherry_pick_train(k_shot_train_df,
 
     return splits_dict
 
-    
+# TODO: adapt method to be compatible with k_shot_classification() function
 def cherry_pick_baseline(gpt_outputs_csv_path,
                     class_name_column,
                     openai_client,
@@ -628,11 +710,9 @@ def k_shot_baseline(gpt_outputs_csv_path,
                     embedding_cache_path=None,
                     drop_omit=False,
                     shuffle_train_seed=None,
-                    # KNN parameters
-                    n_neighbors=5,
-                    weights='uniform',
-                    distance_metric='minkowski',
-                    return_neighbors=False,
+                    classifier_mode='knn',
+                    classifier_settings=baseline_utils.CLASSIFIER_DEFAULTS['knn'],
+                    log_path=None,
                     debug=False):
     '''
     Calls KNN_classification() and saves results
@@ -642,9 +722,13 @@ def k_shot_baseline(gpt_outputs_csv_path,
             Seed for shuffling tags. >=0 sets seed, <0 is random seed, None is no shuffle
     '''
     
-    params_string = '{}_neighbors-drop_omit_{}-weights_{}-dist_{}-shuffle_train_{}'.format(
-        n_neighbors, drop_omit, weights, distance_metric, seed_string(shuffle_train_seed)
-    )
+    params_string = ''
+    for key, val in classifier_settings.items():
+        if key != 'random_state':
+            params_string += '{}_{}-'.format(key, val)
+
+    # Remove last '-'
+    params_string = params_string[:-1]
     if descriptions_prompt is None:
         params_string += '-prompt_None'
     
@@ -703,63 +787,99 @@ def k_shot_baseline(gpt_outputs_csv_path,
         test_texts = [data_utils._replace_or_drop_word(word='[OMIT]', description=str(description), mask_string=None, mode='drop') for description in test_texts]
 
     # Get test predictions
-    KNN_output = KNN_classification(
+    # KNN_output = KNN_classification(
+    #     train_texts=train_texts,
+    #     train_labels=train_labels,
+    #     test_texts=test_texts,
+    #     openai_client=openai_client,
+    #     embedding_model=embedding_model,
+    #     cache_path=embedding_cache_path,
+    #     prompt=descriptions_prompt,
+    #     # KNN parameters
+    #     n_neighbors=n_neighbors,
+    #     weights=weights,
+    #     distance_metric=distance_metric,
+    #     return_neighbors=return_neighbors,
+    #     debug=debug)
+
+    classification_output = k_shot_classification(
         train_texts=train_texts,
         train_labels=train_labels,
         test_texts=test_texts,
         openai_client=openai_client,
+        # Embedding Parameters
         embedding_model=embedding_model,
         cache_path=embedding_cache_path,
         prompt=descriptions_prompt,
-        # KNN parameters
-        n_neighbors=n_neighbors,
-        weights=weights,
-        distance_metric=distance_metric,
-        return_neighbors=return_neighbors,
-        debug=debug)
-
-    if return_neighbors:
-        test_predictions, neighbor_distances, neighbor_idxs = KNN_output
-    else:
-        test_predictions, _, _ = KNN_output
-
-    # Calculate Accuracy
-    accuracy = metrics.accuracy_score(test_labels, test_predictions)
-    metrics_dict = {
-        'n_samples': len(test_predictions),
-        'accuracy': accuracy
-    }
-
-    # Add prompt and predictions to df
-    if descriptions_prompt is not None:
-        gpt_outputs_df['description'] = gpt_outputs_df['description'].apply(
-            lambda x: descriptions_prompt + x
-        )
-    gpt_outputs_df['baseline_prediction'] = test_predictions
-    utils.write_file(gpt_outputs_df, os.path.join(save_dir, 'baseline_outputs.csv'), overwrite=True)
-    
-    utils.informal_log(metrics_dict)
-    utils.write_file(metrics_dict, os.path.join(save_dir, 'metrics.json'), overwrite=True)
-    
-    # Create a confusion matrix
-    cmat_labels = sorted(list(class_list))
-    cmat = metrics.confusion_matrix(
-        test_labels,
-        test_predictions,
-        labels=cmat_labels)
-    
-    cmat_save_path = os.path.join(save_dir, 'cmat.png')
-    visualizations.confusion_matrix(
-        cmat=cmat,
-        cmat_labels=cmat_labels,
-        save_path=cmat_save_path,
-        show=False
+        # Classifier settings
+        classifier_mode=classifier_mode,
+        classifier_settings=classifier_settings,
+        log_path=log_path,
+        debug=debug
     )
-    
-    if return_neighbors:
-        utils.write_file(neighbor_distances, os.path.join(save_dir, 'neighbor_distances.pickle'), overwrite=True)
-        utils.write_file(neighbor_idxs, os.path.join(save_dir, 'neighbor_idxs.pickle'), overwrite=True)
+    if classifier_mode == 'knn':
+        if classifier_settings['return_neighbors']:
+            test_predictionss, neighbor_distances, neighbor_idxs = classification_output
+        else:
+            test_predictionss, _, _ = classification_output
+        test_predictions = test_predictionss[0]
 
+        # Calculate Accuracy
+        accuracy = metrics.accuracy_score(test_labels, test_predictions)
+        metrics_dict = {
+            'n_samples': len(test_predictions),
+            'accuracy': accuracy
+        }
+
+        # Add prompt and predictions to df
+        if descriptions_prompt is not None:
+            gpt_outputs_df['description'] = gpt_outputs_df['description'].apply(
+                lambda x: descriptions_prompt + x
+            )
+        gpt_outputs_df['baseline_prediction'] = test_predictions
+        utils.write_file(gpt_outputs_df, os.path.join(save_dir, 'baseline_outputs.csv'), overwrite=True)
+
+        # Create a confusion matrix
+        cmat_labels = sorted(list(class_list))
+        cmat = metrics.confusion_matrix(
+            test_labels,
+            test_predictions,
+            labels=cmat_labels)
+        
+        cmat_save_path = os.path.join(save_dir, 'cmat.png')
+        visualizations.confusion_matrix(
+            cmat=cmat,
+            cmat_labels=cmat_labels,
+            save_path=cmat_save_path,
+            show=False
+        )
+        
+        if classifier_settings['return_neighbors']:
+            utils.write_file(neighbor_distances, os.path.join(save_dir, 'neighbor_distances.pickle'), overwrite=True)
+            utils.write_file(neighbor_idxs, os.path.join(save_dir, 'neighbor_idxs.pickle'), overwrite=True)
+
+    elif classifier_mode == 'mlp':
+        test_predictionss = classification_output
+        accuracies = []
+        n_samples = len(test_predictionss[0])
+        # Get accuracy for each trial
+        for test_predictions in test_predictionss:
+            accuracy = metrics.accuracy_score(test_labels, test_predictions)
+            accuracies.append(accuracy)
+
+        metrics_dict = {
+            'n_samples': n_samples,
+            'n_trials': len(test_predictionss),
+            'mean_accuracy': np.mean(accuracies),
+            'std_accuracy': np.std(accuracies)
+        }
+
+    
+    # Save metrics
+    utils.informal_log(metrics_dict)
+    metrics_save_path = os.path.join(save_dir, 'metrics.json')
+    utils.write_file(metrics_dict, metrics_save_path, overwrite=True)
+    
 
 if __name__ == "__main__":
     region = 'australia-east'   
@@ -773,27 +893,44 @@ if __name__ == "__main__":
     embedding_cache_path_template = os.path.join('baselines', embedding_model, 'cache', 'category{}_embedding_cache.pickle')
     # descriptions_prompt = 'An image can be described by these tags: '
     descriptions_prompt = None
-    debug = False
-    return_neighbors = True
+    debug = True
 
     # Modifiable parameters
     labels_prompt = 'This is a(n) '  # Zero shot classification
 
-    # K-shot classification
+    # K-shot parameters
+    classifier_mode = 'mlp'
+    if classifier_mode == 'knn':
+        classifier_settings = {
+            'n_neighbors': 3,
+            'weights': 'distance',
+            'return_neighbors': False,
+            'distance_metric': 'minkowski'
+        }
+    elif classifier_mode == 'mlp':
+        classifier_settings = {
+            'max_iter': 3000,
+            'lr': [0.5, 0.1, 0.05, 0.01, 0.001],
+            'random_state_seed': 54879452,
+            'n_trials': 10
+        }
     drop_omit = True
-    n_neighbors = 3
-    weights = 'uniform'
-    distance_metric = 'minkowski'  # ['minkowski', 'cosine']
     shuffle_train_seed = None
 
     baseline_mode = 'k-shot' # ['0-shot', 'k-shot']
     assert baseline_mode in ['0-shot', 'k-shot']
     
     gpt_output_dirs = [
-        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/2_classes/class_col_category0/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',   
-        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
-        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
-        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/'
+        # 3 shot real labels
+        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/2_classes/class_col_category0/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',   
+        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
+        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
+        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/'
+        # 3 shot fake labels
+        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/2_classes/class_col_category0/subset_all/prompt_none/fake_label_fake_gpt_0/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40/',
+        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/fake_label_fake_gpt_0/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40/',
+        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_fake_gpt_0/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40',
+        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_fake_gpt_0/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40/'
     ]
 
     for idx, dir in enumerate(gpt_output_dirs):
@@ -825,9 +962,7 @@ if __name__ == "__main__":
                 embedding_cache_path=embedding_cache_path,
                 drop_omit=drop_omit,
                 shuffle_train_seed=shuffle_train_seed,
-                # KNN parameters
-                n_neighbors=n_neighbors,
-                weights=weights,
-                return_neighbors=return_neighbors,
-                distance_metric=distance_metric,
+                # Classification parameters
+                classifier_mode=classifier_mode,
+                classifier_settings=classifier_settings,
                 debug=debug)
