@@ -1046,6 +1046,7 @@ def run_batched_samples(test_sample_prompt,
                         temperature,
                         sleep_buffer,
                         max_tokens_response,
+                        flag_filtered_content,
                         # Logging
                         save_dir,
                         log_path,
@@ -1132,10 +1133,22 @@ def run_batched_samples(test_sample_prompt,
             except Exception as e:
                 # Prompt filtering error
                 if 'filter' in str(e) and 'modify' in str(e):
-                    print("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
-                        sample_idx, test_sample_prompt)
+                    informal_log("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
+                        sample_idx, test_sample_prompt), log_path
                     )
                     # counter -=1 # decrement counter 
+                    # If flag filtered content, don't let it cause an exception
+                    if flag_filtered_content:
+                        outputs_dictionary = {}
+                        for sample_idx, description, masked_label in zip(sample_idxs, test_descriptions, masked_test_labels):
+                            outputs_dictionary[(sample_idx, description)] = {
+                                'idx': sample_idx,
+                                'label': masked_label,
+                                'prediction': 'content_filtered'
+                            }
+                        omit_idxs = None
+                        return outputs_dictionary, omit_idxs, str(e)
+
                     # omit_test_idxs.add(sample_idx)  # add to blacklisted test idxs
                     outputs_dictionary = None
                     omit_idxs = None # TODO: Not sure how to handle this yet
@@ -1215,6 +1228,7 @@ def k_shot_gpt_prompting(csv_path,
                          n_test=None,
                          seed=0,
                          n_attempts=3,
+                         flag_filtered_content=True,
                          # GPT-4V parameters
                          gpt_4v=False,
                          high_image_res=False,
@@ -1903,6 +1917,7 @@ def k_shot_gpt_prompting(csv_path,
                 temperature=temperature,
                 sleep_buffer=sleep_buffer,
                 max_tokens_response=max_tokens_response,
+                flag_filtered_content=flag_filtered_content,
                 # Logging
                 save_dir=save_dir,
                 log_path=log_path,

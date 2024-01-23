@@ -5,12 +5,13 @@ import os, sys
 import pandas as pd
 import re
 from scipy.spatial.distance import cdist
+from sentence_transformers import SentenceTransformer
 import sklearn.metrics as metrics
 from sklearn.neighbors import KNeighborsClassifier
 from tqdm import tqdm
 
 sys.path.insert(0, 'src')
-from utils import utils, gpt_utils, data_utils, visualizations
+from utils import utils, gpt_utils, data_utils, baseline_utils, visualizations
 
 """
 Helper functions for embedding list of strings
@@ -19,7 +20,7 @@ Helper functions for embedding list of strings
 def seed_string(seed):
     return 'random' if type(seed) == int and seed < 0 else seed
 
-def embed_list(string_list,
+def openai_embed_list(string_list,
                openai_client,
                embedding_model,
                cache_path=None,
@@ -59,9 +60,29 @@ def embed_list(string_list,
         
     return embeddings
     
+def sbert_embed_list(string_list,
+                     embedding_model,
+                     cache_path=None,
+                     save_frequency=100):
+    '''
+    Use Sentence-BERT model to embed list of strings
+
+    Returns:
+        list[np.array]
+    '''
+
+    if cache_path is not None and os.path.exists(cache_path):
+        cache = utils.read_file(cache_path)
+    else:
+        cache = {}
+
+    embeddings = embedding_model.encode(string_list)
+
+    return embeddings
+
 def embed_labels(labels,
-                 openai_client,
-                 embedding_model,
+                 model_or_client,
+                 embedding_model_name,
                  prompt=None,
                  cache_path=None,
                  debug=False):
@@ -83,17 +104,28 @@ def embed_labels(labels,
         
     labels = [prompt + label.replace('_', ' ') for label in labels]
         
-    label_embeddings = embed_list(
-        string_list=labels,
-        openai_client=openai_client,
-        embedding_model=embedding_model,
-        cache_path=cache_path)
+    if embedding_model_name == 'text-embedding-ada-002':
+        openai_client = model_or_client
+        label_embeddings = openai_embed_list(
+            string_list=labels,
+            openai_client=openai_client,
+            embedding_model=embedding_model_name,
+            cache_path=cache_path)
     
+    elif embedding_model_name == 'all-MiniLM-L6-v2':
+        embedding_model = model_or_client
+        label_embeddings = sbert_embed_list(
+            string_list=labels,
+            embedding_model=embedding_model,
+            cache_path=None)
+
+    else:
+        raise ValueError("Embedding model {} not supported".format(embedding_model_name))
     return label_embeddings, labels
 
 def embed_texts(text_descriptions,
-                openai_client,
-                embedding_model,
+                model_or_client,
+                embedding_model_name,
                 cache_path=None,
                 prompt=None,
                 debug=False):
@@ -108,17 +140,28 @@ def embed_texts(text_descriptions,
         list[np.array]
     '''
 
-    if debug:
-        text_descriptions = text_descriptions[:10]
+    # if debug:
+    #     text_descriptions = text_descriptions[:10]
         
     if prompt is not None:
         text_descriptions = [prompt + text_description for text_description in text_descriptions]
 
-    text_embeddings = embed_list(
-        string_list=text_descriptions,
-        openai_client=openai_client,
-        embedding_model=embedding_model,
-        cache_path=cache_path)
+    if embedding_model_name == 'text-embedding-ada-002':
+        openai_client = model_or_client
+        text_embeddings = openai_embed_list(
+            string_list=text_descriptions,
+            openai_client=openai_client,
+            embedding_model=embedding_model_name,
+            cache_path=cache_path)
+    elif embedding_model_name == 'all-MiniLM-L6-v2':
+        embedding_model = model_or_client
+        text_embeddings = sbert_embed_list(
+            string_list=text_descriptions,
+            embedding_model=embedding_model,
+            cache_path=None)
+    else:
+        raise ValueError("Embedding model {} not supported".format(embedding_model_name))
+    
     return text_embeddings, text_descriptions
 
 """
@@ -126,8 +169,8 @@ Functions for zero-shot classification baselines
 """
 def zero_shot_classification(text_descriptions,
                              labels,
-                             openai_client,
-                             embedding_model,
+                             model_or_client,
+                             embedding_model_name,
                              descriptions_prompt=None,
                              labels_prompt=None,
                              embedding_cache_path=None,
@@ -144,7 +187,8 @@ def zero_shot_classification(text_descriptions,
             utils.informal_log("Embedding labels...")
             label_embeddings, prompted_labels = embed_labels(
                 labels=labels,
-                embedding_model=embedding_model,
+                model_or_client=model_or_client,
+                embedding_model_name=embedding_model_name,
                 prompt=labels_prompt,
                 cache_path=embedding_cache_path,
                 debug=debug)
@@ -157,7 +201,8 @@ def zero_shot_classification(text_descriptions,
             utils.informal_log("Embedding text descriptions...")
             text_embeddings, text_descriptions = embed_texts(
                 text_descriptions=text_descriptions,
-                embedding_model=embedding_model,
+                model_or_client=model_or_client,
+                embedding_model_name=embedding_model_name,
                 prompt=descriptions_prompt,
                 cache_path=embedding_cache_path,
                 debug=debug)
@@ -166,8 +211,8 @@ def zero_shot_classification(text_descriptions,
         utils.informal_log("Embedding labels...")
         label_embeddings, prompted_labels = embed_labels(
             labels=labels,
-            openai_client=openai_client,
-            embedding_model=embedding_model,
+            model_or_client=model_or_client,
+            embedding_model_name=embedding_model_name,
             prompt=labels_prompt,
             cache_path=embedding_cache_path,
             debug=debug)
@@ -175,8 +220,8 @@ def zero_shot_classification(text_descriptions,
         utils.informal_log("Embedding text descriptions...")
         text_embeddings, text_descriptions = embed_texts(
             text_descriptions=text_descriptions,
-            openai_client=openai_client,
-            embedding_model=embedding_model,
+            model_or_client=model_or_client,
+            embedding_model_name=embedding_model_name,
             prompt=descriptions_prompt,
             cache_path=embedding_cache_path,
             debug=debug)
@@ -198,8 +243,8 @@ def zero_shot_classification(text_descriptions,
     return predicted_labels, df
         
 def zero_shot_baseline(gpt_outputs_csv_path,
-                       openai_client,
-                       embedding_model='text-embedding-ada-002',
+                       model_or_client,
+                       embedding_model_name,
                        descriptions_prompt=None,
                        labels_prompt=None,
                        embedding_cache_path=None,
@@ -212,7 +257,8 @@ def zero_shot_baseline(gpt_outputs_csv_path,
     save_dir = os.path.join(
         os.path.dirname(gpt_outputs_csv_path), 
         'zero_shot_baseline', 
-        embedding_model,
+        embedding_model_name,
+        classifier_mode,
         params_string)
     
     if debug:
@@ -240,8 +286,8 @@ def zero_shot_baseline(gpt_outputs_csv_path,
     predicted_labels, similarities_df = zero_shot_classification(
         text_descriptions=text_descriptions,
         labels=unique_labels,
-        openai_client=openai_client,
-        embedding_model=embedding_model,
+        model_or_client=model_or_client,
+        embedding_model_name=embedding_model_name,
         descriptions_prompt=descriptions_prompt,
         labels_prompt=labels_prompt,
         embedding_cache_path=embedding_cache_path,
@@ -268,20 +314,49 @@ def zero_shot_baseline(gpt_outputs_csv_path,
 """
 Functions for k-shot classification baselines
 """
-def KNN_classification(train_texts,
-                       train_labels,
-                       test_texts,
-                       openai_client,
-                       # Embedding Parameters
-                       embedding_model='text-embedding-ada-002',
-                       cache_path=None,
-                       prompt=None,
-                       # KNN default settings
-                       n_neighbors=5,
-                       weights='uniform',
-                       distance_metric='minkowski',
-                       return_neighbors=False,
-                       debug=False):
+def set_params(classifier_mode,
+               classifier_settings):
+    '''
+    Given classifier mode and user defined settings, set parameters. If keys are missing, use defaults
+
+
+    '''
+    assert classifier_mode in baseline_utils.CLASSIFIER_DEFAULTS.keys()
+    defaults = baseline_utils.CLASSIFIER_DEFAULTS[classifier_mode]
+    settings = {}
+    for key in defaults.keys():
+        # if key == 'random_state_seed':
+        #     classifier_settings['random_state'] = np.random.RandomState(random_state_seed)
+        if key in classifier_settings:
+            settings[key] = classifier_settings[key]
+            if key == 'random_state_seed':
+                settings['random_state'] = np.random.RandomState(classifier_settings[key])
+                
+        else:
+            settings[key] = defaults[key]
+            if key == 'random_state_seed':
+                settings['random_state'] == np.random.RandomState(defaults[key])
+                
+    return settings
+
+def classify_fn(classifier,
+                test_features):
+    return classifier.predict(test_features)
+
+def k_shot_classification(train_texts,
+                          train_labels,
+                          test_texts,
+                          model_or_client,
+                          # Embedding Parameters
+                          embedding_model_name='text-embedding-ada-002',
+                          cache_path=None,
+                          prompt=None,
+                          # Classifier settings
+                          classifier_mode='knn',
+                          # default settings
+                          classifier_settings=baseline_utils.CLASSIFIER_DEFAULTS['knn'],
+                          log_path=None,
+                          debug=False):
     '''
     Given training texts and labels, get embeddings and fit a KNN classifier. Run on test embeddings and return test classification
 
@@ -292,50 +367,128 @@ def KNN_classification(train_texts,
             Same length as train_embeddings
         test_embeddings : list[str]
             each element is text for 1 sample
-        n_neighbors : int
-            Parameter for KNN
-        weights : str
-            Parameter for KNN
-        distance_metric : str or callable
-            metric parameter in KNeighborsClassifier
 
     Returns:
-        test_labels : list[str]
+        test_predictionss : list[list[str]] 
+            outer list for each trial
     '''
 
     # Embed training text
     train_embeddings, train_texts = embed_texts(
         text_descriptions=train_texts,
-        openai_client=openai_client,
-        embedding_model=embedding_model,
+        model_or_client=model_or_client,
+        embedding_model_name=embedding_model_name,
         cache_path=cache_path,
         prompt=prompt,
         debug=debug)
 
     # Embed testing text
     test_embeddings, test_texts = embed_texts(
-        openai_client=openai_client,
+        model_or_client=model_or_client,
         text_descriptions=test_texts,
-        embedding_model=embedding_model,
+        embedding_model_name=embedding_model_name,
         cache_path=cache_path,
         prompt=prompt,
         debug=debug)
+    if classifier_mode == 'knn':
+        classifier = KNeighborsClassifier(
+            n_neighbors=classifier_settings['n_neighbors'],
+            weights=classifier_settings['weights'],
+            metric=classifier_settings['distance_metric'])
+
+        classifier.fit(
+            X=train_embeddings,
+            y=train_labels)
+
+        test_predictions = classifier.predict(test_embeddings)
+        # Wrap test_predictions in list
+        test_predictionss = [test_predictions]
+        if classifier_settings['return_neighbors']:
+            neighbor_distances, neighbor_idxs = classifier.kneighbors(X=test_embeddings)
+            return test_predictionss, neighbor_distances, neighbor_idxs
+        else:
+            return test_predictionss, None, None
+        
+    elif classifier_mode == 'mlp':
+        test_predictionss = baseline_utils.MLP_trials(
+            train_features=train_embeddings,
+            train_labels=train_labels,
+            test_features=test_embeddings,
+            classify_fn=classify_fn,
+            log_path=log_path,
+            **classifier_settings
+            # test_labels=test_labels,
+        )
+        return test_predictionss
+
+# def KNN_classification(train_texts,
+#                        train_labels,
+#                        test_texts,
+#                        openai_client,
+#                        # Embedding Parameters
+#                        embedding_model='text-embedding-ada-002',
+#                        cache_path=None,
+#                        prompt=None,
+#                        # KNN default settings
+#                        n_neighbors=5,
+#                        weights='uniform',
+#                        distance_metric='minkowski',
+#                        return_neighbors=False,
+#                        debug=False):
+#     '''
+#     Given training texts and labels, get embeddings and fit a KNN classifier. Run on test embeddings and return test classification
+
+#     Arg(s):
+#         train_embeddings : list[str]
+#             each element is text for 1 sample
+#         train_labels : list[str]
+#             Same length as train_embeddings
+#         test_embeddings : list[str]
+#             each element is text for 1 sample
+#         n_neighbors : int
+#             Parameter for KNN
+#         weights : str
+#             Parameter for KNN
+#         distance_metric : str or callable
+#             metric parameter in KNeighborsClassifier
+
+#     Returns:
+#         test_labels : list[str]
+#     '''
+
+#     # Embed training text
+#     train_embeddings, train_texts = embed_texts(
+#         text_descriptions=train_texts,
+#         openai_client=openai_client,
+#         embedding_model=embedding_model,
+#         cache_path=cache_path,
+#         prompt=prompt,
+#         debug=debug)
+
+#     # Embed testing text
+#     test_embeddings, test_texts = embed_texts(
+#         openai_client=openai_client,
+#         text_descriptions=test_texts,
+#         embedding_model=embedding_model,
+#         cache_path=cache_path,
+#         prompt=prompt,
+#         debug=debug)
     
-    classifier = KNeighborsClassifier(
-        n_neighbors=n_neighbors,
-        weights=weights,
-        metric=distance_metric)
+#     classifier = KNeighborsClassifier(
+#         n_neighbors=n_neighbors,
+#         weights=weights,
+#         metric=distance_metric)
 
-    classifier.fit(
-        X=train_embeddings,
-        y=train_labels)
+#     classifier.fit(
+#         X=train_embeddings,
+#         y=train_labels)
 
-    test_predictions = classifier.predict(test_embeddings)
-    if return_neighbors:
-        neighbor_distances, neighbor_idxs = classifier.kneighbors(X=test_embeddings)
-        return test_predictions, neighbor_distances, neighbor_idxs
-    else:
-        return test_predictions, None, None
+#     test_predictions = classifier.predict(test_embeddings)
+#     if return_neighbors:
+#         neighbor_distances, neighbor_idxs = classifier.kneighbors(X=test_embeddings)
+#         return test_predictions, neighbor_distances, neighbor_idxs
+#     else:
+#         return test_predictions, None, None
     
 def cherry_pick_train(k_shot_train_df,
                       train_pool,
@@ -428,7 +581,7 @@ def cherry_pick_train(k_shot_train_df,
 
     return splits_dict
 
-    
+# TODO: adapt method to be compatible with k_shot_classification() function
 def cherry_pick_baseline(gpt_outputs_csv_path,
                     class_name_column,
                     openai_client,
@@ -621,18 +774,16 @@ def cherry_pick_baseline(gpt_outputs_csv_path,
 
 def k_shot_baseline(gpt_outputs_csv_path,
                     class_name_column,
-                    openai_client,
+                    model_or_client,
                     text_column='tags',
-                    embedding_model='text-embedding-ada-002',
+                    embedding_model_name='text-embedding-ada-002',
                     descriptions_prompt=None,
                     embedding_cache_path=None,
                     drop_omit=False,
                     shuffle_train_seed=None,
-                    # KNN parameters
-                    n_neighbors=5,
-                    weights='uniform',
-                    distance_metric='minkowski',
-                    return_neighbors=False,
+                    classifier_mode='knn',
+                    classifier_settings=baseline_utils.CLASSIFIER_DEFAULTS['knn'],
+                    # log_path=None,
                     debug=False):
     '''
     Calls KNN_classification() and saves results
@@ -641,22 +792,32 @@ def k_shot_baseline(gpt_outputs_csv_path,
         shuffle_train_seed : int or None
             Seed for shuffling tags. >=0 sets seed, <0 is random seed, None is no shuffle
     '''
-    
-    params_string = '{}_neighbors-drop_omit_{}-weights_{}-dist_{}-shuffle_train_{}'.format(
-        n_neighbors, drop_omit, weights, distance_metric, seed_string(shuffle_train_seed)
+    classifier_settings = set_params(
+        classifier_mode=classifier_mode,
+        classifier_settings=classifier_settings
     )
+
+    params_string = ''
+    for key, val in classifier_settings.items():
+        if key != 'random_state':
+            params_string += '{}_{}-'.format(key, val)
+
+    # Remove last '-'
+    params_string = params_string[:-1]
     if descriptions_prompt is None:
         params_string += '-prompt_None'
     
     save_dir = os.path.join(
         os.path.dirname(gpt_outputs_csv_path), 
         'k_shot_baseline', 
-        embedding_model,
+        embedding_model_name,
+        classifier_mode,
         params_string)
 
     if debug:
         save_dir = os.path.join('debug', save_dir)
     utils.ensure_dir(save_dir)
+    log_path = utils.make_log_path(save_dir)
     
     train_csv_path = data_utils.get_train_csv_path(gpt_outputs_csv_path)
     
@@ -682,14 +843,17 @@ def k_shot_baseline(gpt_outputs_csv_path,
     # Load testing DF and get testing samples and labels
     gpt_outputs_df = utils.read_file(gpt_outputs_csv_path)
     gpt_outputs_df = gpt_outputs_df.fillna('')
+
+    if debug:
+        gpt_outputs_df = gpt_outputs_df[:10]
     test_texts = gpt_outputs_df['description'].to_list()
     test_labels = gpt_outputs_df['real_label'].to_list()
 
-    if debug:
-        train_texts = train_texts[:10]
-        train_labels = train_labels[:10]
-        test_texts = test_texts[:10]
-        test_labels = test_labels[:10]
+    # if debug:
+    #     train_texts = train_texts[:10]
+    #     train_labels = train_labels[:10]
+    #     test_texts = test_texts[:10]
+    #     test_labels = test_labels[:10]
         
     # Get unique class list
     class_list_path = os.path.join(os.path.dirname(gpt_outputs_csv_path), 'classes.txt')
@@ -703,97 +867,172 @@ def k_shot_baseline(gpt_outputs_csv_path,
         test_texts = [data_utils._replace_or_drop_word(word='[OMIT]', description=str(description), mask_string=None, mode='drop') for description in test_texts]
 
     # Get test predictions
-    KNN_output = KNN_classification(
+    # KNN_output = KNN_classification(
+    #     train_texts=train_texts,
+    #     train_labels=train_labels,
+    #     test_texts=test_texts,
+    #     openai_client=openai_client,
+    #     embedding_model=embedding_model,
+    #     cache_path=embedding_cache_path,
+    #     prompt=descriptions_prompt,
+    #     # KNN parameters
+    #     n_neighbors=n_neighbors,
+    #     weights=weights,
+    #     distance_metric=distance_metric,
+    #     return_neighbors=return_neighbors,
+    #     debug=debug)
+
+    classification_output = k_shot_classification(
         train_texts=train_texts,
         train_labels=train_labels,
         test_texts=test_texts,
-        openai_client=openai_client,
-        embedding_model=embedding_model,
+        # Embedding Parameters
+        model_or_client=model_or_client,
+        embedding_model_name=embedding_model_name,
         cache_path=embedding_cache_path,
         prompt=descriptions_prompt,
-        # KNN parameters
-        n_neighbors=n_neighbors,
-        weights=weights,
-        distance_metric=distance_metric,
-        return_neighbors=return_neighbors,
-        debug=debug)
-
-    if return_neighbors:
-        test_predictions, neighbor_distances, neighbor_idxs = KNN_output
-    else:
-        test_predictions, _, _ = KNN_output
-
-    # Calculate Accuracy
-    accuracy = metrics.accuracy_score(test_labels, test_predictions)
-    metrics_dict = {
-        'n_samples': len(test_predictions),
-        'accuracy': accuracy
-    }
-
-    # Add prompt and predictions to df
-    if descriptions_prompt is not None:
-        gpt_outputs_df['description'] = gpt_outputs_df['description'].apply(
-            lambda x: descriptions_prompt + x
-        )
-    gpt_outputs_df['baseline_prediction'] = test_predictions
-    utils.write_file(gpt_outputs_df, os.path.join(save_dir, 'baseline_outputs.csv'), overwrite=True)
-    
-    utils.informal_log(metrics_dict)
-    utils.write_file(metrics_dict, os.path.join(save_dir, 'metrics.json'), overwrite=True)
-    
-    # Create a confusion matrix
-    cmat_labels = sorted(list(class_list))
-    cmat = metrics.confusion_matrix(
-        test_labels,
-        test_predictions,
-        labels=cmat_labels)
-    
-    cmat_save_path = os.path.join(save_dir, 'cmat.png')
-    visualizations.confusion_matrix(
-        cmat=cmat,
-        cmat_labels=cmat_labels,
-        save_path=cmat_save_path,
-        show=False
+        # Classifier settings
+        classifier_mode=classifier_mode,
+        classifier_settings=classifier_settings,
+        log_path=log_path,
+        debug=debug
     )
-    
-    if return_neighbors:
-        utils.write_file(neighbor_distances, os.path.join(save_dir, 'neighbor_distances.pickle'), overwrite=True)
-        utils.write_file(neighbor_idxs, os.path.join(save_dir, 'neighbor_idxs.pickle'), overwrite=True)
+    if classifier_mode == 'knn':
+        if classifier_settings['return_neighbors']:
+            test_predictionss, neighbor_distances, neighbor_idxs = classification_output
+        else:
+            test_predictionss, _, _ = classification_output
+        test_predictions = test_predictionss[0]
 
+        # Calculate Accuracy
+        accuracy = metrics.accuracy_score(test_labels, test_predictions)
+        metrics_dict = {
+            'n_samples': len(test_predictions),
+            'accuracy': accuracy
+        }
+
+        # Add prompt and predictions to df
+        if descriptions_prompt is not None:
+            gpt_outputs_df['description'] = gpt_outputs_df['description'].apply(
+                lambda x: descriptions_prompt + x
+            )
+        gpt_outputs_df['baseline_prediction'] = test_predictions
+        
+        # Create a confusion matrix
+        cmat_labels = sorted(list(class_list))
+        cmat = metrics.confusion_matrix(
+            test_labels,
+            test_predictions,
+            labels=cmat_labels)
+        
+        cmat_save_path = os.path.join(save_dir, 'cmat.png')
+        visualizations.confusion_matrix(
+            cmat=cmat,
+            cmat_labels=cmat_labels,
+            save_path=cmat_save_path,
+            show=False
+        )
+        
+        if classifier_settings['return_neighbors']:
+            utils.write_file(neighbor_distances, os.path.join(save_dir, 'neighbor_distances.pickle'), overwrite=True)
+            utils.write_file(neighbor_idxs, os.path.join(save_dir, 'neighbor_idxs.pickle'), overwrite=True)
+
+    elif classifier_mode == 'mlp':
+        test_predictionss = classification_output
+        accuracies = []
+        n_samples = len(test_predictionss[0])
+        metrics_summary = {
+            'trial': [],
+            'accuracy': [],
+            'n_samples': []
+        }
+        # Get accuracy for each trial
+        for idx, test_predictions in enumerate(test_predictionss):
+            accuracy = metrics.accuracy_score(test_labels, test_predictions)
+            accuracies.append(accuracy)
+            gpt_outputs_df['baseline_{}_prediction'.format(idx+1)] = test_predictions
+            metrics_summary['trial'].append(idx+1)
+            metrics_summary['accuracy'].append(accuracy)
+            metrics_summary['n_samples'].append(len(test_predictions))
+
+        metrics_dict = {
+            'n_samples': n_samples,
+            'n_trials': len(test_predictionss),
+            'mean_accuracy': np.mean(accuracies),
+            'std_accuracy': np.std(accuracies)
+        }
+
+        # Save metrics summary
+        metrics_summary = pd.DataFrame(metrics_summary)
+        metrics_summary_save_path = os.path.join(save_dir, '{}_summary.csv'.format(classifier_settings['n_trials']))
+        utils.write_file(metrics_summary, metrics_summary_save_path)
+
+    
+    # Save metrics & outputs_df
+    utils.informal_log(metrics_dict)
+    metrics_save_path = os.path.join(save_dir, 'metrics.json')
+    outputs_csv_save_path = os.path.join(save_dir, 'baseline_outputs.csv')
+    
+    utils.write_file(metrics_dict, metrics_save_path, overwrite=True)
+    
+    utils.write_file(gpt_outputs_df, outputs_csv_save_path, overwrite=True)
+    
 
 if __name__ == "__main__":
-    region = 'australia-east'   
-    openai_client = gpt_utils.authenticate(
-        azure=True,
-        region=region
-    )
-
+    region = 'australia-east'  
     text_column = 'tags'
-    embedding_model = 'text-embedding-ada-002'
-    embedding_cache_path_template = os.path.join('baselines', embedding_model, 'cache', 'category{}_embedding_cache.pickle')
+    
+    # Obtain embedding model based on embedding model name
+    embedding_model_name = 'text-embedding-ada-002' # ['text-embedding-ada-002', 'all-MiniLM-L6-v2']
+    if embedding_model_name == 'text-embedding-ada-002':
+        model_or_client = gpt_utils.authenticate(
+                azure=True,
+                region=region
+            )
+    elif embedding_model_name == 'all-MiniLM-L6-v2':
+        model_or_client = SentenceTransformer(embedding_model_name)
+
+    embedding_cache_path_template = os.path.join('baselines', embedding_model_name, 'cache', 'category{}_embedding_cache.pickle')
     # descriptions_prompt = 'An image can be described by these tags: '
     descriptions_prompt = None
     debug = False
-    return_neighbors = True
 
     # Modifiable parameters
     labels_prompt = 'This is a(n) '  # Zero shot classification
 
-    # K-shot classification
+    # K-shot parameters
+    classifier_mode = 'mlp'
+    if classifier_mode == 'knn':
+        classifier_settings = {
+            'n_neighbors': 3,
+            'weights': 'uniform',
+            'return_neighbors': False,
+            'distance_metric': 'minkowski'
+        }
+    elif classifier_mode == 'mlp':
+        classifier_settings = {
+            'max_iter': 3000,
+            'lr': [0.5, 0.1, 0.05, 0.01, 0.001],
+            'random_state_seed': 54879452,
+            'n_trials': 10
+        }
     drop_omit = True
-    n_neighbors = 3
-    weights = 'uniform'
-    distance_metric = 'minkowski'  # ['minkowski', 'cosine']
     shuffle_train_seed = None
 
     baseline_mode = 'k-shot' # ['0-shot', 'k-shot']
     assert baseline_mode in ['0-shot', 'k-shot']
     
     gpt_output_dirs = [
-        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/2_classes/class_col_category0/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',   
-        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
-        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
-        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/'
+        # 3 shot real labels
+        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/2_classes/class_col_category0/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',   
+        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
+        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
+        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/'
+        # 3 shot fake labels
+        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/2_classes/class_col_category0/subset_all/prompt_none/fake_label_fake_gpt_0/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40/',
+        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/fake_label_fake_gpt_0/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40/',
+        # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_fake_gpt_0/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40',
+        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_fake_gpt_0/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40/'
     ]
 
     for idx, dir in enumerate(gpt_output_dirs):
@@ -807,8 +1046,8 @@ if __name__ == "__main__":
         if baseline_mode == '0-shot':
             zero_shot_baseline(
                 gpt_outputs_csv_path=gpt_outputs_csv_path,
-                openai_client=openai_client,
-                embedding_model=embedding_model,
+                model_or_client=model_or_client,
+                embedding_model_name=embedding_model_name,
                 descriptions_prompt=descriptions_prompt,
                 labels_prompt=labels_prompt,
                 embedding_cache_path=embedding_cache_path,
@@ -819,15 +1058,13 @@ if __name__ == "__main__":
                 gpt_outputs_csv_path=gpt_outputs_csv_path,
                 class_name_column=class_name_column,
                 text_column=text_column,
-                openai_client=openai_client,
-                embedding_model=embedding_model,
+                model_or_client=model_or_client,
+                embedding_model_name=embedding_model_name,
                 descriptions_prompt=descriptions_prompt,
                 embedding_cache_path=embedding_cache_path,
                 drop_omit=drop_omit,
                 shuffle_train_seed=shuffle_train_seed,
-                # KNN parameters
-                n_neighbors=n_neighbors,
-                weights=weights,
-                return_neighbors=return_neighbors,
-                distance_metric=distance_metric,
+                # Classification parameters
+                classifier_mode=classifier_mode,
+                classifier_settings=classifier_settings,
                 debug=debug)

@@ -11,11 +11,28 @@ import re
 import string
 import sklearn.metrics as metrics
 from sklearn.neighbors import KNeighborsClassifier
+from sklearn.neural_network import MLPClassifier
 from tqdm import tqdm
 
 sys.path.insert(0, 'src')
 from utils import utils, gpt_utils, data_utils
+from utils import baseline_utils
 
+# CLASSIFIER_DEFAULTS = {
+#     'knn': {
+#         'n_neighbors': 5,
+#         'weights': 'uniform',
+#         'distance_metric': 'minkowski',
+#         'return_neighbors': True
+#     },
+#     'mlp': {
+#         'max_iter': 3000,
+#         'lr': [0.5, 0.1, 0.05, 0.01, 0.001, 1e-4],
+#         'random_state_seed': 54879452,
+#         'n_trials': 10
+
+#     }
+# }
 '''
 Helper Functions
 '''
@@ -231,9 +248,9 @@ def get_embeddable_samples(word_vectors,
         embeddable_sample_texts_list.append(embeddable)
         assert len(tokenized_sample) == len(embeddable), "idx {} Embeddable words: {} Original word: {}".format(idx, embeddable, tokenized_sample)
 
-        if debug and idx == 9:
-            print(len(embeddable_sample_texts_list))
-            break
+        # if debug and idx == 9:
+        #     print(len(embeddable_sample_texts_list))
+        #     break
     if cache_path is not None:
         utils.write_file(embeddable_cache, cache_path, overwrite=True)
         
@@ -370,42 +387,6 @@ def zero_shot_classification(sample_texts,
     # Convert text samples to embeddable forms
     utils.informal_log("Processing {} samples...".format(len(sample_texts)))
 
-    # Tokenize samples
-    # tokenized_sample_texts = tokenize_tags(
-    #     s_list=sample_texts,
-    #     separate_words=separate_words
-    # )
-    # Load dictionary
-    # if save_dir is not None:
-    #     embeddable_samples_dict_path = os.path.join(save_dir, 'embeddable_samples_dict.pickle')
-    # else:
-    #     embeddable_samples_dict_path = None
-
-    # if embeddable_samples_cache_path is not None and os.path.exists(embeddable_samples_cache_path):
-    #     embeddable_samples_cache = utils.read_file(embeddable_samples_cache_path)
-    # else:
-    #     embeddable_samples_cache = {}
-    # # for item in tokenized samples
-    # embeddable_sample_texts_list = []
-    # for tokenized_sample in tokenized_sample_texts:
-    #     tokenized_sample_tuple = tuple(tokenized_sample)
-
-    #     # Check if embeddable version exists in dictionary
-    #     if tokenized_sample_tuple in embeddable_samples_cache:
-    #         embeddable_sample = embeddable_samples_cache[tokenized_sample_tuple]
-    #         embeddable_sample_texts_list.append(embeddable_sample)
-    #     else:
-    #         embeddable_sample = 
-    # if in dictionary, load value, otherwise get embeddable version using make_embeddables()
-    # if save_dir is not None:
-    #     embeddable_samples_path = os.path.join(save_dir, 'embeddable_samples.json')
-    # else:
-    #     embeddable_samples_path = None
-        
-    # if embeddable_samples_path is not None and os.path.exists(embeddable_samples_path):
-    #     embeddable_sample_texts_list = utils.read_file(embeddable_samples_path)
-    # else:
-        # Load word vectors
     if word_vectors is None:
         utils.informal_log("Loading word vectors...")
         word_vectors = get_word_vectors(
@@ -427,9 +408,6 @@ def zero_shot_classification(sample_texts,
     if save_dir is not None:
         embeddable_samples_path = os.path.join(save_dir, 'embeddable_samples.json')
         utils.write_file(embeddable_sample_texts_list, embeddable_samples_path)
-
-    # else:
-    #     embeddable_samples_path = None
 
     # Check that labels and samples have same length
     assert len(embeddable_sample_texts_list) == len(embeddable_true_labels), "Sample texts length of {} but labels length of {}".format(
@@ -478,10 +456,10 @@ def zero_shot_baseline(gpt_outputs_csv_path,
 
     # Read inputs
     label_dictionary_path = os.path.join(os.path.dirname(gpt_outputs_csv_path), 'label_dictionary.json')
-    # category_str = 'category3'
-    # assert category_str in label_dictionary_path and category_str in gpt_outputs_csv_path
     
     gpt_outputs_df = utils.read_file(gpt_outputs_csv_path)
+    if debug:
+        gpt_outputs_df = gpt_outputs_df.iloc[:10]
     sample_texts = gpt_outputs_df['description'].to_list()
     
     # Get true labels
@@ -504,8 +482,8 @@ def zero_shot_baseline(gpt_outputs_csv_path,
         save_dir=save_dir,
         debug=debug)
     
-    if debug:
-        true_labels = true_labels[:10]
+    # if debug:
+    #     true_labels = true_labels[:10]
     
     accuracy = metrics.accuracy_score(true_labels, predicted_labels)
     
@@ -569,48 +547,51 @@ def make_embedding_label_pairs(embeddable_texts,
 
     return embeddings, embedding_labels, idxs
         
-def get_train_csv_path(gpt_outputs_csv_path):
-    '''
-    Given the path to outputs CSV, recover path to training sample CSV
+# def get_train_csv_path(gpt_outputs_csv_path):
+#     '''
+#     Given the path to outputs CSV, recover path to training sample CSV
 
-    Arg(s):
-        gpt_outputs_csv_path : str
+#     Arg(s):
+#         gpt_outputs_csv_path : str
 
-    Returns:
-        str : path to training sample CSV
-    '''
-    train_csv_filename = re.compile('\d_shot_train_df.csv')
-    train_csv_dir = os.path.join(os.path.dirname(gpt_outputs_csv_path), 'csvs')
+#     Returns:
+#         str : path to training sample CSV
+#     '''
+#     train_csv_filename = re.compile('\d_shot_train_df.csv')
+#     train_csv_dir = os.path.join(os.path.dirname(gpt_outputs_csv_path), 'csvs')
     
-    found_train_csv_path = False
+#     found_train_csv_path = False
 
-    # Walk through dir looking for CSV path
-    for root, dirs, files in os.walk(train_csv_dir):
-        for file in files:
-            if train_csv_filename.match(file):
-                found_train_csv_path = True
-                train_csv_path = os.path.join(train_csv_dir, file)
-    if not found_train_csv_path:
-        raise ValueError("Could not find training CSV in {}".format(train_csv_dir))
+#     # Walk through dir looking for CSV path
+#     for root, dirs, files in os.walk(train_csv_dir):
+#         for file in files:
+#             if train_csv_filename.match(file):
+#                 found_train_csv_path = True
+#                 train_csv_path = os.path.join(train_csv_dir, file)
+#     if not found_train_csv_path:
+#         raise ValueError("Could not find training CSV in {}".format(train_csv_dir))
 
-    return train_csv_path
+#     return train_csv_path
 
-def classify_samples(knn_classifier,
-                     embeddable_samples,
+def classify_samples(classifier, 
+                     test_features,  # used to be named embeddable_samples, renamed for consistency across interface
                      wv):
     '''
     Arg(s):
-        knn_classifier : sklearn.neighbors.KNeighborsClassifier
+        classifier : sklearn.neighbors.KNeighborsClassifier or sklearn.neural_network.MLPClassifier
         embeddable_samples : list[list[str]]
-    '''
 
+    Returns: 
+        predictions : list[str]
+    '''
+    embeddable_samples = test_features
     predictions = []
     for idx, embeddable_sample in enumerate(embeddable_samples):
         embeddings = [wv[word] for word in embeddable_sample]
         if len(embeddings) == 0:
             predictions.append('None')
             continue
-        sample_predictions = knn_classifier.predict(embeddings)
+        sample_predictions = classifier.predict(embeddings)
         # Get most common prediction
         prediction = Counter(sample_predictions).most_common(1)  # Returns list[(prediction, count)]
         if len(prediction) > 1:
@@ -620,14 +601,126 @@ def classify_samples(knn_classifier,
 
         # TODO: Implement breaking ties by classifying based on lowest mean distance to neighbors
         predictions.append(prediction)
-        # if idx == 10:
-        #     break
+
     return predictions
 
 '''
 K-shot classification
 '''
-def KNN_classification(train_texts,
+# def get_MLPClassifier(train_features,
+#                       train_labels,
+#                       max_iter,
+#                       lr=1e-3,
+#                       random_state=None,
+#                     #   random_state_seed=None,
+#                       log_path=None):
+#     '''
+#     Given parameters to initialize and potentially find best LR, return the best classifier fit to the training data
+
+#     Returns:
+#         sklearn.neural_network.MLPClassifier
+#     '''
+#     # Get number of output nodes
+#     class_list = list(sorted(list(set(train_labels))))
+#     n_labels = len(class_list)
+#     if type(lr) == list:
+#         utils.informal_log("Performing hyperparameter search on learning rate...", log_path)
+#         lrs = lr
+#         best_loss = np.inf
+#         best_lr = None
+#         best_classifier = None
+#         for lr in lrs:
+            
+#             classifier = MLPClassifier(
+#                 hidden_layer_sizes=(), 
+#                 learning_rate_init=lr,
+#                 max_iter=max_iter,
+#                 random_state=random_state)
+
+#             classifier.fit(train_features, train_labels)
+#             loss = classifier.best_loss_
+#             if loss < best_loss:
+#             # val = classifier.best_validation_score_
+#             # if val > best_val:
+#                 best_loss = loss
+#                 best_lr = lr
+#                 best_classifier = classifier
+            
+#         utils.informal_log("Best learning rate was {}".format(best_lr), log_path)
+#     else:
+#         best_classifier = MLPClassifier(
+#             hidden_layer_sizes=(),
+#             max_iter=max_iter,
+#             lr=lr,
+#             random_state=random_state
+#         )
+#     # Assert no hidden layers
+#     assert best_classifier.n_layers_ == 2
+
+#     return best_classifier
+
+# def MLP_trials(train_features,
+#                train_labels,
+#                test_features,
+#                word_vectors,
+#                n_trials,
+#                max_iter,
+#                lr=1e-3,
+#                random_state=None,
+#                random_state_seed=None,
+#                log_path=None):
+#     '''
+#     Run n_trials of fitting MLP classifier then testing on test samples.
+#     Return test_predictions : list[np.array(str)]
+#     '''
+#     test_predictionss = []
+#     for idx in range(n_trials):
+#         utils.informal_log("Trial {}/{}...".format(idx+1, n_trials), log_path)
+
+#         classifier = get_MLPClassifier(
+#             train_features=train_features,
+#             train_labels=train_labels,
+#             max_iter=max_iter,
+#             lr=lr,
+#             random_state=random_state,
+#             log_path=log_path
+#         )
+
+#         test_predictions = classify_samples(
+#             classifier=classifier,
+#             embeddable_samples=test_features,
+#             wv=word_vectors
+#         )
+#         test_predictionss.append(test_predictions)
+#     return test_predictionss
+        
+
+def set_params(classifier_mode,
+               classifier_settings):
+    '''
+    Given classifier mode and user defined settings, set parameters. If keys are missing, use defaults
+
+
+    '''
+    assert classifier_mode in baseline_utils.CLASSIFIER_DEFAULTS.keys()
+    defaults = baseline_utils.CLASSIFIER_DEFAULTS[classifier_mode]
+    settings = {}
+    for key in defaults.keys():
+        # if key == 'random_state_seed':
+        #     classifier_settings['random_state'] = np.random.RandomState(random_state_seed)
+        if key in classifier_settings:
+            settings[key] = classifier_settings[key]
+            if key == 'random_state_seed':
+                settings['random_state'] = np.random.RandomState(classifier_settings[key])
+                
+        else:
+            settings[key] = defaults[key]
+            if key == 'random_state_seed':
+                settings['random_state'] == np.random.RandomState(defaults[key])
+                
+    return settings
+
+def k_shot_classification(train_texts,
                        train_labels,
                        test_texts,
                        test_labels,
@@ -637,13 +730,21 @@ def KNN_classification(train_texts,
                        embedding_model='word2vec',
                        cache_path=None,
                        separate_words=False,
-                       # KNN default settings
-                       n_neighbors=5,
-                       weights='uniform',
-                       return_neighbors=False,
+                       # Classifier settings
+                       classifier_mode='knn',
+                       # default settings
+                       classifier_settings=baseline_utils.CLASSIFIER_DEFAULTS['knn'],
+                    #    n_neighbors=5,
+                    #    weights='uniform',
+                    #    return_neighbors=False,
                        save_dir=None,
+                       log_path=None,
                        debug=False):
+    '''
+    Returns list[list] of test predictions, outer list for each trial
+    '''
     
+
     # Get embeddable versions of training samples
     if word_vectors is None:
         utils.informal_log("Loading word vectors...")
@@ -659,9 +760,8 @@ def KNN_classification(train_texts,
         debug=debug)
     
     # Remove Nones
-    # print(len(embeddable_train_texts))
     embeddable_train_texts = [list(filter(lambda item: item is not None, embeddable_train_text)) for embeddable_train_text in embeddable_train_texts]
-    # print(len(embeddable_train_texts), len(train_labels))
+
     # Count # tags per class
     temp_train_df = pd.DataFrame({
         category_name: train_labels,
@@ -692,26 +792,43 @@ def KNN_classification(train_texts,
     # Remove Nones
     embeddable_samples = [list(filter(lambda item: item is not None, embeddable_sample)) for embeddable_sample in embeddable_samples]
 
-    # test_embeddings, test_embedding_labels, test_sample_idxs = make_embedding_label_pairs(
-    #     embeddable_texts=embeddable_samples,
-    #     labels=test_labels,
-    #     wv=word_vectors)
+    assert len(embeddable_samples) == len(test_labels), "Received {} test samples but {} test labels".format(len(embeddable_samples), len(test_labels))
 
-    # Fit KNN classifier
-    classifier = KNeighborsClassifier(
-        n_neighbors=n_neighbors,
-        weights=weights)
+    # Fit classifier
+    if classifier_mode == 'knn':
+        classifier = KNeighborsClassifier(
+            n_neighbors=classifier_settings['n_neighbors'],
+            weights=classifier_settings['weights'],
+            metric=classifier_settings['distance_metric'])
 
-    classifier.fit(
-        X=train_embeddings,
-        y=train_embedding_labels)
-    
-    test_predictions = classify_samples(
-        knn_classifier=classifier,
-        embeddable_samples=embeddable_samples,
-        wv=word_vectors)
+        classifier.fit(
+            X=train_embeddings,
+            y=train_embedding_labels)
+        
+        test_predictions = classify_samples(
+            classifier=classifier,
+            test_features=embeddable_samples,
+            wv=word_vectors)
+        
+        # Wrap test predictions in a list?
+        test_predictionss = [test_predictions]
+    elif classifier_mode == 'mlp':
+        # classifier = get_MLPClassifier(
+        #     train_features=train_embeddings,
+        #     train_labels=train_embedding_labels,
+        #     log_path=log_path,
+        #     **classifier_settings)  # Function fits the classifier
+        classify_fn = partial(classify_samples, wv=word_vectors)
+        test_predictionss = baseline_utils.MLP_trials(
+            train_features=train_embeddings,
+            train_labels=train_embedding_labels,
+            test_features=embeddable_samples,
+            # word_vectors=word_vectors,
+            classify_fn=classify_fn,
+            log_path=log_path,
+            **classifier_settings)
 
-    return test_predictions
+    return test_predictionss
 
 def k_shot_baseline(gpt_outputs_csv_path,
                     text_column='tags',
@@ -720,20 +837,34 @@ def k_shot_baseline(gpt_outputs_csv_path,
                     pretrained_corpus=None,
                     cache_path=None,
                     separate_words=False,
-                    # KNN parameters
-                    n_neighbors=5,
-                    weights='uniform',
-                    distance_metric='minkowski',
-                    return_neighbors=False,
+                    # Classifier settings
+                    classifier_mode='knn',
+                    classifier_settings=baseline_utils.CLASSIFIER_DEFAULTS['knn'],
+                    # n_neighbors=5,
+                    # weights='uniform',
+                    # distance_metric='minkowski',
+                    # return_neighbors=False,
+                    log_path=None,
                     debug=False):
 
-    params_string = '{}_neighbors-weights_{}-dist_{}'.format(
-        n_neighbors, weights, distance_metric
+    classifier_settings = set_params(
+        classifier_mode=classifier_mode,
+        classifier_settings=classifier_settings
     )
+
+    params_string = ''
+    for key, val in classifier_settings.items():
+        if key != 'random_state':
+            params_string += '{}_{}-'.format(key, val)
+
+    # Remove last '-'
+    params_string = params_string[:-1]
+
     save_dir = os.path.join(
         os.path.dirname(gpt_outputs_csv_path), 
         'k_shot_baseline', 
         embedding_model,
+        classifier_mode,
         params_string)
     
     if debug:
@@ -742,12 +873,16 @@ def k_shot_baseline(gpt_outputs_csv_path,
         save_dir = os.path.join(save_dir, 'separate_words')
         
     utils.ensure_dir(save_dir)
+    log_path = utils.make_log_path(save_dir)
 
-    category_name = re.search(r'category\d', gpt_outputs_csv_path).group()
-    print(category_name)
+    # log_dir = os.path.join(save_dir,)
+    # log_path = os.path.join(log_dir, '{}.txt'.format(datetime.now().strftime('%m%d%Y_%H%M%S')))
+
+
+    category_name = data_utils.get_class_name_column(gpt_outputs_csv_path)
 
     # Get training samples
-    train_csv_path = get_train_csv_path(gpt_outputs_csv_path)
+    train_csv_path = data_utils.get_train_csv_path(gpt_outputs_csv_path)
     train_df = utils.read_file(train_csv_path)
     train_df = train_df.fillna('')
     train_texts = train_df[text_column].to_list()
@@ -755,12 +890,18 @@ def k_shot_baseline(gpt_outputs_csv_path,
     
     # Get testing samples
     gpt_outputs_df = utils.read_file(gpt_outputs_csv_path)
+
+    if debug:
+        gpt_outputs_df = gpt_outputs_df[:10]
+
     sample_texts = gpt_outputs_df['description'].to_list()
 
     # Get true labels
     test_labels = gpt_outputs_df['real_label'].to_list()
+    # if debug: 
+    #     test_labels = test_labels[:10]
 
-    test_predictions = KNN_classification(
+    test_predictionss = k_shot_classification(
         train_texts=train_texts,
         train_labels=train_labels,
         test_texts=sample_texts,
@@ -771,25 +912,53 @@ def k_shot_baseline(gpt_outputs_csv_path,
         pretrained_corpus=pretrained_corpus,
         cache_path=cache_path,
         separate_words=separate_words,
-        # KNN default settings
-        n_neighbors=n_neighbors,
-        weights=weights,
-        return_neighbors=return_neighbors,
+        # Classifier settings
+        classifier_mode=classifier_mode,
+        classifier_settings=classifier_settings,
+        # n_neighbors=n_neighbors,
+        # weights=weights,
+        # return_neighbors=return_neighbors,
         save_dir=save_dir,
+        log_path=log_path,
         debug=debug)
-    
-    accuracy = metrics.accuracy_score(test_labels, test_predictions)
-    metrics_dict = {
-        'n_samples': len(test_predictions),
-        'accuracy': accuracy
-    }
 
-    # Add predictions to df
-    gpt_outputs_df['baseline_prediction'] = test_predictions
-    utils.write_file(gpt_outputs_df, os.path.join(save_dir, 'baseline_outputs.csv'), overwrite=True)
+    '''
+    if len test_predictions == 1: do code below
+    else:
+    accuracies = []
+    for test_prediction in test_predictions:
+        compute accuracy and add to list
+        report n_trials (len(test_predictions)), mean accuracy, std accuracy, n_samples (len(test_predictions[0]))
+    '''
+    if len(test_predictionss) == 1:
+        test_predictions = test_predictionss[0]
+        accuracy = metrics.accuracy_score(test_labels, test_predictions)
+        metrics_dict = {
+            'n_samples': len(test_predictions),
+            'accuracy': accuracy
+        }
+
+        # Add predictions to df
+        gpt_outputs_df['baseline_prediction'] = test_predictions
+        utils.write_file(gpt_outputs_df, os.path.join(save_dir, 'baseline_outputs.csv'), overwrite=True)
+    else:
+        accuracies = []
+        n_samples = len(test_predictionss[0])
+        for test_predictions in test_predictionss:
+            accuracy = metrics.accuracy_score(test_labels, test_predictions)
+            accuracies.append(accuracy)
+
+        metrics_dict = {
+            'n_samples': n_samples,
+            'n_trials': len(test_predictionss),
+            'mean_accuracy': np.mean(accuracies),
+            'std_accuracy': np.std(accuracies)
+        }
+
     
     utils.informal_log(metrics_dict)
-    utils.write_file(metrics_dict, os.path.join(save_dir, 'metrics.json'), overwrite=True)
+    metrics_save_path = os.path.join(save_dir, 'metrics.json')
+    utils.write_file(metrics_dict, metrics_save_path, overwrite=True)
     
 
 if __name__ == "__main__":
@@ -802,9 +971,24 @@ if __name__ == "__main__":
     baseline_mode = 'k-shot' # ['0-shot', 'k-shot']
     separate_words = True
     # K-shot parameters
+    classifier_mode = 'knn' # ['knn', 'mlp']
+    if classifier_mode == 'knn':
+        classifier_settings = {
+            'n_neighbors': 1, # args.n_neighbors,
+            'weights': 'distance',
+            'return_neighbors': False,
+            'distance_metric': 'minkowski'
+        }
+    elif classifier_mode == 'mlp':
+        classifier_settings = {
+            'max_iter': 3000,
+            'lr': [0.5, 0.1, 0.05, 0.01, 0.001],
+            'random_state_seed': 54879452,
+            'n_trials': 10
+        }
     # n_neighbors = 3
-    weights = 'distance' # ['uniform', 'distance']
-    return_neighbors = False
+    # weights = 'distance' # ['uniform', 'distance']
+    # return_neighbors = False
 
     # 0-shot parameters
     classification_mode = 'mean'
@@ -847,10 +1031,16 @@ if __name__ == "__main__":
                 debug=debug)
     else:
         gpt_output_dirs = [
-            'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/2_classes/class_col_category0/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',   
-            'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
-            'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
-            'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/'
+            # 3 shot True Labels
+            # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/2_classes/class_col_category0/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',   
+            # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
+            # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/',
+            # 'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/50_10_40/'
+            # 3 shot fake labels
+            'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/2_classes/class_col_category0/subset_all/prompt_none/fake_label_fake_gpt_0/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40/',
+            'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/fake_label_fake_gpt_0/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40/',
+            'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_fake_gpt_0/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40',
+            'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/fake_label_fake_gpt_0/mask_label_[OMIT]/gpt-4-32k/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40/'
         ]
         
         for idx, dir in enumerate(gpt_output_dirs):
@@ -864,7 +1054,9 @@ if __name__ == "__main__":
                 pretrained_corpus=pretrained_corpus,
                 cache_path=embeddable_samples_cache_path,
                 separate_words=separate_words,
-                n_neighbors=args.n_neighbors,
-                weights=weights,
-                return_neighbors=return_neighbors,
+                classifier_mode=classifier_mode,
+                classifier_settings=classifier_settings,
+                # n_neighbors=args.n_neighbors,
+                # weights=weights,
+                # return_neighbors=return_neighbors,
                 debug=debug)
