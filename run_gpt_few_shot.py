@@ -139,6 +139,8 @@ if __name__ == "__main__":
     assert args.gpt_model in GPT_DEPLOYMENTS[args.region], "Unrecognized model deployment, try one of {}".format(GPT_DEPLOYMENTS[args.region])
     if args.gpt_4v:
         assert args.gpt_model == 'gpt-4-vision-preview', "Cannot run vision capabilities if model != 'gpt-4-vision'"
+
+    flag_filtered_content = True
     # assert args.gpt_model in [
     #     'gpt-35-allison', 
     #     'gpt-35-instruct-allison', 
@@ -225,6 +227,7 @@ if __name__ == "__main__":
             save_frequency=save_frequency,
             n_test=n_test,
             seed=args.seed,
+            flag_filtered_content=flag_filtered_content,
             # GPT-4V
             gpt_4v=args.gpt_4v,
             high_image_res=args.high_image_res,
@@ -289,6 +292,7 @@ if __name__ == "__main__":
                     save_frequency=save_frequency,
                     n_test=n_test,
                     seed=args.seed,
+                    flag_filtered_content=flag_filtered_content,
                     # GPT-4V
                     gpt_4v=args.gpt_4v,
                     high_image_res=args.high_image_res,
