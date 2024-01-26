@@ -1,10 +1,30 @@
 import numpy as np
 import os, sys
 import pandas as pd
+from sklearn.neural_network import MLPClassifier
 
 sys.path.insert(0, 'src')
 from utils import utils
 
+CLASSIFIER_DEFAULTS = {
+    'knn': {
+        'n_neighbors': 5,
+        'weights': 'uniform',
+        'distance_metric': 'minkowski',
+        'return_neighbors': True
+    },
+    'mlp': {
+        'max_iter': 3000,
+        'lr': [0.5, 0.1, 0.05, 0.01, 0.001, 1e-4],
+        'random_state_seed': 54879452,
+        'n_trials': 10
+
+    }
+}
+
+'''
+Functions to supplement training samples
+'''
 def get_train_single_class(k_shot_train_df,
                       train_pool_df,
                       class_name_column,
@@ -98,3 +118,98 @@ def get_train_all_classes(k_shot_train_df,
 
     assert len(train_df) == len(class_list) * n_train - n_short
     return train_df, n_short
+
+'''
+MLP Classifier functions
+'''
+def get_MLPClassifier(train_features,
+                      train_labels,
+                      max_iter,
+                      lr=1e-3,
+                      random_state=None,
+                    #   random_state_seed=None,
+                      log_path=None):
+    '''
+    Given parameters to initialize and potentially find best LR, return the best classifier fit to the training data
+
+    Returns:
+        sklearn.neural_network.MLPClassifier
+    '''
+    # Get number of output nodes
+    class_list = list(sorted(list(set(train_labels))))
+    n_labels = len(class_list)
+    if type(lr) == list:
+        utils.informal_log("Performing hyperparameter search on learning rate...", log_path)
+        lrs = lr
+        best_loss = np.inf
+        best_lr = None
+        best_classifier = None
+        for lr in lrs:
+            
+            classifier = MLPClassifier(
+                hidden_layer_sizes=(), 
+                learning_rate_init=lr,
+                max_iter=max_iter,
+                random_state=random_state)
+
+            classifier.fit(train_features, train_labels)
+            loss = classifier.best_loss_
+            if loss < best_loss:
+            # val = classifier.best_validation_score_
+            # if val > best_val:
+                best_loss = loss
+                best_lr = lr
+                best_classifier = classifier
+            
+        utils.informal_log("Best learning rate was {}".format(best_lr), log_path)
+    else:
+        best_classifier = MLPClassifier(
+            hidden_layer_sizes=(),
+            max_iter=max_iter,
+            lr=lr,
+            random_state=random_state
+        )
+    # Assert no hidden layers
+    assert best_classifier.n_layers_ == 2
+
+    return best_classifier
+
+def MLP_trials(train_features,
+               train_labels,
+               test_features,
+            #    word_vectors,
+               classify_fn, # Function that takes in test features
+               n_trials,
+               max_iter,
+               lr=1e-3,
+               random_state=None,
+               random_state_seed=None,
+               log_path=None):
+    '''
+    Run n_trials of fitting MLP classifier then testing on test samples.
+    Return test_predictions : list[np.array(str)]
+    '''
+    test_predictionss = []
+    for idx in range(n_trials):
+        utils.informal_log("Trial {}/{}...".format(idx+1, n_trials), log_path)
+
+        classifier = get_MLPClassifier(
+            train_features=train_features,
+            train_labels=train_labels,
+            max_iter=max_iter,
+            lr=lr,
+            random_state=random_state,
+            log_path=log_path
+        )
+
+        # test_predictions = classify_samples(
+        #     classifier=classifier,
+        #     embeddable_samples=test_features,
+        #     wv=word_vectors
+        # )
+        test_predictions = classify_fn(
+            classifier=classifier,
+            test_features=test_features)
+        
+        test_predictionss.append(test_predictions)
+    return test_predictionss
