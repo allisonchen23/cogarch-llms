@@ -541,7 +541,7 @@ if __name__ == "__main__":
     drop_duplicates_subset = ['index', 'filename']
     
     # MLPClassifier Parameters
-    max_iter = 3000
+    max_iter = 5000
     lr = [0.5, 0.1, 0.05, 0.01, 0.001, 1e-4]
     random_state_seed = 54879452
     random_state = np.random.RandomState(random_state_seed)
@@ -582,6 +582,8 @@ if __name__ == "__main__":
         else:
             
             for n_train in n_train_per_class:
+                utils.informal_log("{}, n_train = {}".format(
+                    class_name_column, n_train))
                 trial_descriptions.append("{}, n_train = {}".format(
                     class_name_column, n_train))
                 

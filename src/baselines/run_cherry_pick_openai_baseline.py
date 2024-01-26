@@ -2,7 +2,7 @@ import argparse
 import os, sys
 import re
 
-import openai_baselines
+import baselines.sentence_embedding_baselines as sentence_embedding_baselines
 sys.path.insert(0, 'src')
 from utils import gpt_utils
 
@@ -68,7 +68,7 @@ if __name__ == "__main__":
         #         debug=debug)
         # elif baseline_mode == 'k-shot':
         try:
-            openai_baselines.cherry_pick_baseline(
+            sentence_embedding_baselines.cherry_pick_baseline(
                 gpt_outputs_csv_path=gpt_outputs_csv_path,
                 class_name_column=class_name_column,
                 # Cherry picking parameters
