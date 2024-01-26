@@ -50,6 +50,7 @@ class ImageNet(Dataset):
     '''
     def __init__(self, 
                  image_paths,
+                 labels=None,
                  transform=None):
         self.image_paths = image_paths
         
@@ -80,6 +81,8 @@ class ImageNet(Dataset):
         # Compose list into transforms
         self.transform = transforms.Compose(self.transform)
 
+        self.labels = labels
+
 
     def __len__(self):
         return len(self.image_paths)
@@ -88,7 +91,11 @@ class ImageNet(Dataset):
         img = Image.open(self.image_paths[index]).convert('RGB')
         if self.transform is not None:
             img = self.transform(img)
-        return img
+        if self.labels is None:
+            return img
+        else:
+            label = self.labels[index]
+            return img, label
 
 '''
 Functions for loading and running image model
