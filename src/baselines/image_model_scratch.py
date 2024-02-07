@@ -193,6 +193,7 @@ def train(n_classes=86,
 
     train_losses = []
     val_losses = []
+    train_accs = []
     val_accs = []
     best_acc = 0
     best_epoch = -1
@@ -204,9 +205,14 @@ def train(n_classes=86,
     for epoch_idx in range(n_epochs):
         utils.informal_log("Epoch {}/{}...".format(epoch_idx + 1, n_epochs), log_path)
         epoch_loss = 0
+        epoch_predictions = []
+        epoch_labels = []
         for images, labels in tqdm(train_dataloader):
             images = images.to(device)
             logits = model(images).cpu()
+            predictions = torch.argmax(logits, dim=1)
+            epoch_predictions.append(predictions)
+            epoch_labels.append(labels)
             # softmax = logits.softmax(dim=1)
             
             # print(labels.shape)
@@ -218,42 +224,48 @@ def train(n_classes=86,
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
+        epoch_predictions = torch.cat(epoch_predictions, dim=0)
+        epoch_labels = torch.cat(epoch_labels, dim=0)
+        train_acc = torch.sum(epoch_predictions == epoch_labels) / len(epoch_labels)
 
             
         train_losses.append(epoch_loss)
+        if train_val_split[1] > 0:
+            with torch.no_grad():
+                model.eval()
+                val_loss = 0
+                val_labels = []
+                val_predictions = []
+                for images, labels in val_dataloader:
+                    images = images.to(device)
+                    logits = model(images).cpu()
+                    # softmax = torch.softmax(logits, dim=1)
+                    predictions = torch.argmax(logits, dim=1)
+                    
+                    val_loss += loss_fn(logits, labels).item()
+                    val_labels.append(labels)
+                    val_predictions.append(predictions)
 
-        with torch.no_grad():
-            model.eval()
-            val_loss = 0
-            val_labels = []
-            val_predictions = []
-            for images, labels in val_dataloader:
-                images = images.to(device)
-                logits = model(images).cpu()
-                # softmax = torch.softmax(logits, dim=1)
-                predictions = torch.argmax(logits, dim=1)
-                
-                val_loss += loss_fn(logits, labels).item()
-                val_labels.append(labels)
-                val_predictions.append(predictions)
+                val_labels = torch.cat(val_labels, dim=0)
+                val_predictions = torch.cat(val_predictions, dim=0)
 
-            val_labels = torch.cat(val_labels, dim=0)
-            val_predictions = torch.cat(val_predictions, dim=0)
+                val_accuracy = torch.sum(val_labels ==  val_predictions) / len(val_labels)
+                val_losses.append(val_loss)
+                val_accs.append(val_accuracy)
 
-            val_accuracy = torch.sum(val_labels ==  val_predictions) / len(val_labels)
-            val_losses.append(val_loss)
-            val_accs.append(val_accuracy)
+                # Save best model
+                if val_accuracy > best_acc:
+                    best_acc = val_accuracy
+                    best_epoch = epoch_idx + 1
+                    torch.save(model.state_dict(), best_model_save_path)
+                    utils.informal_log("Saved best model to {}".format(best_model_save_path), log_path)
 
-            # Save best model
-            if val_accuracy > best_acc:
-                best_acc = val_accuracy
-                best_epoch = epoch_idx + 1
-                torch.save(model.state_dict(), best_model_save_path)
-                utils.informal_log("Saved best model to {}".format(best_model_save_path), log_path)
-
-        model.train()
-        utils.informal_log("Epoch Loss: {:.2f} \tValidation Loss: {:.2f} \tValidation Accuracy: {:.2f}".format(
-            epoch_loss, val_loss, val_accuracy), log_path)
+            model.train()
+            utils.informal_log("Train Loss: {:.2f} Train Acc: {:.2f} \tValidation Loss: {:.2f} \tValidation Accuracy: {:.2f}".format(
+                epoch_loss, train_acc, val_loss, val_accuracy), log_path)
+        else:
+            utils.informal_log("Epoch Loss: {:.2f}".format(
+                epoch_loss), log_path)
     
     last_model_save_path = os.path.join(model_dir, 'epoch_{}.pth'.format(n_epochs))
     torch.save(model.state_dict(), last_model_save_path)
@@ -264,7 +276,7 @@ def train(n_classes=86,
         'val_loss': val_losses,
         'val_acc': val_accs
     }
-    losses_save_path = os.path.join(save_dir, 'losses.json')
+    losses_save_path = os.path.join(save_dir, 'losses.pth')
     utils.write_file(losses_dict, losses_save_path, overwrite=True)
     
 if __name__ == "__main__":

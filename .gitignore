@@ -9,6 +9,7 @@ scratch.**
 saved/
 saved_val/
 slurm_logs*/
+temp/
 visualizations/
 
 # Byte-compiled / optimized / DLL files
