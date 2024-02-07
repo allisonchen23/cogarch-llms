@@ -80,19 +80,19 @@ def write_lists(texts, filepath):
                 text = str(text)
             o.write(text + '\n')
 
-def append_lists(filepath, paths):
-    '''
-    Stores line delimited paths into file
-    Arg(s):
-        filepath : str
-            path to file to save paths
-        paths : list[str]
-            paths to write into file
-    '''
+# def append_lists(filepath, paths):
+#     '''
+#     Stores line delimited paths into file
+#     Arg(s):
+#         filepath : str
+#             path to file to save paths
+#         paths : list[str]
+#             paths to write into file
+#     '''
 
-    with open(filepath, 'w+') as o:
-        for idx in range(len(paths)):
-            o.write(paths[idx] + '\n')
+#     with open(filepath, 'w+') as o:
+#         for idx in range(len(paths)):
+#             o.write(paths[idx] + '\n')
 
 def read_pickle(filepath):
     '''
@@ -159,23 +159,23 @@ def load_image(image_path, data_format='HWC', resize=None):
     else:
         raise ValueError("Unsupported data format {}".format(data_format))
 
-def get_image_id(path):
-    '''
-    Assume that the path is in the format of .../split/class_name/filename.png
+# def get_image_id(path):
+#     '''
+#     Assume that the path is in the format of .../split/class_name/filename.png
 
-    Arg(s):
-        path : str
-            path to image
+#     Arg(s):
+#         path : str
+#             path to image
 
-    Returns:
-        image_id : str
-            image id in format of classname-split-filename
-    '''
-    split = os.path.basename(os.path.dirname(os.path.dirname(path)))
-    class_name = os.path.basename(os.path.dirname(path))
-    file_name = os.path.basename(path).split(".")[0]
-    image_id = "{}-{}-{}".format(class_name, split, file_name)
-    return image_id
+#     Returns:
+#         image_id : str
+#             image id in format of classname-split-filename
+#     '''
+#     split = os.path.basename(os.path.dirname(os.path.dirname(path)))
+#     class_name = os.path.basename(os.path.dirname(path))
+#     file_name = os.path.basename(path).split(".")[0]
+#     image_id = "{}-{}-{}".format(class_name, split, file_name)
+#     return image_id
 
 def save_image(image, save_path):
     '''
@@ -204,13 +204,13 @@ def save_image(image, save_path):
     image = Image.fromarray(image)
     image.save(save_path)
 
-def save_torch(data, save_dir, name, overwrite=False):
-    ensure_dir(save_dir)
-    save_path = os.path.join(save_dir, '{}.pth'.format(name))
-    if not overwrite and os.path.exists(save_path):
-        print("File {} already exists and overwrite is False. Aborting".format(save_path))
-        return
-    torch.save(data, save_path)
+# def save_torch(data, save_dir, name, overwrite=False):
+#     ensure_dir(save_dir)
+#     save_path = os.path.join(save_dir, '{}.pth'.format(name))
+#     if not overwrite and os.path.exists(save_path):
+#         print("File {} already exists and overwrite is False. Aborting".format(save_path))
+#         return
+#     torch.save(data, save_path)
     
     
 def ensure_dir(dirname):
@@ -219,16 +219,16 @@ def ensure_dir(dirname):
         dirname.mkdir(parents=True, exist_ok=False)
 
 
-def get_common_dir_path(paths):
-    '''
-    Get longest common directory path from all the paths
-    '''
-    common_dir_path = paths[0]
-    for path in paths:
-        while common_dir_path not in path:
-            common_dir_path = os.path.dirname(common_dir_path)
+# def get_common_dir_path(paths):
+#     '''
+#     Get longest common directory path from all the paths
+#     '''
+#     common_dir_path = paths[0]
+#     for path in paths:
+#         while common_dir_path not in path:
+#             common_dir_path = os.path.dirname(common_dir_path)
 
-    return common_dir_path
+#     return common_dir_path
 
 def ensure_files(files):
     '''
@@ -261,10 +261,10 @@ def write_json(content, fname):
         json.dump(content, handle, indent=4, sort_keys=False)
 
 
-def inf_loop(data_loader):
-    ''' wrapper function for endless data loader. '''
-    for loader in repeat(data_loader):
-        yield from loader
+# def inf_loop(data_loader):
+#     ''' wrapper function for endless data loader. '''
+#     for loader in repeat(data_loader):
+#         yield from loader
 
 
 def copy_file(file_path, save_dir):
@@ -379,31 +379,31 @@ def informal_log(s, filepath=None, to_console=True, timestamp=True):
                 o.write(s + '\n')
 
 
-class MetricTracker:
-    def __init__(self, *keys, writer=None):
-        self.writer = writer
-        self._data = pd.DataFrame(index=keys, columns=['total', 'counts', 'average'])
-        self.reset()
+# class MetricTracker:
+#     def __init__(self, *keys, writer=None):
+#         self.writer = writer
+#         self._data = pd.DataFrame(index=keys, columns=['total', 'counts', 'average'])
+#         self.reset()
 
-    def reset(self):
-        for col in self._data.columns:
-            self._data[col].values[:] = 0
+#     def reset(self):
+#         for col in self._data.columns:
+#             self._data[col].values[:] = 0
 
-    def update(self, key, value, n=1):
-        if self.writer is not None:
-            self.writer.add_scalar(key, value)
-        try:
-            self._data.total[key] += value * n
-            self._data.counts[key] += n
-            self._data.average[key] = self._data.total[key] / self._data.counts[key]
-        except:
-            if 'mean' in key:
-                key = key.split('_mean')[0]
-            self._data.total[key] += value * n
-            self._data.counts[key] += n
-            self._data.average[key] = self._data.total[key] / self._data.counts[key]
-    def avg(self, key):
-        return self._data.average[key]
+#     def update(self, key, value, n=1):
+#         if self.writer is not None:
+#             self.writer.add_scalar(key, value)
+#         try:
+#             self._data.total[key] += value * n
+#             self._data.counts[key] += n
+#             self._data.average[key] = self._data.total[key] / self._data.counts[key]
+#         except:
+#             if 'mean' in key:
+#                 key = key.split('_mean')[0]
+#             self._data.total[key] += value * n
+#             self._data.counts[key] += n
+#             self._data.average[key] = self._data.total[key] / self._data.counts[key]
+#     def avg(self, key):
+#         return self._data.average[key]
 
-    def result(self):
-        return dict(self._data.average)
+#     def result(self):
+#         return dict(self._data.average)

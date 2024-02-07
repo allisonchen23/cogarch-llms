@@ -24,24 +24,24 @@ def get_class_names(df,
     else:
         return class_names
 
-def string_to_list(str,
-                   delim=', '):
-    '''
-    Given a string separated by delim, return list version with all lowercase and bookended whitespaces removed
+# def string_to_list(str,
+#                    delim=', '):
+#     '''
+#     Given a string separated by delim, return list version with all lowercase and bookended whitespaces removed
 
-    Arg(s):
-        str : string
-        delim: string
+#     Arg(s):
+#         str : string
+#         delim: string
 
-    Returns
-    '''
-    l = str.split(delim)
-    l = [s.lower().strip() for s in l]
-    return l
+#     Returns
+#     '''
+#     l = str.split(delim)
+#     l = [s.lower().strip() for s in l]
+#     return l
 
-def list_to_string(l,
-                   delim=', '):
-    return delim.join(l)
+# def list_to_string(l,
+#                    delim=', '):
+#     return delim.join(l)
 
 
 def split_csvs(csv_path,

@@ -1,3 +1,6 @@
+'''
+Functions for creating cache for image base64 encodings
+'''
 import os, sys
 from tqdm import tqdm
 
