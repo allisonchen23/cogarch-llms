@@ -11,20 +11,11 @@ GPT_DEPLOYMENTS = {
     'australia-east': [
         'gpt-35', 
         'gpt-35-turbo',
-        # 'gpt-35-turbo-16k', 
         'gpt-4', 
         'gpt-4-32k', 
-        # 'gpt-4-vision-preview'
         'gpt-4-1106-preview', # gpt-4-turbo
         'gpt-4-vision-preview'
     ],
-    # 'us-west': [
-    #     'gpt-4-vision',
-    #     'gpt-4-1106-preview' # gpt-4-turbo
-    # ],
-    # 'us-east': [
-    #     'gpt-4-1106-preview'
-    # ]
 
 }
 
@@ -76,15 +67,8 @@ if __name__ == "__main__":
         help="Name of column to pull class names. Default: 'class_name'")
     parser.add_argument('--class_subset_id', type=str, default=None, 
         help='Value of subset ID in the class_subset_dict_path')
-    # parser.add_argument('--class_subset_dict_path', type=str, default=None,
-    #     help='Path to dictionary mapping subset_ids to class_name_column to class names')
     parser.add_argument('--text_column', type=str, default='description',
         help="Name of column to pull text descriptions. Default: 'description'")
-    # parser.add_argument('--gpt_prompt_mode', type=str, default='multi_class',
-    #     help='Single or multi-class training prompts (default: multi)')
-    # parser.add_argument('--gpt_response_type', type=str, default='prediction',
-    #     help='GPT response type (either \'prediction\' or \'probability_array\')')
-    # parser.add_argument('--prompt_none', action='store_true', help="If set, prompt GPT to predict 'None' if unsure.")
     parser.add_argument('--gpt_model', type=str, default='gpt-35-allison',
         help="Name of GPT model. Choose from ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']")
     parser.add_argument('--region', type=str, default='australia-east', help='Region for GPT instance to use')
@@ -120,7 +104,6 @@ if __name__ == "__main__":
     gpt_prompt_mode = 'multi_class'
 
     # k-shot, batching, & randomness parameters
-    # k = 3
     assert args.k >= 0
     if args.n_test_batch is not None:
         assert type(args.n_test_batch) == int and args.n_test_batch > 0
@@ -129,9 +112,7 @@ if __name__ == "__main__":
     if args.random_sample_k_seed is None:
         args.random_sample_k_seed = args.seed
     shuffle_test_mode = 'seed'  # how to shuffle test data
-    # description_mode = 'combined'  # 'combined' or 'separate'
 
-    # assert args.prompt_none  # for now, always prompt none
     prompt_none = True
     # GPT API related parameters
     azure = True
@@ -141,24 +122,7 @@ if __name__ == "__main__":
         assert args.gpt_model == 'gpt-4-vision-preview', "Cannot run vision capabilities if model != 'gpt-4-vision'"
 
     flag_filtered_content = True
-    # assert args.gpt_model in [
-    #     'gpt-35-allison', 
-    #     'gpt-35-instruct-allison', 
-    #     'gpt-35-16k-allison',
-    #     'gpt-4', 
-    #     'gpt-4-32k',
-    #     # 'text-embedding-ada-002' # text embedding model
-    #     ]
-    
-    # sleep_buffer_dict = {
-    #     'gpt-35-16k-allison': 0.15,
-    #     'gpt-35-turbo': 0.1,
-    #     'gpt-35': 0.1,
-    #     'gpt-35-allison': 0.1,
-    #     'gpt-4': 0.5,
-    #     'gpt-4-32k': 0.6
-    # }
-    # sleep_buffer = sleep_buffer_dict[args.gpt_model]
+
     sleep_buffer = None
     temperature = 0
 
@@ -166,7 +130,6 @@ if __name__ == "__main__":
     log_frequency = 1
     save_frequency = 1
 
-    # seed = 0
 
     experiment_id = args.experiment_id
     if args.debug and args.n_test > 10:
@@ -211,10 +174,8 @@ if __name__ == "__main__":
             shuffle_class_list_seed=args.shuffle_class_list_seed,
             shuffle_tags_seed=args.shuffle_tags_seed,
             shuffle_train_seed=args.shuffle_train_seed,
-            # shuffle_test_mode=shuffle_test_mode,
             shuffle_test_seed=args.shuffle_test_seed,
             gpt_prompt_mode=gpt_prompt_mode,
-            # description_mode=description_mode,
             gpt_response_type=gpt_response_type,
             prompt_none=prompt_none,
             # GPT parameters
@@ -276,10 +237,8 @@ if __name__ == "__main__":
                     shuffle_class_list_seed=args.shuffle_class_list_seed,
                     shuffle_tags_seed=args.shuffle_tags_seed,
                     shuffle_train_seed=args.shuffle_train_seed,
-                    # shuffle_test_mode=shuffle_test_mode,
                     shuffle_test_seed=args.shuffle_test_seed,
                     gpt_prompt_mode=gpt_prompt_mode,
-                    # description_mode=description_mode,
                     gpt_response_type=gpt_response_type,
                     prompt_none=prompt_none,
                     # GPT parameters
