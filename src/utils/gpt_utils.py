@@ -12,8 +12,6 @@ import tiktoken
 sys.path.insert(0, 'src')
 from utils import utils, data_utils
 
-# openai.organization = os.environ['OPENAI_ORG_KEY']
-# openai.api_key = os.environ['OPENAI_API_KEY']
 START_TOKEN = '<|im_start|>'
 STOP_TOKEN = '<|im_end|>'
 AVAILABLE_REGIONS = ['us-east', 'australia-east', 'us-west']
@@ -32,17 +30,11 @@ def authenticate(azure=True,
             api_key=api_key,
             api_version=api_version
         )
-        # openai.api_type = 'azure'
-        # openai.api_base = open(api_base_path).read().strip()
-        # openai.api_version = "2023-03-15-preview"
-        # openai.api_key = open(api_key_path).read().strip()
     else:
         client = OpenAI(
             organization=os.environ['OPENAI_ORG_KEY'],
             api_key=os.environ['OPENAI_API_KEY']
         )
-        # openai.organization = os.environ['OPENAI_ORG_KEY']
-        # openai.api_key = os.environ['OPENAI_API_KEY']
     return client
 
 def get_token_length(string,
@@ -218,12 +210,9 @@ def build_messages_4v(contents,
 def submit_request(messages,
                    client,
                    model,
-                #    azure=True,
                    temperature=0,
                    top_p=1,
                    n_choices=1,
-                #    log_probs=False,
-                #    top_logprobs=None,
                    presence_penalty=0,
                    frequency_penalty=0,
                    max_tokens=None):
@@ -244,15 +233,6 @@ def submit_request(messages,
         presence_penalty : float
         frequency_penalty: float
     '''
-    # if 'gpt-35' in model:
-    #     log_probs = None
-
-    # if log_probs and top_logprobs is None:
-    #     top_logprobs = 5
-    # elif not log_probs and top_logprobs is not None:
-    #     top_logprobs = None
-
-    # if azure:
     if 'instruct' in model:
         response = client.chat.completions.create(
             model=model,
@@ -260,8 +240,6 @@ def submit_request(messages,
             temperature=temperature,
             top_p=top_p,
             n=n_choices,
-            # logprobs=log_probs,
-            # top_logprobs=top_logprobs,
             presence_penalty=presence_penalty,
             frequency_penalty=frequency_penalty,
             max_tokens=max_tokens)
@@ -272,20 +250,9 @@ def submit_request(messages,
             temperature=temperature,
             top_p=top_p,
             n=n_choices,
-            # logprobs=log_probs,
-            # top_logprobs=top_logprobs,
             presence_penalty=presence_penalty,
             frequency_penalty=frequency_penalty,
             max_tokens=max_tokens)
-    # else:
-    #     response = client.chat.completions.create(
-    #         model=model,
-    #         messages=messages,
-    #         temperature=temperature,
-    #         top_p=top_p,
-    #         n=n_choices,
-    #         presence_penalty=presence_penalty,
-    #         frequency_penalty=frequency_penalty)
     
     return response
 
@@ -293,12 +260,9 @@ def submit_request_multi_tries(n_attempts,
                                messages,
                                client,
                                model,
-                            #    azure=True,
                                temperature=0,
                                top_p=1,
                                n_choices=1,
-                            #    log_probs=False,
-                            #    top_logprobs=None,
                                presence_penalty=0,
                                frequency_penalty=0,
                                max_tokens=None,
@@ -325,12 +289,9 @@ def submit_request_multi_tries(n_attempts,
                 messages=messages,
                 model=model,
                 client=client,
-                # azure=azure,
                 temperature=temperature,
                 top_p=top_p,
                 n_choices=n_choices,
-                # log_probs=log_probs,
-                # top_logprobs=top_logprobs,
                 presence_penalty=presence_penalty,
                 frequency_penalty=frequency_penalty,
                 max_tokens=max_tokens)
@@ -399,7 +360,6 @@ def get_embedding(string,
         return embeddings[0]
     else:
         return embeddings
-    # return response.data[0].embedding
 
 def encode_image(image_path):
     '''
