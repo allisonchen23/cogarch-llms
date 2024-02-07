@@ -16,7 +16,7 @@ python run_gpt_few_shot.py \
 --use_val \
 --text_column tags \
 --gpt_model gpt-4 \
---experiment_id imagenet_captions/batching/ctr_i \
+--experiment_id imagenet_captions/batching/ \
 --n_test 250 \
 --class_name_column category2 \
 --shuffle_train_seed 0 \
