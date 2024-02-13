@@ -21,6 +21,8 @@ def read_file(filepath):
         return read_lists(filepath)
     elif filepath.endswith('.pth'):
         return torch.load(filepath)
+    elif filepath.endswith('.png') or filepath.endswith('.jpg'):
+        return load_image(filepath)
     else:
         raise ValueError("File type '.{}' not supported".format(filepath.split('.')[-1]))
         
@@ -36,6 +38,8 @@ def write_file(data, filepath, overwrite=False, quiet=False, save_index=False):
             write_lists(data, filepath)
         elif filepath.endswith('.pth'):
             torch.save(data, filepath)
+        elif filepath.endswith('.png') or filepath.endswith('.jpg'):
+            save_image(data, filepath)
         else:
             raise ValueError("File type '.{}' not supported".format(filepath.split('.')[-1]))
         if not quiet:

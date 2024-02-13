@@ -470,10 +470,10 @@ def process(pickle_outputs_path,
         metric_dict['n_content_filtered'] = n_filtered
 
     # Calculate contamination
-    if '[OMIT]' in pickle_outputs_path:
-        contamination_word = '[OMIT]'
-    else:
-        contamination_word = None
+    # if '[OMIT]' in pickle_outputs_path:
+    #     contamination_word = '[OMIT]'
+    # else:
+    contamination_word = None
     metric_dict.update(contamination_analysis(
         output_df=output_df,
         word=contamination_word,
@@ -495,9 +495,12 @@ def process(pickle_outputs_path,
         disp = metrics.ConfusionMatrixDisplay(
             cmat, 
             display_labels=cmat_labels)
-        if len(cmat_labels) > 20:
+        if len(cmat_labels) > 50:
             h = len(cmat_labels) * 4.8 / 20
             w = len(cmat_labels) * 6.4 / 20
+        elif len(cmat_labels) > 20:
+            h = len(cmat_labels) * 4.8 / 10
+            w = len(cmat_labels) * 6.4 / 10
         else:
             h = 4.8
             w = 6.4
@@ -522,7 +525,7 @@ def process(pickle_outputs_path,
 if __name__ == "__main__":
     data_dir = None 
     n_analyze = None
-    drop_content_filtered = True
+    drop_content_filtered = False
 
     pickle_outputs_paths = [
         # GPT-4 Unbatched
@@ -541,7 +544,7 @@ if __name__ == "__main__":
         # 'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4v_low_res/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40/',
         # 'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4v_low_res/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40'
 
-        'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_10/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4v_low_res/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40/gpt_outputs.pickle'
+        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_fake_gpt_0/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40/gpt_outputs.pickle'
     ]
     
 

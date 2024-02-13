@@ -1206,7 +1206,7 @@ def k_shot_gpt_prompting(csv_path,
             random_sample_k_mode
         ))
 
-    # Shuffle tags
+    # Shuffle tags in training and testing
     if shuffle_tags_seed is None:
         pass
     elif shuffle_tags_seed >= 0:
@@ -1322,7 +1322,7 @@ def k_shot_gpt_prompting(csv_path,
         rng.shuffle(test_idxs)
     test_df = test_df.loc[test_idxs]
 
-    # Drop omit_test_idxs from test_idxs. Only doing this after shuffling in order to maintain the test sample selection
+    # Drop omit_test_idxs from test_idxs. Only doing this after shuffling in order to maintain the test sample selection so that N=50 is a subset of N=100
     test_idxs = list(filter(lambda x: x not in omit_test_idxs, test_idxs))
     test_df = test_df.drop(omit_test_idxs, axis=0)
 
@@ -1567,7 +1567,7 @@ def k_shot_gpt_prompting(csv_path,
         # Stopping condition
         if counter >= n_test:
             break
-        
+
     # When finished, save again
     write_file(outputs_dictionary, outputs_save_path, overwrite=True)
     write_file(list(omit_test_idxs), omit_test_idxs_path, overwrite=True)

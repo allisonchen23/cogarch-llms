@@ -248,6 +248,7 @@ def get_word_variety(word):
     # Add plural form
     words.append(word.pluralize())
 
+
     # If label has multiple words, separate them out
     if '_' in word:
         # Add word with '_' replaced by ' '
@@ -265,7 +266,29 @@ def get_word_variety(word):
                 words.append(root.lemmatize())
                 words.append(root.pluralize())
     
+    # Only save unique words
+    words = list(set(words))
     return words
+
+def _check_compounds(words, tag_list):
+    '''
+    Check if any consecutive two words in the tag list make a word in words. If so, mark those idxs
+
+    Arg(s):
+        words : list[str]
+            Words to flag/omit
+        tag_list : list[str]
+            list of tags to check if they are contaminated
+    '''
+    contaminated_idxs = []
+
+    for idx in range(len(tag_list) - 1):
+        compound = tag_list[idx] + tag_list[idx + 1]
+        if compound in words:
+            contaminated_idxs.append(idx)
+            contaminated_idxs.append(idx+1)
+
+    return contaminated_idxs
 
 def mark_contaminated_tag(words, tag):
     '''
@@ -274,6 +297,7 @@ def mark_contaminated_tag(words, tag):
     Arg(s):
         words : list[str]
             result of getting label varieties from get_word_variety()
+            Words to omit
         tag : str
             one of the tags, delimeted by ' '
 
@@ -284,13 +308,16 @@ def mark_contaminated_tag(words, tag):
     '''
     # Process tag to replace underscores with spaces
     # tag = tag.replace('_', ' ')
-    tag = tag.split(' ')  # split tags by spaces
+    tag = tag.split(' ')  
 
     contaminated_idxs = _get_contaminated_idxs(
         words=words,
         sample=tag
     )
-
+    contaminated_idxs += _check_compounds(
+        words=words,
+        tag_list=tag
+    )
     return contaminated_idxs, tag
 
 def _replace_or_drop_word(word, description, mask_string, mode='replace'):
@@ -316,14 +343,15 @@ def _replace_or_drop_word(word, description, mask_string, mode='replace'):
         # For word in tag that are contaminated, replace with mask string, otherwise keep original word
         for idx, w in enumerate(desc_list):
             if idx in contaminated_idxs:
-                if mode == 'replace':
+                # If we are replacing and the previous word was not replaced as well, add the mask string
+                if mode == 'replace' and (len(clean_list) == 0 or clean_list[-1] != mask_string):
                     clean_list.append(mask_string)
                 else:
                     continue
             else:
                 clean_list.append(w)
 
-        # Check if we had to replace ALL the elements
+        # Check if we had to replace ALL the elements. If so, replace with just one mask_string
         if mode == 'replace':
             clean_list_unique = set(clean_list)
             if len(clean_list_unique) == 1 and clean_list[0] == mask_string:
