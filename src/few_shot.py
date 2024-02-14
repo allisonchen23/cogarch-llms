@@ -86,7 +86,7 @@ def get_k_samples(df,
 Functions for converting train and test DataFrames into GPT prompts
 '''
 
-def make_instructions(gpt_4v,
+def make_instructions(use_images,
                       k,
                       class_list,
                       train_samples_df,
@@ -99,7 +99,7 @@ def make_instructions(gpt_4v,
     n_classes = len(class_list)
 
     if k == 0:
-        if gpt_4v:
+        if use_images:
             instructions = 'You will be shown images from one of the following {} categories: {}. '.format(
                 n_classes, class_list)
             if n_test_batch is not None:
@@ -129,7 +129,7 @@ def make_instructions(gpt_4v,
         strings = []
         roles = []
         # Build instructions
-        if gpt_4v:
+        if use_images:
             instructions = 'You will be shown images and their correct class labels in one of the following {} categories: {}. '.format(
                 n_classes, class_list) 
             if n_test_batch is None:
@@ -162,7 +162,7 @@ def make_instructions(gpt_4v,
     
 def _make_multi_class_train_prompt(train_samples_df, 
                                    label_dictionary,
-                                   gpt_4v,
+                                   use_images,
                                    response_type,
                                    class_name_column,
                                    n_test_batch=None,
@@ -211,7 +211,7 @@ def _make_multi_class_train_prompt(train_samples_df,
         rng.shuffle(class_list)
 
     strings, roles = make_instructions(
-        gpt_4v=gpt_4v,
+        use_images=use_images,
         k=k,
         class_list=class_list,
         train_samples_df=train_samples_df,
@@ -229,7 +229,7 @@ def _make_multi_class_train_prompt(train_samples_df,
             '''
             Add each sample and label in training as separate texts
             '''
-            if gpt_4v:
+            if use_images:
                 for _, row in train_samples_df.iterrows():
                     filename = row['filename']
                     class_name = row[class_name_column]
@@ -255,7 +255,7 @@ def _make_multi_class_train_prompt(train_samples_df,
             '''
             Put all descriptions in one string and all labels in one string
             '''
-            if gpt_4v:
+            if use_images:
                 train_descriptions = [] # list[str]
                 train_labels_string = ''
                 for sample_count, (_, row) in enumerate(train_samples_df.iterrows()):
@@ -301,7 +301,7 @@ def _make_multi_class_test_prompts(train_strings,
                                    train_samples_df,
                                    test_samples_df,
                                    text_column,
-                                   gpt_4v,
+                                   use_images,
                                    n_test,
                                    n_test_batch,
                                    ):
@@ -313,7 +313,7 @@ def _make_multi_class_test_prompts(train_strings,
     if n_test_batch is None:
         for _, test_sample in test_samples_df.iterrows():
 
-            if gpt_4v:
+            if use_images:
                 filename = test_sample['filename']
                 test_prompt = train_strings + [[
                     'Image: ', filename
@@ -339,7 +339,7 @@ def _make_multi_class_test_prompts(train_strings,
             batch_rows = test_samples_df.iloc[start_idx:end_idx]
             # Get descriptions, prepend the testing number to the front in same format as training
 
-            if gpt_4v:
+            if use_images:
                 test_filenames = batch_rows['filename'].to_list()
                 test_string = []
                 for i, filename in enumerate(test_filenames):
@@ -367,7 +367,7 @@ def _make_multi_class_test_prompts(train_strings,
 
 def _make_multi_class_prompt(train_samples_df,
                              test_samples_df,
-                             gpt_4v,
+                             use_images,
                              label_dictionary,
                              class_name_column,
                              n_test,
@@ -385,7 +385,7 @@ def _make_multi_class_prompt(train_samples_df,
             DataFrame with all the samples used for training
         test_samples_df : pd.DataFrame
             DataFrame with test samples to evaluate LLM on
-        gpt_4v : bool
+        use_images : bool
             Whether or not we use GPT-4V with images
         class_name_column : str
             name of column with class names
@@ -401,7 +401,7 @@ def _make_multi_class_prompt(train_samples_df,
     train_strings, train_roles = _make_multi_class_train_prompt(
         train_samples_df, 
         label_dictionary=label_dictionary,
-        gpt_4v=gpt_4v,
+        use_images=use_images,
         response_type=response_type,
         class_name_column=class_name_column,
         n_test_batch=n_test_batch,
@@ -416,7 +416,7 @@ def _make_multi_class_prompt(train_samples_df,
         train_samples_df=train_samples_df,
         test_samples_df=test_samples_df,
         text_column=text_column,
-        gpt_4v=gpt_4v,
+        use_images=use_images,
         n_test=n_test,
         n_test_batch=n_test_batch)
 
@@ -425,7 +425,7 @@ def _make_multi_class_prompt(train_samples_df,
 def make_gpt_prompts(train_samples_df,
                      test_samples_df,
                      label_dictionary,
-                     gpt_4v,
+                     use_images,
                      prompt_mode,
                      class_name_column,
                      n_test,
@@ -450,7 +450,7 @@ def make_gpt_prompts(train_samples_df,
             Denotes if asking GPT for predicted class or a probability array. Only applicable for multi_class prompt_mode
 
     Returns:
-        test_prompts : list[list[str]] or list[list[list[str]]] if gpt_4v is True
+        test_prompts : list[list[str]] or list[list[list[str]]] if use_images is True
         test_roles : list[list[str]]
         test_sample_idxss : list[int]
         list :
@@ -464,7 +464,7 @@ def make_gpt_prompts(train_samples_df,
         test_prompts, test_roles, test_sample_idxss = _make_multi_class_prompt(
             train_samples_df,
             test_samples_df,
-            gpt_4v=gpt_4v,
+            use_images=use_images,
             label_dictionary=label_dictionary,
             class_name_column=class_name_column,
             n_test=n_test,
@@ -940,7 +940,7 @@ def k_shot_prompting(csv_path,
                          n_attempts=3,
                          flag_filtered_content=True,
                          # GPT-4V parameters
-                         gpt_4v=False,
+                         use_images=False,
                          high_image_res=False,
                          experiment_id='',
                          overwrite=False,
@@ -1067,10 +1067,11 @@ def k_shot_prompting(csv_path,
     # if no_gpt:
     #     experiment_id = os.path.join(experiment_id, 'no_gpt')
     
-    if gpt_4v:
-        model_str = 'gpt-4v_{}_res'.format('high' if high_image_res else 'low')
-    else:
-        model_str = gpt_model
+    model_str = gpt_model
+    if use_images:
+        model_str += '/use_images'
+        if 'gpt' in gpt_model:
+            model_str += '_{}_res'.format('high' if high_image_res else 'low')
 
     save_dir = os.path.join(
         'saved' if not use_val else 'saved_val',
@@ -1240,7 +1241,7 @@ def k_shot_prompting(csv_path,
     '''
     Load GPT-4V Encoding Caches
     '''
-    if gpt_4v:
+    if use_images:
         encoding_cache_dir = os.path.join(data_split_dir, 'base64_caches')
         ensure_dir(encoding_cache_dir)
         train_encoding_cache_path = os.path.join(encoding_cache_dir, 'train_cache.pickle')
@@ -1334,7 +1335,7 @@ def k_shot_prompting(csv_path,
     test_prompts, test_roles, test_sample_idxss = make_gpt_prompts(
         train_samples_df=k_shot_train_df,
         test_samples_df=test_df,
-        gpt_4v=gpt_4v,
+        use_images=use_images,
         label_dictionary=label_dictionary,
         class_name_column=class_name_column,
         n_test=n_test,
@@ -1395,7 +1396,7 @@ def k_shot_prompting(csv_path,
         sample_roles = test_roles[:10]  
 
         # Convert first 10 prompts -> messages
-        if gpt_4v:
+        if use_images:
             sample_messages = [gpt_utils.build_messages_4v(
                 contents=test_sample_prompt,
                 roles=test_role_list,
@@ -1437,7 +1438,7 @@ def k_shot_prompting(csv_path,
 
         # Convert prompt to message
         assert type(test_sample_prompt) == list
-        if gpt_4v:
+        if use_images:
             message = gpt_utils.build_messages_4v(
                 contents=test_sample_prompt,
                 roles=test_role_list,

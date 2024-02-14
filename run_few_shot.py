@@ -73,10 +73,10 @@ if __name__ == "__main__":
         help="Name of GPT model. Choose from ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']")
     parser.add_argument('--region', type=str, default='australia-east', help='Region for GPT instance to use')
     # GPT-4V
-    parser.add_argument('--gpt_4v', action='store_true', 
+    parser.add_argument('--use_images', action='store_true', 
         help='If set, utilize images')
     parser.add_argument('--high_image_res', action='store_true',
-        help='If set, utilize high image resolution. Only used if args.gpt_4v is True')
+        help='If set, utilize high image resolution. Only used if args.use_images is True')
     # Debugging related parameters
     parser.add_argument('--debug', action='store_true', help='If set, create debug directory')
     parser.add_argument('--no_gpt', action='store_true', help='If set, do not send OpenAI requests')
@@ -118,7 +118,7 @@ if __name__ == "__main__":
     azure = True
 
     assert args.gpt_model in GPT_DEPLOYMENTS[args.region], "Unrecognized model deployment, try one of {}".format(GPT_DEPLOYMENTS[args.region])
-    if args.gpt_4v:
+    if args.use_images:
         assert args.gpt_model == 'gpt-4-vision-preview', "Cannot run vision capabilities if model != 'gpt-4-vision'"
 
     flag_filtered_content = True
@@ -190,7 +190,7 @@ if __name__ == "__main__":
             seed=args.seed,
             flag_filtered_content=flag_filtered_content,
             # GPT-4V
-            gpt_4v=args.gpt_4v,
+            use_images=args.use_images,
             high_image_res=args.high_image_res,
             experiment_id=experiment_id,
             overwrite=args.overwrite,
@@ -253,7 +253,7 @@ if __name__ == "__main__":
                     seed=args.seed,
                     flag_filtered_content=flag_filtered_content,
                     # GPT-4V
-                    gpt_4v=args.gpt_4v,
+                    use_images=args.use_images,
                     high_image_res=args.high_image_res,
                     experiment_id=experiment_id,
                     overwrite=args.overwrite,
