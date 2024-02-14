@@ -17,19 +17,8 @@ sys.path.insert(0, 'src')
 from utils.utils import ensure_dir, list_to_dict, read_file, read_lists, informal_log, read_pickle, write_file
 from utils import gpt_utils
 from utils.data_utils import filter_n_tags, get_data_split_dir, get_data_split, get_image_path, mask_label_in_description
-
-# Constants
-FAKE_CLASS_GPT_PATH = os.path.join('data', 'fake_words_gpt.txt')
-FAKE_CLASS_CUSTOM_PATH = os.path.join('data', 'fake_words_custom.txt')
-TOKEN_LIMITS = {
-    'gpt-4': 20000,
-    'gpt-4-32k': 60000,
-    # 'gpt-35-allison': 49000,
-    'gpt-35-turbo': 49000,
-    # 'gpt-35-16k-allison': 240000,
-    'gpt-4-vision-preview': 10000,
-    'gpt-4-1106-preview': 80000
-}
+from constants import FAKE_CLASS_GPT_PATH, FAKE_CLASS_CUSTOM_PATH, TOKEN_LIMITS
+from prompt_maker import PromptEngineer
 
 
 '''
@@ -86,396 +75,396 @@ def get_k_samples(df,
 Functions for converting train and test DataFrames into GPT prompts
 '''
 
-def make_instructions(use_images,
-                      k,
-                      class_list,
-                      train_samples_df,
-                      class_name_column,
-                      label_dictionary,
-                      n_test_batch,
-                      response_type,
-                      do_mask_label_in_description,
-                      prompt_none):
-    n_classes = len(class_list)
+# def make_instructions(use_images,
+#                       k,
+#                       class_list,
+#                       train_samples_df,
+#                       class_name_column,
+#                       label_dictionary,
+#                       n_test_batch,
+#                       response_type,
+#                       do_mask_label_in_description,
+#                       prompt_none):
+#     n_classes = len(class_list)
 
-    if k == 0:
-        if use_images:
-            instructions = 'You will be shown images from one of the following {} categories: {}. '.format(
-                n_classes, class_list)
-            if n_test_batch is not None:
-                instructions += "When given new images, respond with the most probable class label for each image exactly as it appeared in the list above. Each image will be numbered and your response should be formatted by the image's number, followed by a colon and space, then your response. Answer in order of the images provided and separate responses by a new line. "
-            else:
-                instructions += "When given an image, respond with the most probable category label exactly as it appeared in the list above. "
-        else:
-            instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
-                n_classes, class_list)
-            if n_test_batch is not None:
-                instructions += "When given new descriptions, respond with the most probable class label for each description exactly as it appeared in the list above. Each description will be numbered and your response should be formatted by the description's number, followed by a colon and space, then your response. Answer in order of the descriptions provided and separate responses by a new line. "
-            else:
-                instructions += "When given a description, respond with the most probable category label exactly as it appeared in the list above. "
+#     if k == 0:
+#         if use_images:
+#             instructions = 'You will be shown images from one of the following {} categories: {}. '.format(
+#                 n_classes, class_list)
+#             if n_test_batch is not None:
+#                 instructions += "When given new images, respond with the most probable class label for each image exactly as it appeared in the list above. Each image will be numbered and your response should be formatted by the image's number, followed by a colon and space, then your response. Answer in order of the images provided and separate responses by a new line. "
+#             else:
+#                 instructions += "When given an image, respond with the most probable category label exactly as it appeared in the list above. "
+#         else:
+#             instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
+#                 n_classes, class_list)
+#             if n_test_batch is not None:
+#                 instructions += "When given new descriptions, respond with the most probable class label for each description exactly as it appeared in the list above. Each description will be numbered and your response should be formatted by the description's number, followed by a colon and space, then your response. Answer in order of the descriptions provided and separate responses by a new line. "
+#             else:
+#                 instructions += "When given a description, respond with the most probable category label exactly as it appeared in the list above. "
         
-        instructions += "If you are unsure, output the word 'None'."
+#         instructions += "If you are unsure, output the word 'None'."
         
-        strings = [instructions]
-        roles = ['system']
+#         strings = [instructions]
+#         roles = ['system']
     
-    elif k > 0:
-        # Assert same number of samples per class
-        for class_name in label_dictionary.keys():
-            n_rows = len(train_samples_df[train_samples_df[class_name_column] == class_name])
-            if n_rows != k:
-                raise AssertionError("Class {} has {} rows. Expected {}".format(class_name, n_rows, k))
+#     elif k > 0:
+#         # Assert same number of samples per class
+#         for class_name in label_dictionary.keys():
+#             n_rows = len(train_samples_df[train_samples_df[class_name_column] == class_name])
+#             if n_rows != k:
+#                 raise AssertionError("Class {} has {} rows. Expected {}".format(class_name, n_rows, k))
 
-        strings = []
-        roles = []
-        # Build instructions
-        if use_images:
-            instructions = 'You will be shown images and their correct class labels in one of the following {} categories: {}. '.format(
-                n_classes, class_list) 
-            if n_test_batch is None:
-                if response_type == 'prediction':
-                    instructions += 'When presented with a new image, predict the most probable category label exactly as it appeared in the list above. '
-                elif response_type == 'probability_array':
-                    raise ValueError("Response type {} no longer supported".format(response_type))
-            else:
-                instructions += "Images will be numbered and separated by new lines. When given a set of new images, respond with the most probable class label for each image, numbering the responses and separating them by a new line. Write the appropriate class label exactly how it appears in the list above. "
-        else:
-            instructions = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} categories: {}. '.format(
-                n_classes, class_list) 
-            if do_mask_label_in_description:
-                instructions += "Instances of the true class name in the description will be replaced with the word '[OMIT]'. "
-            if n_test_batch is None:
-                if response_type == 'prediction':
-                    instructions += 'When presented with a new image description, predict the most probable category label exactly as it appeared in the list above. '
-                elif response_type == 'probability_array':
-                    raise ValueError("Response type {} no longer supported".format(response_type))
-            else:
-                instructions += "Descriptions will be numbered and separated by new lines. When given a set of new descriptions, respond with the most probable class label for each description, numbering the responses and separating them by a new line. Write the appropriate class label exactly how it appears in the list above. "
+#         strings = []
+#         roles = []
+#         # Build instructions
+#         if use_images:
+#             instructions = 'You will be shown images and their correct class labels in one of the following {} categories: {}. '.format(
+#                 n_classes, class_list) 
+#             if n_test_batch is None:
+#                 if response_type == 'prediction':
+#                     instructions += 'When presented with a new image, predict the most probable category label exactly as it appeared in the list above. '
+#                 elif response_type == 'probability_array':
+#                     raise ValueError("Response type {} no longer supported".format(response_type))
+#             else:
+#                 instructions += "Images will be numbered and separated by new lines. When given a set of new images, respond with the most probable class label for each image, numbering the responses and separating them by a new line. Write the appropriate class label exactly how it appears in the list above. "
+#         else:
+#             instructions = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} categories: {}. '.format(
+#                 n_classes, class_list) 
+#             if do_mask_label_in_description:
+#                 instructions += "Instances of the true class name in the description will be replaced with the word '[OMIT]'. "
+#             if n_test_batch is None:
+#                 if response_type == 'prediction':
+#                     instructions += 'When presented with a new image description, predict the most probable category label exactly as it appeared in the list above. '
+#                 elif response_type == 'probability_array':
+#                     raise ValueError("Response type {} no longer supported".format(response_type))
+#             else:
+#                 instructions += "Descriptions will be numbered and separated by new lines. When given a set of new descriptions, respond with the most probable class label for each description, numbering the responses and separating them by a new line. Write the appropriate class label exactly how it appears in the list above. "
             
-        if prompt_none:
-            instructions += "If you are unsure, output the word 'None' in place of the category name."
-        # Append instructions
-        strings.append(instructions)
-        roles.append('system')
+#         if prompt_none:
+#             instructions += "If you are unsure, output the word 'None' in place of the category name."
+#         # Append instructions
+#         strings.append(instructions)
+#         roles.append('system')
 
-    return strings, roles
+#     return strings, roles
     
-def _make_multi_class_train_prompt(train_samples_df, 
-                                   label_dictionary,
-                                   use_images,
-                                   response_type,
-                                   class_name_column,
-                                   n_test_batch=None,
-                                   prompt_none=True,
-                                   text_column='description',
-                                   shuffle_class_list_seed=None,
-                                   do_mask_label_in_description=False):
-    '''
-    Given a DataFrame of k training samples for each class, craft a training prompt for LLM
+# def _make_multi_class_train_prompt(train_samples_df, 
+#                                    label_dictionary,
+#                                    use_images,
+#                                    response_type,
+#                                    class_name_column,
+#                                    n_test_batch=None,
+#                                    prompt_none=True,
+#                                    text_column='description',
+#                                    shuffle_class_list_seed=None,
+#                                    do_mask_label_in_description=False):
+#     '''
+#     Given a DataFrame of k training samples for each class, craft a training prompt for LLM
 
-    Arg(s):
-        train_samples_df : pd.DataFrame
-            training samples for each class
-        label_dictionary : dict[str : str]
-            mapping between true and masked label
-        response_type : str
-            'prediction' or 'probability_array' (latter not supported)
-        class_name_column : str
-            name of column containing class names
-        n_test_batch : int or None
-            batch size of testing samples
-        prompt_none : bool
-            whether to tell GPT to output 'None' if not sure
-        text_column : str
-            name of column to find text/tags
-        shuffle_class_list_seed : None or int
-            seed for shuffling order of classes presented. None means no shuffle, alpha order
-        do_mask_label_in_description : bool
-            whether or not to mask occurrences of the label in the description
+#     Arg(s):
+#         train_samples_df : pd.DataFrame
+#             training samples for each class
+#         label_dictionary : dict[str : str]
+#             mapping between true and masked label
+#         response_type : str
+#             'prediction' or 'probability_array' (latter not supported)
+#         class_name_column : str
+#             name of column containing class names
+#         n_test_batch : int or None
+#             batch size of testing samples
+#         prompt_none : bool
+#             whether to tell GPT to output 'None' if not sure
+#         text_column : str
+#             name of column to find text/tags
+#         shuffle_class_list_seed : None or int
+#             seed for shuffling order of classes presented. None means no shuffle, alpha order
+#         do_mask_label_in_description : bool
+#             whether or not to mask occurrences of the label in the description
 
-    Returns:
-        (strings, roles) : (list[str], list[str])
-            List of each texts and roles making up the training prompt
-    '''
-    n_classes = len(label_dictionary)
-    n_train_samples = len(train_samples_df)
-    k = n_train_samples / n_classes
+#     Returns:
+#         (strings, roles) : (list[str], list[str])
+#             List of each texts and roles making up the training prompt
+#     '''
+#     n_classes = len(label_dictionary)
+#     n_train_samples = len(train_samples_df)
+#     k = n_train_samples / n_classes
 
-    # Shuffle list of classes if desired
-    class_list = list(label_dictionary.values())
-    if type(shuffle_class_list_seed) == int:
-        if shuffle_class_list_seed < 0:
-            rng = np.random.RandomState(None)
-        else:
-            rng = np.random.RandomState(shuffle_class_list_seed)
-        rng.shuffle(class_list)
+#     # Shuffle list of classes if desired
+#     class_list = list(label_dictionary.values())
+#     if type(shuffle_class_list_seed) == int:
+#         if shuffle_class_list_seed < 0:
+#             rng = np.random.RandomState(None)
+#         else:
+#             rng = np.random.RandomState(shuffle_class_list_seed)
+#         rng.shuffle(class_list)
 
-    strings, roles = make_instructions(
-        use_images=use_images,
-        k=k,
-        class_list=class_list,
-        train_samples_df=train_samples_df,
-        class_name_column=class_name_column,
-        label_dictionary=label_dictionary,
-        n_test_batch=n_test_batch,
-        response_type=response_type,
-        do_mask_label_in_description=do_mask_label_in_description,
-        prompt_none=prompt_none
-    )
+#     strings, roles = make_instructions(
+#         use_images=use_images,
+#         k=k,
+#         class_list=class_list,
+#         train_samples_df=train_samples_df,
+#         class_name_column=class_name_column,
+#         label_dictionary=label_dictionary,
+#         n_test_batch=n_test_batch,
+#         response_type=response_type,
+#         do_mask_label_in_description=do_mask_label_in_description,
+#         prompt_none=prompt_none
+#     )
 
-    if k > 0:
-        # Add training samples (in order that they are in train_samples_df). If shuffling desired, done outside this function
-        if n_test_batch is None:
-            '''
-            Add each sample and label in training as separate texts
-            '''
-            if use_images:
-                for _, row in train_samples_df.iterrows():
-                    filename = row['filename']
-                    class_name = row[class_name_column]
-                    description = [
-                        'Image: ',
-                        filename
-                    ]
-                    strings.append(description)
-                    roles.append('user')
+#     if k > 0:
+#         # Add training samples (in order that they are in train_samples_df). If shuffling desired, done outside this function
+#         if n_test_batch is None:
+#             '''
+#             Add each sample and label in training as separate texts
+#             '''
+#             if use_images:
+#                 for _, row in train_samples_df.iterrows():
+#                     filename = row['filename']
+#                     class_name = row[class_name_column]
+#                     description = [
+#                         'Image: ',
+#                         filename
+#                     ]
+#                     strings.append(description)
+#                     roles.append('user')
 
-                    strings.append(label_dictionary[class_name])
-                    roles.append('assistant')
-            else:
-                for _, row in train_samples_df.iterrows():
-                    description = 'Description: {}'.format(row[text_column])
-                    class_name = row[class_name_column]
-                    strings.append(description)
-                    roles.append('user')
-                    # Add the (masked) class label
-                    strings.append(label_dictionary[class_name])
-                    roles.append('assistant')
-        else:
-            '''
-            Put all descriptions in one string and all labels in one string
-            '''
-            if use_images:
-                train_descriptions = [] # list[str]
-                train_labels_string = ''
-                for sample_count, (_, row) in enumerate(train_samples_df.iterrows()):
-                    filename = row['filename']
-                    description = [
-                        '{}: '.format(sample_count + 1),
-                        filename
-                    ]
-                    class_name = '{}: {}'.format(
-                        sample_count + 1,
-                        row[class_name_column])
+#                     strings.append(label_dictionary[class_name])
+#                     roles.append('assistant')
+#             else:
+#                 for _, row in train_samples_df.iterrows():
+#                     description = 'Description: {}'.format(row[text_column])
+#                     class_name = row[class_name_column]
+#                     strings.append(description)
+#                     roles.append('user')
+#                     # Add the (masked) class label
+#                     strings.append(label_dictionary[class_name])
+#                     roles.append('assistant')
+#         else:
+#             '''
+#             Put all descriptions in one string and all labels in one string
+#             '''
+#             if use_images:
+#                 train_descriptions = [] # list[str]
+#                 train_labels_string = ''
+#                 for sample_count, (_, row) in enumerate(train_samples_df.iterrows()):
+#                     filename = row['filename']
+#                     description = [
+#                         '{}: '.format(sample_count + 1),
+#                         filename
+#                     ]
+#                     class_name = '{}: {}'.format(
+#                         sample_count + 1,
+#                         row[class_name_column])
 
-                    train_descriptions += description
-                    train_labels_string += class_name 
-                    # If not the last sample, separate entries by new lines
-                    if sample_count < n_train_samples - 1:
-                        train_labels_string += '\n'
+#                     train_descriptions += description
+#                     train_labels_string += class_name 
+#                     # If not the last sample, separate entries by new lines
+#                     if sample_count < n_train_samples - 1:
+#                         train_labels_string += '\n'
 
-                strings += [train_descriptions, train_labels_string]
-                roles += ['user', 'assistant']
-            else:
-                train_descriptions_string = ''
-                train_labels_string = ''
-                for sample_count, (_, row) in enumerate(train_samples_df.iterrows()):
-                    description = '{}: {}'.format(sample_count + 1, row[text_column])
-                    class_name = '{}: {}'.format(
-                        sample_count + 1,
-                        row[class_name_column])
+#                 strings += [train_descriptions, train_labels_string]
+#                 roles += ['user', 'assistant']
+#             else:
+#                 train_descriptions_string = ''
+#                 train_labels_string = ''
+#                 for sample_count, (_, row) in enumerate(train_samples_df.iterrows()):
+#                     description = '{}: {}'.format(sample_count + 1, row[text_column])
+#                     class_name = '{}: {}'.format(
+#                         sample_count + 1,
+#                         row[class_name_column])
 
-                    train_descriptions_string += description
-                    train_labels_string += class_name 
-                    # If not the last sample, separate entries by new lines
-                    if sample_count < n_train_samples - 1:
-                        train_descriptions_string += '\n'
-                        train_labels_string += '\n'
-                strings += [train_descriptions_string, train_labels_string]
-                roles += ['user', 'assistant']
+#                     train_descriptions_string += description
+#                     train_labels_string += class_name 
+#                     # If not the last sample, separate entries by new lines
+#                     if sample_count < n_train_samples - 1:
+#                         train_descriptions_string += '\n'
+#                         train_labels_string += '\n'
+#                 strings += [train_descriptions_string, train_labels_string]
+#                 roles += ['user', 'assistant']
         
-    return strings, roles
+#     return strings, roles
     
-def _make_multi_class_test_prompts(train_strings, 
-                                   train_roles,
-                                   train_samples_df,
-                                   test_samples_df,
-                                   text_column,
-                                   use_images,
-                                   n_test,
-                                   n_test_batch,
-                                   ):
-    test_role = 'user'
+# def _make_multi_class_test_prompts(train_strings, 
+#                                    train_roles,
+#                                    train_samples_df,
+#                                    test_samples_df,
+#                                    text_column,
+#                                    use_images,
+#                                    n_test,
+#                                    n_test_batch,
+#                                    ):
+#     test_role = 'user'
 
-    test_prompts = []
-    test_roless = []
-    test_sample_idxss = []
-    if n_test_batch is None:
-        for _, test_sample in test_samples_df.iterrows():
+#     test_prompts = []
+#     test_roless = []
+#     test_sample_idxss = []
+#     if n_test_batch is None:
+#         for _, test_sample in test_samples_df.iterrows():
 
-            if use_images:
-                filename = test_sample['filename']
-                test_prompt = train_strings + [[
-                    'Image: ', filename
-                ]]
-            else:
-                test_prompt = train_strings + ['Description: {}'.format(test_sample[text_column])]
+#             if use_images:
+#                 filename = test_sample['filename']
+#                 test_prompt = train_strings + [[
+#                     'Image: ', filename
+#                 ]]
+#             else:
+#                 test_prompt = train_strings + ['Description: {}'.format(test_sample[text_column])]
             
-            test_roles = train_roles + [test_role]
-            # Append to list of prompts per test sample
-            test_prompts.append(test_prompt)
-            test_roless.append(test_roles)
-            test_sample_idxss.append(test_sample['index'])
-    else:
-        # Calculate number of batches
-        n_training = len(train_samples_df)
-        n_batches = n_test // n_test_batch
-        if n_test % n_test_batch != 0:
-            n_batches += 1
+#             test_roles = train_roles + [test_role]
+#             # Append to list of prompts per test sample
+#             test_prompts.append(test_prompt)
+#             test_roless.append(test_roles)
+#             test_sample_idxss.append(test_sample['index'])
+#     else:
+#         # Calculate number of batches
+#         n_training = len(train_samples_df)
+#         n_batches = n_test // n_test_batch
+#         if n_test % n_test_batch != 0:
+#             n_batches += 1
 
-        for batch_idx in range(n_batches):
-            start_idx = batch_idx * n_test_batch
-            end_idx = start_idx + n_test_batch
-            batch_rows = test_samples_df.iloc[start_idx:end_idx]
-            # Get descriptions, prepend the testing number to the front in same format as training
+#         for batch_idx in range(n_batches):
+#             start_idx = batch_idx * n_test_batch
+#             end_idx = start_idx + n_test_batch
+#             batch_rows = test_samples_df.iloc[start_idx:end_idx]
+#             # Get descriptions, prepend the testing number to the front in same format as training
 
-            if use_images:
-                test_filenames = batch_rows['filename'].to_list()
-                test_string = []
-                for i, filename in enumerate(test_filenames):
-                    test_string.append('{}: '.format(n_training + i + 1))
-                    test_string.append(filename)
-            else:
-                test_strings = batch_rows[text_column].to_list()
-                test_strings = ['{}: {}'.format(n_training + i + 1, string) for i, string in enumerate(test_strings)]
+#             if use_images:
+#                 test_filenames = batch_rows['filename'].to_list()
+#                 test_string = []
+#                 for i, filename in enumerate(test_filenames):
+#                     test_string.append('{}: '.format(n_training + i + 1))
+#                     test_string.append(filename)
+#             else:
+#                 test_strings = batch_rows[text_column].to_list()
+#                 test_strings = ['{}: {}'.format(n_training + i + 1, string) for i, string in enumerate(test_strings)]
 
-                # Concatenate using new lines
-                test_string = '\n'.join(test_strings)
+#                 # Concatenate using new lines
+#                 test_string = '\n'.join(test_strings)
             
-            batch_prompt = train_strings + [test_string]
-            test_prompts.append(batch_prompt)
+#             batch_prompt = train_strings + [test_string]
+#             test_prompts.append(batch_prompt)
 
-            # Get roles
-            batch_roles = train_roles + [test_role]
-            test_roless.append(batch_roles)
+#             # Get roles
+#             batch_roles = train_roles + [test_role]
+#             test_roless.append(batch_roles)
 
-            # Get sample idxs
-            batch_sample_idxs = batch_rows['index'].to_list()
-            test_sample_idxss.append(batch_sample_idxs)
-    return test_prompts, test_roless, test_sample_idxss
+#             # Get sample idxs
+#             batch_sample_idxs = batch_rows['index'].to_list()
+#             test_sample_idxss.append(batch_sample_idxs)
+#     return test_prompts, test_roless, test_sample_idxss
 
 
-def _make_multi_class_prompt(train_samples_df,
-                             test_samples_df,
-                             use_images,
-                             label_dictionary,
-                             class_name_column,
-                             n_test,
-                             n_test_batch=None,
-                             response_type='prediction',
-                             text_column='description',
-                             prompt_none=True,
-                             shuffle_class_list_seed=None,
-                             do_mask_label_in_description=False):
-    '''
-    Given training and test samples, return list of strings for prompts for each test sample
+# def _make_multi_class_prompt(train_samples_df,
+#                              test_samples_df,
+#                              use_images,
+#                              label_dictionary,
+#                              class_name_column,
+#                              n_test,
+#                              n_test_batch=None,
+#                              response_type='prediction',
+#                              text_column='description',
+#                              prompt_none=True,
+#                              shuffle_class_list_seed=None,
+#                              do_mask_label_in_description=False):
+#     '''
+#     Given training and test samples, return list of strings for prompts for each test sample
 
-    Arg(s):
-        train_samples_df : pd.DataFrame
-            DataFrame with all the samples used for training
-        test_samples_df : pd.DataFrame
-            DataFrame with test samples to evaluate LLM on
-        use_images : bool
-            Whether or not we use GPT-4V with images
-        class_name_column : str
-            name of column with class names
-        response_type : str
-            choose from 'prediction' or 'probability_array'
-        fake_label_mode : list[str]
-            If empty, use stored class labels
+#     Arg(s):
+#         train_samples_df : pd.DataFrame
+#             DataFrame with all the samples used for training
+#         test_samples_df : pd.DataFrame
+#             DataFrame with test samples to evaluate LLM on
+#         use_images : bool
+#             Whether or not we use GPT-4V with images
+#         class_name_column : str
+#             name of column with class names
+#         response_type : str
+#             choose from 'prediction' or 'probability_array'
+#         fake_label_mode : list[str]
+#             If empty, use stored class labels
 
-    Returns:
-        test_prompts, test_roless : list[list[str]], list[list[str]]
-            Outer lists correspond with each test sample, inner lists correspond with prompts for each test sample
-    '''
-    train_strings, train_roles = _make_multi_class_train_prompt(
-        train_samples_df, 
-        label_dictionary=label_dictionary,
-        use_images=use_images,
-        response_type=response_type,
-        class_name_column=class_name_column,
-        n_test_batch=n_test_batch,
-        text_column=text_column,
-        prompt_none=prompt_none,
-        shuffle_class_list_seed=shuffle_class_list_seed,
-        do_mask_label_in_description=do_mask_label_in_description)
+#     Returns:
+#         test_prompts, test_roless : list[list[str]], list[list[str]]
+#             Outer lists correspond with each test sample, inner lists correspond with prompts for each test sample
+#     '''
+#     train_strings, train_roles = _make_multi_class_train_prompt(
+#         train_samples_df, 
+#         label_dictionary=label_dictionary,
+#         use_images=use_images,
+#         response_type=response_type,
+#         class_name_column=class_name_column,
+#         n_test_batch=n_test_batch,
+#         text_column=text_column,
+#         prompt_none=prompt_none,
+#         shuffle_class_list_seed=shuffle_class_list_seed,
+#         do_mask_label_in_description=do_mask_label_in_description)
     
-    test_prompts, test_roless, test_sample_idxss = _make_multi_class_test_prompts(
-        train_strings=train_strings, 
-        train_roles=train_roles,
-        train_samples_df=train_samples_df,
-        test_samples_df=test_samples_df,
-        text_column=text_column,
-        use_images=use_images,
-        n_test=n_test,
-        n_test_batch=n_test_batch)
+#     test_prompts, test_roless, test_sample_idxss = _make_multi_class_test_prompts(
+#         train_strings=train_strings, 
+#         train_roles=train_roles,
+#         train_samples_df=train_samples_df,
+#         test_samples_df=test_samples_df,
+#         text_column=text_column,
+#         use_images=use_images,
+#         n_test=n_test,
+#         n_test_batch=n_test_batch)
 
-    return test_prompts, test_roless, test_sample_idxss
+#     return test_prompts, test_roless, test_sample_idxss
 
-def make_gpt_prompts(train_samples_df,
-                     test_samples_df,
-                     label_dictionary,
-                     use_images,
-                     prompt_mode,
-                     class_name_column,
-                     n_test,
-                     n_test_batch,
-                     response_type='prediction',
-                     text_column='description',
-                     shuffle_class_list_seed=None,
-                     prompt_none=True):
-    '''
-    Given all the train and test samples, return array of prompts or single prompt for each test sample.
+# def make_gpt_prompts(train_samples_df,
+#                      test_samples_df,
+#                      label_dictionary,
+#                      use_images,
+#                      prompt_mode,
+#                      class_name_column,
+#                      n_test,
+#                      n_test_batch,
+#                      response_type='prediction',
+#                      text_column='description',
+#                      shuffle_class_list_seed=None,
+#                      prompt_none=True):
+#     '''
+#     Given all the train and test samples, return array of prompts or single prompt for each test sample.
 
-    If prompt_mode == 'single_class', return array of prompts for each test sample, each corresponding with training samples for a single class
-    If prompt_mode == 'multi_class', return 1 prompt for each test sample, training samples are across all classes
+#     If prompt_mode == 'single_class', return array of prompts for each test sample, each corresponding with training samples for a single class
+#     If prompt_mode == 'multi_class', return 1 prompt for each test sample, training samples are across all classes
 
-    Arg(s):
-        train_samples_df : pd.DataFrame
-        test_samples_df : pd.DataFrame
-        class_name_column : str
-            name of column with class names
-        prompt_mode : str
-        response_type : str
-            Denotes if asking GPT for predicted class or a probability array. Only applicable for multi_class prompt_mode
+#     Arg(s):
+#         train_samples_df : pd.DataFrame
+#         test_samples_df : pd.DataFrame
+#         class_name_column : str
+#             name of column with class names
+#         prompt_mode : str
+#         response_type : str
+#             Denotes if asking GPT for predicted class or a probability array. Only applicable for multi_class prompt_mode
 
-    Returns:
-        test_prompts : list[list[str]] or list[list[list[str]]] if use_images is True
-        test_roles : list[list[str]]
-        test_sample_idxss : list[int]
-        list :
-            same length as test_samples_df
-    '''
-    assert prompt_mode in ['single_class', 'multi_class']
+#     Returns:
+#         test_prompts : list[list[str]] or list[list[list[str]]] if use_images is True
+#         test_roles : list[list[str]]
+#         test_sample_idxss : list[int]
+#         list :
+#             same length as test_samples_df
+#     '''
+#     assert prompt_mode in ['single_class', 'multi_class']
 
-    if prompt_mode == 'single_class':
-        raise ValueError('single_class prompts no longer supported')
-    elif prompt_mode == 'multi_class':
-        test_prompts, test_roles, test_sample_idxss = _make_multi_class_prompt(
-            train_samples_df,
-            test_samples_df,
-            use_images=use_images,
-            label_dictionary=label_dictionary,
-            class_name_column=class_name_column,
-            n_test=n_test,
-            n_test_batch=n_test_batch,
-            response_type=response_type,
-            text_column=text_column,
-            shuffle_class_list_seed=shuffle_class_list_seed,
-            prompt_none=prompt_none)
-        return test_prompts, test_roles, test_sample_idxss
-    else:
-        raise ValueError("Prompt mode {} not yet supported".format(prompt_mode))
+#     if prompt_mode == 'single_class':
+#         raise ValueError('single_class prompts no longer supported')
+#     elif prompt_mode == 'multi_class':
+#         test_prompts, test_roles, test_sample_idxss = _make_multi_class_prompt(
+#             train_samples_df,
+#             test_samples_df,
+#             use_images=use_images,
+#             label_dictionary=label_dictionary,
+#             class_name_column=class_name_column,
+#             n_test=n_test,
+#             n_test_batch=n_test_batch,
+#             response_type=response_type,
+#             text_column=text_column,
+#             shuffle_class_list_seed=shuffle_class_list_seed,
+#             prompt_none=prompt_none)
+#         return test_prompts, test_roles, test_sample_idxss
+#     else:
+#         raise ValueError("Prompt mode {} not yet supported".format(prompt_mode))
 
 def _get_labels(unique_class_names,
                 fake_label_mode,
@@ -1332,19 +1321,37 @@ def k_shot_prompting(csv_path,
     # TODO: verify we want to load if it exists
     test_prompts_save_path = os.path.join(save_dir, 'test_prompts.pickle')
 
-    test_prompts, test_roles, test_sample_idxss = make_gpt_prompts(
+    # test_prompts, test_roles, test_sample_idxss = make_gpt_prompts(
+    #     train_samples_df=k_shot_train_df,
+    #     test_samples_df=test_df,
+    #     use_images=use_images,
+    #     label_dictionary=label_dictionary,
+    #     class_name_column=class_name_column,
+    #     n_test=n_test,
+    #     n_test_batch=n_test_batch,
+    #     prompt_mode=gpt_prompt_mode,
+    #     response_type=gpt_response_type,
+    #     text_column=text_column,
+    #     shuffle_class_list_seed=shuffle_class_list_seed,
+    #     prompt_none=prompt_none)
+
+    prompt_engineer = PromptEngineer(
+        model_name=gpt_model,
+        use_images=use_images,
+        k=k,
+        shuffle_class_list_seed=shuffle_class_list_seed,
+        n_test=n_test,
+        n_test_batch=n_test_batch
+    )
+    
+    test_prompts, test_roles, test_sample_idxss = prompt_engineer.make_prompts(
+        label_dictionary=label_dictionary,
         train_samples_df=k_shot_train_df,
         test_samples_df=test_df,
-        use_images=use_images,
-        label_dictionary=label_dictionary,
         class_name_column=class_name_column,
-        n_test=n_test,
-        n_test_batch=n_test_batch,
-        prompt_mode=gpt_prompt_mode,
-        response_type=gpt_response_type,
         text_column=text_column,
-        shuffle_class_list_seed=shuffle_class_list_seed,
-        prompt_none=prompt_none)
+        do_mask_label_in_description=do_mask_label_in_description
+    )
     assert len(test_prompts) == len(test_roles)
     prompts = {
         'prompts': test_prompts,
@@ -1387,8 +1394,8 @@ def k_shot_prompting(csv_path,
     if n_test is None:
         n_test = len(test_prompts)
     
-    if debug and n_test > 10:
-        n_test = 10
+    if debug and n_test > 20:
+        n_test = 20
 
     # If sleep_buffer is None, calculate it automatically based on limits and token lengths of first 5 prompts
     if sleep_buffer is None or sleep_buffer < 0:

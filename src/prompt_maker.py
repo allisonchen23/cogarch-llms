@@ -1,6 +1,6 @@
 import numpy as np
 import os, sys
-from few_shot import TOKEN_LIMITS
+from constants import TOKEN_LIMITS
 
 class PromptEngineer():
     def __init__(self, 
@@ -8,19 +8,20 @@ class PromptEngineer():
                  use_images,
                  # Training data related
                  k,
+                 shuffle_class_list_seed,
                  # Test data related
                  n_test,
                  n_test_batch):
         self.model_name = model_name
         self.use_images = use_images
         self.k = k
+        self.shuffle_class_list_seed = shuffle_class_list_seed
         self.n_test = n_test
         self.n_test_batch = n_test_batch
+
         assert model_name in TOKEN_LIMITS.keys()
-        # if 'gpt' in self.model_name:
 
     def _make_instructions_text(self,
-                                # k,
                                 n_classes,
                                 class_list,
                                 label_dictionary,
@@ -236,7 +237,7 @@ class PromptEngineer():
                     # class_list,
                     # n_test_batch,
                     label_dictionary,
-                    shuffle_class_list_seed,
+                    # shuffle_class_list_seed,
                     train_samples_df,
                     test_samples_df,
                     class_name_column,
@@ -245,11 +246,11 @@ class PromptEngineer():
         
         n_classes = len(label_dictionary)
         class_list = list(label_dictionary.values())
-        if type(shuffle_class_list_seed) == int:
-            if shuffle_class_list_seed < 0:
+        if type(self.shuffle_class_list_seed) == int:
+            if self.shuffle_class_list_seed < 0:
                 rng = np.random.RandomState(None)
             else:
-                rng = np.random.RandomState(shuffle_class_list_seed)
+                rng = np.random.RandomState(self.shuffle_class_list_seed)
             rng.shuffle(class_list)
 
         instructions_text = self._make_instructions_text(
