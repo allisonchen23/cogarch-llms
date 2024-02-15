@@ -10,5 +10,17 @@ TOKEN_LIMITS = {
     'gpt-35-turbo': 49000,
     # 'gpt-35-16k-allison': 240000,
     'gpt-4-vision-preview': 10000,
-    'gpt-4-1106-preview': 80000
+    'gpt-4-1106-preview': 80000,
+    'lmsys/vicuna-7b-v1.5': None
+}
+
+FAMILY_MAP = {
+    'gpt-4': 'gpt',
+    'gpt-4-32k':'gpt',
+    # 'gpt-35-allison': 49000,
+    'gpt-35-turbo': 'gpt',
+    # 'gpt-35-16k-allison': 240000,
+    'gpt-4-vision-preview': 'gpt',
+    'gpt-4-1106-preview': 'gpt',
+    'lmsys/vicuna-7b-v1.5': 'llama'
 }

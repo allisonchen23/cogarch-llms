@@ -17,8 +17,9 @@ sys.path.insert(0, 'src')
 from utils.utils import ensure_dir, list_to_dict, read_file, read_lists, informal_log, read_pickle, write_file
 from utils import gpt_utils
 from utils.data_utils import filter_n_tags, get_data_split_dir, get_data_split, get_image_path, mask_label_in_description
-from constants import FAKE_CLASS_GPT_PATH, FAKE_CLASS_CUSTOM_PATH, TOKEN_LIMITS
+from constants import FAKE_CLASS_GPT_PATH, FAKE_CLASS_CUSTOM_PATH, TOKEN_LIMITS, FAMILY_MAP
 from prompt_maker import PromptEngineer
+from prompter import Prompter
 
 
 '''
@@ -587,7 +588,7 @@ def calculate_sleep_buffer(sample_messages,
 
 def run_single_sample(test_sample_prompt,
                       message,
-                      test_role_list,
+                    #   test_role_list,
                       test_description,
                       sample_idx,
                       test_df,
@@ -694,7 +695,6 @@ def extract_batched_predictions(response_string,
 
     Arg(s):
         response : openai.ChatCompletion
-        gpt_model : str
         prompt : list[str]
 
     Returns:
@@ -885,56 +885,56 @@ def run_batched_samples(test_sample_prompt,
     
     return outputs_dictionary, omit_idxs, response_string
 
-def k_shot_prompting(csv_path,
-                         split_percents,
-                         use_val,
-                         class_name_column,
-                         class_name_extraction_fn,
-                         class_subset,
-                         text_column,
-                         k,
-                         n_test_batch,
-                         # minimum tag filtering
-                         min_n_tags,
-                         subset_n_tags,
-                         subset_n_tags_seed,
-                         # Random sampling training samples
-                         random_sample_k_mode,
-                         random_sample_k_seed,
-                         dataset_id,
-                         gpt_prompt_mode,
-                         gpt_response_type,
-                         prompt_none,
-                         # Fake labels and masking strings
-                         do_mask_label_in_description,
-                         mask_string,
-                         fake_label_mode,
-                         fake_label_seed,
-                         # Seeds for shuffling (None means no shuffle)
-                         shuffle_class_list_seed,
-                         shuffle_tags_seed,
-                         shuffle_train_seed,
-                        #  shuffle_test_mode,
-                         shuffle_test_seed,
-                         # GPT parameters
-                         azure,
-                         region,
-                         gpt_model,
-                         sleep_buffer,
-                         temperature,
-                         log_frequency,
-                         save_frequency,
-                         n_test=None,
-                         seed=0,
-                         n_attempts=3,
-                         flag_filtered_content=True,
-                         # GPT-4V parameters
-                         use_images=False,
-                         high_image_res=False,
-                         experiment_id='',
-                         overwrite=False,
-                         debug=False,
-                         no_gpt=False):
+def k_shot_prompting(model_name,
+                     csv_path,
+                     split_percents,
+                     use_val,
+                     class_name_column,
+                     class_name_extraction_fn,
+                     class_subset,
+                     text_column,
+                     k,
+                     n_test_batch,
+                     # minimum tag filtering
+                     min_n_tags,
+                     subset_n_tags,
+                     subset_n_tags_seed,
+                     # Random sampling training samples
+                     random_sample_k_mode,
+                     random_sample_k_seed,
+                     dataset_id,
+                     gpt_prompt_mode,
+                     gpt_response_type,
+                     prompt_none,
+                     # Fake labels and masking strings
+                     do_mask_label_in_description,
+                     mask_string,
+                     fake_label_mode,
+                     fake_label_seed,
+                     # Seeds for shuffling (None means no shuffle)
+                     shuffle_class_list_seed,
+                     shuffle_tags_seed,
+                     shuffle_train_seed,
+                     #  shuffle_test_mode,
+                     shuffle_test_seed,
+                     # GPT parameters
+                     azure,
+                     region,
+                     sleep_buffer,
+                     temperature,
+                     log_frequency,
+                     save_frequency,
+                     n_test=None,
+                     seed=0,
+                     n_attempts=3,
+                     flag_filtered_content=True,
+                     # GPT-4V parameters
+                     use_images=False,
+                     high_image_res=False,
+                     experiment_id='',
+                     overwrite=False,
+                     debug=False,
+                     no_gpt=False):
     '''
     Arg(s):
         csv_path : str
@@ -966,7 +966,7 @@ def k_shot_prompting(csv_path,
         #     'combined' or 'separate'. Whether the descriptions are single captions or combined for a single stimulus
         gpt_response_type : str
             Type of response to get if multi_class gpt_prompt_mode. Choose from 'prediction' and 'probability_array'
-        gpt_model : str
+        model_name : str
             model type
         sleep_buffer : int
             number of second between each GPT request (to avoid rate limit errors)
@@ -1056,10 +1056,12 @@ def k_shot_prompting(csv_path,
     # if no_gpt:
     #     experiment_id = os.path.join(experiment_id, 'no_gpt')
     
-    model_str = gpt_model
+    assert model_name in FAMILY_MAP.keys(), "Model {} not yet supported".format(model_name)
+    family_name = FAMILY_MAP[model_name]
+    model_str = os.path.join(family_name, model_name.replace('/', '-'))
     if use_images:
         model_str += '/use_images'
-        if 'gpt' in gpt_model:
+        if 'gpt' in model_name:
             model_str += '_{}_res'.format('high' if high_image_res else 'low')
 
     save_dir = os.path.join(
@@ -1230,7 +1232,7 @@ def k_shot_prompting(csv_path,
     '''
     Load GPT-4V Encoding Caches
     '''
-    if use_images:
+    if use_images and 'gpt-4v' in model_name:
         encoding_cache_dir = os.path.join(data_split_dir, 'base64_caches')
         ensure_dir(encoding_cache_dir)
         train_encoding_cache_path = os.path.join(encoding_cache_dir, 'train_cache.pickle')
@@ -1336,7 +1338,7 @@ def k_shot_prompting(csv_path,
     #     prompt_none=prompt_none)
 
     prompt_engineer = PromptEngineer(
-        model_name=gpt_model,
+        model_name=model_name,
         use_images=use_images,
         k=k,
         shuffle_class_list_seed=shuffle_class_list_seed,
@@ -1352,23 +1354,39 @@ def k_shot_prompting(csv_path,
         text_column=text_column,
         do_mask_label_in_description=do_mask_label_in_description
     )
-    assert len(test_prompts) == len(test_roles)
-    prompts = {
-        'prompts': test_prompts,
-        'roles': test_roles,
-        'sample_idxs': test_sample_idxss
-    }
-    write_file(prompts, test_prompts_save_path, overwrite=True)
-    informal_log("Created and saved test prompts to {}".format(test_prompts_save_path), log_path)
-    sample_prompt = {
-        'prompt': test_prompts[0],
-        'roles': test_roles[0]
-    }
-    sample_test_prompt_path = os.path.join(save_dir, 'sample_test_prompt.json')
-    write_file(sample_prompt, sample_test_prompt_path, overwrite=True)
+
+    # Save prompts and sample prompt
+    if test_roles is not None:
+        assert len(test_prompts) == len(test_roles)
+        prompts = {
+            'prompts': test_prompts,
+            'roles': test_roles,
+            'sample_idxs': test_sample_idxss
+        }
+        write_file(prompts, test_prompts_save_path, overwrite=True)
+        informal_log("Created and saved test prompts to {}".format(test_prompts_save_path), log_path)
+        sample_prompt = {
+            'prompt': test_prompts[0],
+            'roles': test_roles[0]
+        }
+        sample_test_prompt_path = os.path.join(save_dir, 'sample_test_prompt.json')
+        write_file(sample_prompt, sample_test_prompt_path, overwrite=True)
+    else:
+        assert len(test_prompts) == len(test_sample_idxss)
+        prompts = {
+            'prompts': test_prompts,
+            'sample_idxs': test_sample_idxss
+        }
+        write_file(prompts, test_prompts_save_path, overwrite=True)
+        informal_log("Created and saved test prompts to {}".format(test_prompts_save_path), log_path)
+        sample_prompt = {
+            'prompt': test_prompts[0],
+        }
+        sample_test_prompt_path = os.path.join(save_dir, 'sample_test_prompt.json')
+        write_file(sample_prompt, sample_test_prompt_path, overwrite=True)
     
     # Get max number of tokens for response
-    if gpt_model == 'gpt-4-vision-preview':
+    if model_name == 'gpt-4-vision-preview':
         if n_test_batch is None:
             max_tokens_response = 10
         else:
@@ -1398,7 +1416,7 @@ def k_shot_prompting(csv_path,
         n_test = 20
 
     # If sleep_buffer is None, calculate it automatically based on limits and token lengths of first 5 prompts
-    if sleep_buffer is None or sleep_buffer < 0:
+    if family_name == 'gpt' and (sleep_buffer is None or sleep_buffer < 0):
         sample_prompts = test_prompts[:10] 
         sample_roles = test_roles[:10]  
 
@@ -1414,100 +1432,149 @@ def k_shot_prompting(csv_path,
             sample_messages = [gpt_utils.build_messages(
                 strings=test_sample_prompt,
                 roles=test_role_list,
-                gpt_model=gpt_model)
+                gpt_model=model_name)
                 for test_sample_prompt, test_role_list in zip(sample_prompts, sample_roles)]
         
         sleep_buffer = calculate_sleep_buffer(
             sample_messages=sample_messages,
-            model=gpt_model,
-            max_tokens_per_min=TOKEN_LIMITS[gpt_model],
+            model=model_name,
+            max_tokens_per_min=TOKEN_LIMITS[model_name],
             high_image_res=high_image_res
         )
         informal_log("Calculated sleep buffer: {}".format(sleep_buffer), log_path)
+    elif family_name == 'llama':  # LLaMA is local-doesn't need sleep buffer
+        sleep_buffer = None
 
+    if n_test_batch is not None:
+        # raw_responses = []
+        raw_responses_save_path = os.path.join(save_dir, 'raw_responses.pickle')
+        if os.path.exists(raw_responses_save_path):
+            raw_responses = read_file(raw_responses_save_path)
+        else:
+            raw_responses = []
+
+    # Set up prompter
+    model_prompter = Prompter(
+        model_name=model_name,
+        n_test=n_test,
+        n_test_batch=n_test_batch,
+        class_name_column=class_name_column,
+        class_subset=class_subset,
+        use_images=use_images,
+        max_tokens_response=max_tokens_response,
+        # Store outputs
+        raw_responses=raw_responses,
+        outputs_dictionary=outputs_dictionary,
+        save_dir=save_dir,
+        log_path=log_path,
+        log_frequency=log_frequency
+    )
     # Authenticate API key
-    openai_client = gpt_utils.authenticate(
-        azure=azure,
-        region=region)
-
+    # openai_client = gpt_utils.authenticate(
+    #     azure=azure,
+    #     region=region)
+    if family_name == 'gpt':
+        openai_client = model_prompter.gpt_authenticate(
+            azure=azure,
+            region=region
+        )
     counter = n_tested  # keep track of number of samples tested
     prompt_sizes = []
-    # for trial_idx, sample_idx in enumerate(test_idxs):  # stopping condition at bottom of loop
-    if n_test_batch is not None:
-        raw_responses = []
-        raw_responses_save_path = os.path.join(save_dir, 'raw_responses.pickle')
 
     for step_idx in range(len(test_prompts)):
         test_sample_prompt = test_prompts[step_idx]
         test_role_list = test_roles[step_idx]
 
         sample_idx = test_sample_idxss[step_idx]  # if n_test_batch is None, this is an int. Otherwise list[int]
-
-        # Convert prompt to message
-        assert type(test_sample_prompt) == list
-        if use_images:
-            message = gpt_utils.build_messages_4v(
-                contents=test_sample_prompt,
-                roles=test_role_list,
-                high_image_res=high_image_res,
-                encoding_cache=base64_encoding_cache
-            )
-        else:
-            message = gpt_utils.build_messages(
-                strings=test_sample_prompt,
-                roles=test_role_list,
-                gpt_model=gpt_model)
-        
-        if step_idx == 0:
-            sample_message_save_path = os.path.join(save_dir, 'sample_test_payload.json')
-            write_file(message, sample_message_save_path)
-
-        # Calculate prompt size
-        prompt_size = gpt_utils.count_messages_token(
-            message=message,
-            model=gpt_model,
-            high_image_res=high_image_res
-        )
-        prompt_sizes.append(prompt_size)
-
         if n_test_batch is None:
             test_description = test_df[text_column].iloc[step_idx]
-            if (sample_idx, test_description) in outputs_dictionary:
-                informal_log("Sample {} ({}/{}) already tested".format(
-                    sample_idx, counter + 1, n_test), log_path)
-                # counter += 1 already counted for by using n_tested
-                continue
-            
-            sample_output_dictionary, sample_omit_idxs = run_single_sample(
+            true_test_label = test_df[class_name_column].iloc[step_idx]
+
+            omit_idxs = model_prompter.prompt_single_sample(
+                step_idx=step_idx,
+                sample_idx=sample_idx,
+                # Building message related
                 test_sample_prompt=test_sample_prompt,
-                message=message,
                 test_role_list=test_role_list,
                 test_description=test_description,
-                sample_idx=sample_idx,
-                test_df=test_df,
-                step_idx=step_idx,
-                counter=counter,
-                n_test=n_test,
+                high_image_res=high_image_res,
+                base64_encoding_cache=base64_encoding_cache,
                 # Label related
-                class_name_column=class_name_column,
+                true_test_label=true_test_label,
                 label_dictionary=label_dictionary,
+                # Subset related
                 class_subset=class_subset,
-                gpt_prompt_mode=gpt_prompt_mode,
-                gpt_response_type=gpt_response_type,
-                # OpenAI Parameters
+                # OpenAI params
                 no_gpt=no_gpt,
-                gpt_model=gpt_model,
                 n_attempts=n_attempts,
-                openai_client=openai_client,
                 temperature=temperature,
-                sleep_buffer=sleep_buffer,
-                max_tokens_response=max_tokens_response,
-                # Logging
-                save_dir=save_dir,
-                log_path=log_path,
-                log_frequency=log_frequency,
-            )
-            counter += 1
+                sleep_buffer=sleep_buffer)
+            
+        # Convert prompt to message
+        # assert type(test_sample_prompt) == list
+        # if use_images:
+        #     message = gpt_utils.build_messages_4v(
+        #         contents=test_sample_prompt,
+        #         roles=test_role_list,
+        #         high_image_res=high_image_res,
+        #         encoding_cache=base64_encoding_cache
+        #     )
+        # else:
+        #     message = gpt_utils.build_messages(
+        #         strings=test_sample_prompt,
+        #         roles=test_role_list,
+        #         gpt_model=model_name)
+        
+        # if step_idx == 0:
+        #     sample_message_save_path = os.path.join(save_dir, 'sample_test_payload.json')
+        #     write_file(message, sample_message_save_path)
+
+        # # Calculate prompt size
+        # prompt_size = gpt_utils.count_messages_token(
+        #     message=message,
+        #     model=model_name,
+        #     high_image_res=high_image_res
+        # )
+        # prompt_sizes.append(prompt_size)
+
+        # if n_test_batch is None:
+        #     test_description = test_df[text_column].iloc[step_idx]
+        #     if (sample_idx, test_description) in outputs_dictionary:
+        #         informal_log("Sample {} ({}/{}) already tested".format(
+        #             sample_idx, counter + 1, n_test), log_path)
+        #         # counter += 1 already counted for by using n_tested
+        #         continue
+            
+        #     sample_output_dictionary, sample_omit_idxs = run_single_sample(
+        #         test_sample_prompt=test_sample_prompt,
+        #         message=message,
+        #         # test_role_list=test_role_list,
+        #         test_description=test_description,
+        #         sample_idx=sample_idx,
+        #         test_df=test_df,
+        #         step_idx=step_idx,
+        #         counter=counter,
+        #         n_test=n_test,
+        #         # Label related
+        #         class_name_column=class_name_column,
+        #         label_dictionary=label_dictionary,
+        #         class_subset=class_subset,
+        #         gpt_prompt_mode=gpt_prompt_mode,
+        #         gpt_response_type=gpt_response_type,
+        #         # OpenAI Parameters
+        #         no_gpt=no_gpt,
+        #         gpt_model=model_name,
+        #         n_attempts=n_attempts,
+        #         openai_client=openai_client,
+        #         temperature=temperature,
+        #         sleep_buffer=sleep_buffer,
+        #         max_tokens_response=max_tokens_response,
+        #         # Logging
+        #         save_dir=save_dir,
+        #         log_path=log_path,
+        #         log_frequency=log_frequency,
+        #     )
+        #     counter += 1
             
             
         else:
@@ -1541,7 +1608,7 @@ def k_shot_prompting(csv_path,
                 gpt_response_type=gpt_response_type,
                 # OpenAI parameters
                 no_gpt=no_gpt,
-                gpt_model=gpt_model,
+                gpt_model=model_name,
                 n_attempts=n_attempts,
                 openai_client=openai_client,
                 temperature=temperature,
@@ -1563,17 +1630,17 @@ def k_shot_prompting(csv_path,
             write_file(list(omit_test_idxs), omit_test_idxs_path, overwrite=True)
             continue
         # Otherwise update outputs_dictionary
-        else:
-            outputs_dictionary.update(sample_output_dictionary)
+        # else:
+        #     outputs_dictionary.update(sample_output_dictionary)
 
         # Periodically save outputs and blacklisted test idxs
         if step_idx % save_frequency == 0:
-            write_file(outputs_dictionary, outputs_save_path, overwrite=True)
+            write_file(model_prompter.outputs_dictionary, outputs_save_path, overwrite=True)
             if n_test_batch is not None:
-                write_file(raw_responses, raw_responses_save_path, overwrite=True)
+                write_file(model_prompter.raw_responses, raw_responses_save_path, overwrite=True)
 
         # Stopping condition
-        if counter >= n_test:
+        if model_prompter.counter >= n_test:
             break
 
     # When finished, save again
