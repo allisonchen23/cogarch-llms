@@ -1,6 +1,6 @@
 import numpy as np
 import os, sys
-from constants import TOKEN_LIMITS
+from constants import FAMILY_MAP
 
 class PromptEngineer():
     def __init__(self, 
@@ -19,7 +19,8 @@ class PromptEngineer():
         self.n_test = n_test
         self.n_test_batch = n_test_batch
 
-        assert model_name in TOKEN_LIMITS.keys()
+        assert model_name in FAMILY_MAP.keys()
+        self.model_family = FAMILY_MAP[self.model_name]
         
 
     '''
@@ -256,7 +257,7 @@ class PromptEngineer():
                 else:
                     instructions += "When given a description, respond with only the most probable category label exactly as it appeared in the list above. "
             
-            instructions += "If you are unsure, output the word 'None'."
+            instructions += "If you are unsure, output the word 'None' in place of the category name."
         elif self.k > 0:
             # Assert same number of samples per class
             for class_name in label_dictionary.keys():
@@ -302,15 +303,34 @@ class PromptEngineer():
                                      label_dictionary):
         training_string = ''
         if self.k > 0:
-            pass
+            raise ValueError("Greater than 0-shot not yet supported for LLaMA prompts")
         return training_string
     
     def _make_llama_test_prompts(self,
                                  train_prompt,
-                                 train_samples_df,
+                                 n_training,
                                  test_samples_df,
                                  text_column):
-        pass
+        '''
+        
+        Returns:
+            test_prompts : list[str]
+            test_sample_idxss : list[int]
+        '''
+        test_prompts = []
+        test_sample_idxss = []
+        if self.n_test_batch is None:
+            for _, test_sample in test_samples_df.iterrows():
+                if self.use_images:
+                    raise ValueError("Images with LLaMA is not yet supported")
+                else:
+                    test_prompt = "USER: " + train_prompt + "\nDescription: {}".format(test_sample[text_column])
+                    test_prompt += "\nASSISTANT: "
+                test_prompts.append(test_prompt)
+                test_sample_idxss.append(test_sample['index'])
+        else:
+            raise ValueError("Batching with LLaMA is not yet supported")
+        return test_prompts, test_sample_idxss
 
     def make_prompts(self,
                     label_dictionary,
@@ -331,10 +351,8 @@ class PromptEngineer():
                 rng = np.random.RandomState(self.shuffle_class_list_seed)
             rng.shuffle(class_list)
 
-        
-
         # Make prompt format depending on model type
-        if 'gpt' in self.model_name:
+        if self.model_family == 'gpt':
             instructions_text = self._make_gpt_instructions_text(
                 n_classes=n_classes,
                 class_list=class_list,
@@ -364,8 +382,8 @@ class PromptEngineer():
                 test_samples_df=test_samples_df,
                 text_column=text_column
             )
-            return test_prompts, test_roless, test_sample_idxss
-        elif 'llama' in self.model_name or 'llava' in self.model_name:
+            # return test_prompts, test_roless, test_sample_idxss
+        elif self.model_family == 'llama':
             instructions_text = self._make_llama_instructions_text(
                 n_classes=n_classes,
                 class_list=class_list,
@@ -376,18 +394,24 @@ class PromptEngineer():
             )
 
             train_sample_string = self._make_llama_training_samples(
-                train_strings=strings,
-                train_roles=roles,
                 train_samples_df=train_samples_df,
-                test_samples_df=test_samples_df,
-                text_column=text_column
+                class_name_column=class_name_column,
+                text_column=text_column,
+                label_dictionary=label_dictionary
             )
 
             train_prompt = instructions_text + train_sample_string
 
             test_prompts, test_sample_idxss = self._make_llama_test_prompts(
-
-            )
+                train_prompt=train_prompt,
+                n_training=n_training,
+                test_samples_df=test_samples_df,
+                text_column=text_column)
+            test_roless = None
+        else:
+            raise ValueError("Model family {} not yet supported".format(self.model_family))
+        return test_prompts, test_roless, test_sample_idxss
+            
 
 
      
