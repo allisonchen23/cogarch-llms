@@ -19,6 +19,7 @@ from utils import gpt_utils
 from utils.data_utils import filter_n_tags, get_data_split_dir, get_data_split, get_image_path, mask_label_in_description
 from constants import FAKE_CLASS_GPT_PATH, FAKE_CLASS_CUSTOM_PATH, TOKEN_LIMITS, FAMILY_MAP
 from prompt_maker import PromptEngineer
+from prompter import Prompter
 
 
 '''
@@ -587,7 +588,7 @@ def calculate_sleep_buffer(sample_messages,
 
 def run_single_sample(test_sample_prompt,
                       message,
-                      test_role_list,
+                    #   test_role_list,
                       test_description,
                       sample_idx,
                       test_df,
@@ -1056,7 +1057,8 @@ def k_shot_prompting(model_name,
     #     experiment_id = os.path.join(experiment_id, 'no_gpt')
     
     assert model_name in FAMILY_MAP.keys(), "Model {} not yet supported".format(model_name)
-    model_str = os.path.join(FAMILY_MAP[model_name], model_name.replace('/', '-'))
+    family_name = FAMILY_MAP[model_name]
+    model_str = os.path.join(family_name, model_name.replace('/', '-'))
     if use_images:
         model_str += '/use_images'
         if 'gpt' in model_name:
@@ -1352,6 +1354,8 @@ def k_shot_prompting(model_name,
         text_column=text_column,
         do_mask_label_in_description=do_mask_label_in_description
     )
+
+    # Save prompts and sample prompt
     if test_roles is not None:
         assert len(test_prompts) == len(test_roles)
         prompts = {
@@ -1412,7 +1416,7 @@ def k_shot_prompting(model_name,
         n_test = 20
 
     # If sleep_buffer is None, calculate it automatically based on limits and token lengths of first 5 prompts
-    if sleep_buffer is None or sleep_buffer < 0:
+    if family_name == 'gpt' and (sleep_buffer is None or sleep_buffer < 0):
         sample_prompts = test_prompts[:10] 
         sample_roles = test_roles[:10]  
 
@@ -1438,90 +1442,139 @@ def k_shot_prompting(model_name,
             high_image_res=high_image_res
         )
         informal_log("Calculated sleep buffer: {}".format(sleep_buffer), log_path)
+    elif family_name == 'llama':  # LLaMA is local-doesn't need sleep buffer
+        sleep_buffer = None
 
+    if n_test_batch is not None:
+        # raw_responses = []
+        raw_responses_save_path = os.path.join(save_dir, 'raw_responses.pickle')
+        if os.path.exists(raw_responses_save_path):
+            raw_responses = read_file(raw_responses_save_path)
+        else:
+            raw_responses = []
+
+    # Set up prompter
+    model_prompter = Prompter(
+        model_name=model_name,
+        n_test=n_test,
+        n_test_batch=n_test_batch,
+        class_name_column=class_name_column,
+        class_subset=class_subset,
+        use_images=use_images,
+        max_tokens_response=max_tokens_response,
+        # Store outputs
+        raw_responses=raw_responses,
+        outputs_dictionary=outputs_dictionary,
+        save_dir=save_dir,
+        log_path=log_path,
+        log_frequency=log_frequency
+    )
     # Authenticate API key
-    openai_client = gpt_utils.authenticate(
-        azure=azure,
-        region=region)
-
+    # openai_client = gpt_utils.authenticate(
+    #     azure=azure,
+    #     region=region)
+    if family_name == 'gpt':
+        openai_client = model_prompter.gpt_authenticate(
+            azure=azure,
+            region=region
+        )
     counter = n_tested  # keep track of number of samples tested
     prompt_sizes = []
-    # for trial_idx, sample_idx in enumerate(test_idxs):  # stopping condition at bottom of loop
-    if n_test_batch is not None:
-        raw_responses = []
-        raw_responses_save_path = os.path.join(save_dir, 'raw_responses.pickle')
 
     for step_idx in range(len(test_prompts)):
         test_sample_prompt = test_prompts[step_idx]
         test_role_list = test_roles[step_idx]
 
         sample_idx = test_sample_idxss[step_idx]  # if n_test_batch is None, this is an int. Otherwise list[int]
-
-        # Convert prompt to message
-        assert type(test_sample_prompt) == list
-        if use_images:
-            message = gpt_utils.build_messages_4v(
-                contents=test_sample_prompt,
-                roles=test_role_list,
-                high_image_res=high_image_res,
-                encoding_cache=base64_encoding_cache
-            )
-        else:
-            message = gpt_utils.build_messages(
-                strings=test_sample_prompt,
-                roles=test_role_list,
-                gpt_model=model_name)
-        
-        if step_idx == 0:
-            sample_message_save_path = os.path.join(save_dir, 'sample_test_payload.json')
-            write_file(message, sample_message_save_path)
-
-        # Calculate prompt size
-        prompt_size = gpt_utils.count_messages_token(
-            message=message,
-            model=model_name,
-            high_image_res=high_image_res
-        )
-        prompt_sizes.append(prompt_size)
-
         if n_test_batch is None:
             test_description = test_df[text_column].iloc[step_idx]
-            if (sample_idx, test_description) in outputs_dictionary:
-                informal_log("Sample {} ({}/{}) already tested".format(
-                    sample_idx, counter + 1, n_test), log_path)
-                # counter += 1 already counted for by using n_tested
-                continue
-            
-            sample_output_dictionary, sample_omit_idxs = run_single_sample(
+            true_test_label = test_df[class_name_column].iloc[step_idx]
+
+            omit_idxs = model_prompter.prompt_single_sample(
+                step_idx=step_idx,
+                sample_idx=sample_idx,
+                # Building message related
                 test_sample_prompt=test_sample_prompt,
-                message=message,
                 test_role_list=test_role_list,
                 test_description=test_description,
-                sample_idx=sample_idx,
-                test_df=test_df,
-                step_idx=step_idx,
-                counter=counter,
-                n_test=n_test,
+                high_image_res=high_image_res,
+                base64_encoding_cache=base64_encoding_cache,
                 # Label related
-                class_name_column=class_name_column,
+                true_test_label=true_test_label,
                 label_dictionary=label_dictionary,
+                # Subset related
                 class_subset=class_subset,
-                gpt_prompt_mode=gpt_prompt_mode,
-                gpt_response_type=gpt_response_type,
-                # OpenAI Parameters
+                # OpenAI params
                 no_gpt=no_gpt,
-                gpt_model=model_name,
                 n_attempts=n_attempts,
-                openai_client=openai_client,
                 temperature=temperature,
-                sleep_buffer=sleep_buffer,
-                max_tokens_response=max_tokens_response,
-                # Logging
-                save_dir=save_dir,
-                log_path=log_path,
-                log_frequency=log_frequency,
-            )
-            counter += 1
+                sleep_buffer=sleep_buffer)
+            
+        # Convert prompt to message
+        # assert type(test_sample_prompt) == list
+        # if use_images:
+        #     message = gpt_utils.build_messages_4v(
+        #         contents=test_sample_prompt,
+        #         roles=test_role_list,
+        #         high_image_res=high_image_res,
+        #         encoding_cache=base64_encoding_cache
+        #     )
+        # else:
+        #     message = gpt_utils.build_messages(
+        #         strings=test_sample_prompt,
+        #         roles=test_role_list,
+        #         gpt_model=model_name)
+        
+        # if step_idx == 0:
+        #     sample_message_save_path = os.path.join(save_dir, 'sample_test_payload.json')
+        #     write_file(message, sample_message_save_path)
+
+        # # Calculate prompt size
+        # prompt_size = gpt_utils.count_messages_token(
+        #     message=message,
+        #     model=model_name,
+        #     high_image_res=high_image_res
+        # )
+        # prompt_sizes.append(prompt_size)
+
+        # if n_test_batch is None:
+        #     test_description = test_df[text_column].iloc[step_idx]
+        #     if (sample_idx, test_description) in outputs_dictionary:
+        #         informal_log("Sample {} ({}/{}) already tested".format(
+        #             sample_idx, counter + 1, n_test), log_path)
+        #         # counter += 1 already counted for by using n_tested
+        #         continue
+            
+        #     sample_output_dictionary, sample_omit_idxs = run_single_sample(
+        #         test_sample_prompt=test_sample_prompt,
+        #         message=message,
+        #         # test_role_list=test_role_list,
+        #         test_description=test_description,
+        #         sample_idx=sample_idx,
+        #         test_df=test_df,
+        #         step_idx=step_idx,
+        #         counter=counter,
+        #         n_test=n_test,
+        #         # Label related
+        #         class_name_column=class_name_column,
+        #         label_dictionary=label_dictionary,
+        #         class_subset=class_subset,
+        #         gpt_prompt_mode=gpt_prompt_mode,
+        #         gpt_response_type=gpt_response_type,
+        #         # OpenAI Parameters
+        #         no_gpt=no_gpt,
+        #         gpt_model=model_name,
+        #         n_attempts=n_attempts,
+        #         openai_client=openai_client,
+        #         temperature=temperature,
+        #         sleep_buffer=sleep_buffer,
+        #         max_tokens_response=max_tokens_response,
+        #         # Logging
+        #         save_dir=save_dir,
+        #         log_path=log_path,
+        #         log_frequency=log_frequency,
+        #     )
+        #     counter += 1
             
             
         else:
@@ -1577,17 +1630,17 @@ def k_shot_prompting(model_name,
             write_file(list(omit_test_idxs), omit_test_idxs_path, overwrite=True)
             continue
         # Otherwise update outputs_dictionary
-        else:
-            outputs_dictionary.update(sample_output_dictionary)
+        # else:
+        #     outputs_dictionary.update(sample_output_dictionary)
 
         # Periodically save outputs and blacklisted test idxs
         if step_idx % save_frequency == 0:
-            write_file(outputs_dictionary, outputs_save_path, overwrite=True)
+            write_file(model_prompter.outputs_dictionary, outputs_save_path, overwrite=True)
             if n_test_batch is not None:
-                write_file(raw_responses, raw_responses_save_path, overwrite=True)
+                write_file(model_prompter.raw_responses, raw_responses_save_path, overwrite=True)
 
         # Stopping condition
-        if counter >= n_test:
+        if model_prompter.counter >= n_test:
             break
 
     # When finished, save again

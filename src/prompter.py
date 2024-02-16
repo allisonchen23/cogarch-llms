@@ -1,5 +1,6 @@
 
 import os, sys
+import time
 # sys.path.insert(0, 'src')
 from constants import FAMILY_MAP
 from utils import gpt_utils
@@ -12,8 +13,10 @@ class Prompter():
                  class_name_column,
                  class_subset,
                  use_images,
+                 max_tokens_response,
                  # Store outputs
                  outputs_dictionary,
+                 raw_responses,
                  save_dir,
                  log_path,
                  log_frequency):
@@ -23,16 +26,30 @@ class Prompter():
         self.class_name_column = class_name_column
         self.class_subset = class_subset
         self.use_images = use_images
+        self.max_tokens_response = max_tokens_response
+
+        self.openai_client = None
+
         # Logging
         self.save_dir = save_dir
         self.log_path = log_path
         self.log_frequency = log_frequency
 
         # Store 
-        
+        self.raw_responses = raw_responses
         self.prompt_sizes = []
         self.outputs_dictionary = outputs_dictionary
         self.counter = len(outputs_dictionary)  # Initialize counter with number of samples tested
+    
+    def gpt_authenticate(self,
+                          azure,
+                          region):
+        self.openai_client = gpt_utils.authenticate(
+            azure=azure,
+            region=region)
+        informal_log("Created OpenAI client", self.log_path)
+        return self.openai_client
+
     def _gpt_build_message(self,
                            step_idx,
                            test_sample_prompt,
@@ -69,11 +86,24 @@ class Prompter():
     def _gpt_prompt_single_sample(self,
                                   step_idx,
                                   sample_idx,
+                                  # Building message related
                                   test_sample_prompt,
                                   test_role_list,
                                   test_description,
                                   high_image_res,
-                                  base64_encoding_cache):
+                                  base64_encoding_cache,
+                                  # Label related
+                                  true_test_label,
+                                  label_dictionary,
+                                  # Subset related
+                                  class_subset,
+                                  # OpenAI params
+                                  no_gpt,
+                                  n_attempts,
+                                #   openai_client,
+                                  temperature,
+                                  sleep_buffer,
+                                  ):
         message = self._gpt_build_message(
             step_idx=step_idx,
             test_sample_prompt=test_sample_prompt,
@@ -86,10 +116,74 @@ class Prompter():
                 sample_idx, self.counter + 1, self.n_test), self.log_path)
             # counter += 1 already counted for by using n_tested
             return None
+        
+        # Get masked label
+        try: 
+            masked_test_label = label_dictionary[true_test_label]
+        except:
+            masked_test_label = None
+
+        # Log step
+        if step_idx % self.log_frequency == 0:
+            informal_log('Sample {}/{}: Index {} ({} ({})): {}'.format(
+                self.counter + 1, 
+                self.n_test, 
+                sample_idx, 
+                true_test_label, 
+                masked_test_label, 
+                test_description), self.log_path)
+        # Skip if not part of class subset
+        if class_subset is not None and masked_test_label is None:
+            informal_log('\tLabel {} not part of class subset. Skipping'.format(true_test_label), 
+                         self.log_path)
+            return None
+        
+        if no_gpt:
+            prediction = 'N/A'
+        else:
+            try:
+                response = gpt_utils.submit_request_multi_tries(
+                    n_attempts=n_attempts,
+                    messages=message,
+                    client=self.openai_client,
+                    model=self.model_name,
+                    temperature=temperature,
+                    max_tokens=self.max_tokens_response,
+                    retry_timeout=30,
+                    log_path=self.log_path
+                )
+            except Exception as e:
+                # Prompt filtering error
+                    if 'filter' in str(e) and 'modify' in str(e):
+                        print("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
+                            sample_idx, test_sample_prompt)
+                        )
+
+                        # outputs_dictionary = None
+                        omit_idxs = [sample_idx]
+                    # Reaching here means a different type of error
+                    informal_log('{} See log for details.'.format(e), self.log_path)
+                    return omit_idxs
+            time.sleep(sleep_buffer)
+            prediction = gpt_utils.get_response_strings(
+                response,
+                gpt_model=self.model_name)[0]
+            
+        # sample_outputs_dictionary = {}
+        self.outputs_dictionary[(sample_idx, test_description)] = {
+            'idx': sample_idx,
+            'label': masked_test_label,
+            'prediction': prediction,
+        }
+        omit_idxs = None
+        self.counter += 1
+        return omit_idxs
 
     def prompt_single_sample(self,
                              **kwargs):
+        assert self.openai_client is not None, "Need to call Prompter.gpt_authenticate()"
         if self.family_name == 'gpt':
-            sample_output_dictionary, sample_omit_idxs = self._gpt_prompt_single_sample(
+            omit_idxs = self._gpt_prompt_single_sample(
                 kwargs
             )
+            return omit_idxs
