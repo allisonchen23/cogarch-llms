@@ -113,10 +113,11 @@ class Prompter():
         )
         if (sample_idx, test_description) in self.outputs_dictionary:
             informal_log("Sample {} ({}/{}) already tested".format(
-                sample_idx, self.counter + 1, self.n_test), self.log_path)
+                sample_idx, step_idx + 1, self.n_test), self.log_path)
             # counter += 1 already counted for by using n_tested
             return None
         
+        assert step_idx == self.counter
         # Get masked label
         try: 
             masked_test_label = label_dictionary[true_test_label]
@@ -154,20 +155,22 @@ class Prompter():
                 )
             except Exception as e:
                 # Prompt filtering error
-                    if 'filter' in str(e) and 'modify' in str(e):
-                        print("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
-                            sample_idx, test_sample_prompt)
-                        )
+                if 'filter' in str(e) and 'modify' in str(e):
+                    print("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
+                        sample_idx, test_sample_prompt)
+                    )
 
-                        # outputs_dictionary = None
-                        omit_idxs = [sample_idx]
-                    # Reaching here means a different type of error
-                    informal_log('{} See log for details.'.format(e), self.log_path)
-                    return omit_idxs
+                    # outputs_dictionary = None
+                    omit_idxs = [sample_idx]
+                # Reaching here means a different type of error
+                informal_log('{} See log for details.'.format(e), self.log_path)
+                return omit_idxs
             time.sleep(sleep_buffer)
             prediction = gpt_utils.get_response_strings(
                 response,
                 gpt_model=self.model_name)[0]
+            
+        self.raw_responses.append(prediction)
             
         # sample_outputs_dictionary = {}
         self.outputs_dictionary[(sample_idx, test_description)] = {
@@ -175,15 +178,21 @@ class Prompter():
             'label': masked_test_label,
             'prediction': prediction,
         }
-        omit_idxs = None
+        omit_idxs = []
         self.counter += 1
         return omit_idxs
 
     def prompt_single_sample(self,
                              **kwargs):
+        '''
+        
+        Returns:
+            None : if sample wasn't run due to already being stored
+            list[int] : sample idxs that should be omitted due to filtering
+        '''
         assert self.openai_client is not None, "Need to call Prompter.gpt_authenticate()"
         if self.family_name == 'gpt':
             omit_idxs = self._gpt_prompt_single_sample(
-                kwargs
+                **kwargs
             )
             return omit_idxs

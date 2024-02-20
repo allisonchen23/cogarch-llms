@@ -1445,19 +1445,19 @@ def k_shot_prompting(model_name,
     elif family_name == 'llama':  # LLaMA is local-doesn't need sleep buffer
         sleep_buffer = None
 
-    if n_test_batch is not None:
+    # if n_test_batch is not None:
         # raw_responses = []
-        raw_responses_save_path = os.path.join(save_dir, 'raw_responses.pickle')
-        if os.path.exists(raw_responses_save_path):
-            raw_responses = read_file(raw_responses_save_path)
-        else:
-            raw_responses = []
+    raw_responses_save_path = os.path.join(save_dir, 'raw_responses.pickle')
+    if os.path.exists(raw_responses_save_path):
+        raw_responses = read_file(raw_responses_save_path)
+    else:
+        raw_responses = []
 
     # Set up prompter
     model_prompter = Prompter(
         model_name=model_name,
         n_test=n_test,
-        n_test_batch=n_test_batch,
+        # n_test_batch=n_test_batch,
         class_name_column=class_name_column,
         class_subset=class_subset,
         use_images=use_images,
@@ -1490,7 +1490,7 @@ def k_shot_prompting(model_name,
             test_description = test_df[text_column].iloc[step_idx]
             true_test_label = test_df[class_name_column].iloc[step_idx]
 
-            omit_idxs = model_prompter.prompt_single_sample(
+            sample_omit_idxs = model_prompter.prompt_single_sample(
                 step_idx=step_idx,
                 sample_idx=sample_idx,
                 # Building message related
@@ -1623,9 +1623,13 @@ def k_shot_prompting(model_name,
             counter += len(test_descriptions) # typically this equals n_test_batch unless at the end of the test set
             raw_responses.append(raw_response)
         
+        # None means didn't even run the sample because already tested
+        if sample_omit_idxs is None:
+            continue
         # Update the omit_test_idxs if this sample couldn't be tested
-        if sample_output_dictionary is None and sample_omit_idxs is not None:  # Had to omit this index, update omit_test_idxs and write to file
-            assert type(sample_omit_idxs) == list
+        # if sample_output_dictionary is None and sample_omit_idxs is not None:  # Had to omit this index, update omit_test_idxs and write to file
+        if len(sample_omit_idxs) > 0:
+            # assert type(sample_omit_idxs) == list
             omit_test_idxs += sample_omit_idxs
             write_file(list(omit_test_idxs), omit_test_idxs_path, overwrite=True)
             continue
@@ -1636,8 +1640,8 @@ def k_shot_prompting(model_name,
         # Periodically save outputs and blacklisted test idxs
         if step_idx % save_frequency == 0:
             write_file(model_prompter.outputs_dictionary, outputs_save_path, overwrite=True)
-            if n_test_batch is not None:
-                write_file(model_prompter.raw_responses, raw_responses_save_path, overwrite=True)
+            # if n_test_batch is not None:
+            write_file(model_prompter.raw_responses, raw_responses_save_path, overwrite=True)
 
         # Stopping condition
         if model_prompter.counter >= n_test:
@@ -1646,8 +1650,8 @@ def k_shot_prompting(model_name,
     # When finished, save again
     write_file(outputs_dictionary, outputs_save_path, overwrite=True)
     write_file(list(omit_test_idxs), omit_test_idxs_path, overwrite=True)
-    if n_test_batch is not None:
-        write_file(raw_responses, raw_responses_save_path, overwrite=True)
+    # if n_test_batch is not None:
+    write_file(raw_responses, raw_responses_save_path, overwrite=True)
 
     informal_log("Completed GPT prompting for {} test samples. Saved outputs to {}".format(n_test, outputs_save_path), log_path)
     informal_log("Average prompt_size: {}".format(np.mean(prompt_sizes)), log_path)
