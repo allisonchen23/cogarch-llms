@@ -689,59 +689,59 @@ def run_single_sample(test_sample_prompt,
             raise ValueError("Prompt mode {} not supported.".format(gpt_prompt_mode))
     return outputs_dictionary, omit_idxs
 
-def extract_batched_predictions(response_string,
-                                prompt):
-    '''
+# def extract_batched_predictions(response_string,
+#                                 prompt):
+#     '''
 
-    Arg(s):
-        response : openai.ChatCompletion
-        prompt : list[str]
+#     Arg(s):
+#         response : openai.ChatCompletion
+#         prompt : list[str]
 
-    Returns:
-        list[str]
-    '''
-    # Extract just the test descriptions and convert to list
-    if type(prompt[-1]) == str:
-        descriptions = prompt[-1].split('\n')
+#     Returns:
+#         list[str]
+#     '''
+#     # Extract just the test descriptions and convert to list
+#     if type(prompt[-1]) == str:
+#         descriptions = prompt[-1].split('\n')
 
-    # In the case of using images, not text
-    elif type(prompt[-1]) == list:
-        nums = prompt[-1][::2]
-        filenames = prompt[-1][1::2]
-        descriptions = [num + filename for num, filename in zip(nums, filenames)]
+#     # In the case of using images, not text
+#     elif type(prompt[-1]) == list:
+#         nums = prompt[-1][::2]
+#         filenames = prompt[-1][1::2]
+#         descriptions = [num + filename for num, filename in zip(nums, filenames)]
 
-    # Make sure all are lowercase
-    response_string.lower()
-    # Split by new lines
-    responses = response_string.split('\n')
+#     # Make sure all are lowercase
+#     response_string.lower()
+#     # Split by new lines
+#     responses = response_string.split('\n')
 
-    # Remove the numbering in front and turn any spaces -> _
-    predictions_dictionary = {}
-    for idx, response in enumerate(responses):
-        try:
-            num, prediction = response.split(': ')
-        except: # Bad formatting from GPT
-            # Check if the number of predictions corresponds with the number of descriptions.
-            # If so, manually correct the numbering, otherwise, not much we can do
-            if len(responses) == len(descriptions):
-                corresponding_description = descriptions[idx]
-                num = corresponding_description.split(': ')[0]
-            else:
-                continue
-        prediction = prediction.replace(' ', '_')
-        predictions_dictionary[num] = prediction
+#     # Remove the numbering in front and turn any spaces -> _
+#     predictions_dictionary = {}
+#     for idx, response in enumerate(responses):
+#         try:
+#             num, prediction = response.split(': ')
+#         except: # Bad formatting from GPT
+#             # Check if the number of predictions corresponds with the number of descriptions.
+#             # If so, manually correct the numbering, otherwise, not much we can do
+#             if len(responses) == len(descriptions):
+#                 corresponding_description = descriptions[idx]
+#                 num = corresponding_description.split(': ')[0]
+#             else:
+#                 continue
+#         prediction = prediction.replace(' ', '_')
+#         predictions_dictionary[num] = prediction
 
     
-    # Match predictions to the corresponding prompts
-    processed_predictions = []
-    for description in descriptions:
-        description = description.split(': ')
-        num = description[0]
-        if num in predictions_dictionary:
-            processed_predictions.append(predictions_dictionary[num])
-        else:
-            processed_predictions.append(response_string)  # Append the whole darn response?
-    return processed_predictions
+#     # Match predictions to the corresponding prompts
+#     processed_predictions = []
+#     for description in descriptions:
+#         description = description.split(': ')
+#         num = description[0]
+#         if num in predictions_dictionary:
+#             processed_predictions.append(predictions_dictionary[num])
+#         else:
+#             processed_predictions.append(response_string)  # Append the whole darn response?
+#     return processed_predictions
 
 def run_batched_samples(test_sample_prompt,
                         message,
@@ -1457,7 +1457,7 @@ def k_shot_prompting(model_name,
     model_prompter = Prompter(
         model_name=model_name,
         n_test=n_test,
-        # n_test_batch=n_test_batch,
+        n_test_batch=n_test_batch,
         class_name_column=class_name_column,
         class_subset=class_subset,
         use_images=use_images,
@@ -1581,56 +1581,66 @@ def k_shot_prompting(model_name,
             if step_idx * n_test_batch < counter:
                 continue
             sample_idxs = sample_idx # Re-naming
-            test_descriptions = test_df[text_column].iloc[step_idx * n_test_batch: (step_idx + 1) * n_test_batch]
 
+            start_idx = step_idx * n_test_batch
+            end_idx = (step_idx + 1) * n_test_batch
+            # test_descriptions = test_df[text_column].iloc[step_idx * n_test_batch: (step_idx + 1) * n_test_batch]
+            test_descriptions = test_df[text_column].iloc[start_idx : end_idx]
+            true_test_labels = test_df[class_name_column].iloc[start_idx : end_idx]
             # May need to cut the last batch short
             n_batch = min(n_test_batch, n_test - counter)
             sample_idxs = sample_idxs[:n_batch]
             test_descriptions = test_descriptions[:n_batch]
+            true_test_labels = true_test_labels[:n_batch]
+            assert (true_test_labels.index == test_descriptions.index).all()
             
-            model_prompter.prompt_batched_sample(
+            sample_omit_idxs = model_prompter.prompt_batched_samples(
                 step_idx=step_idx,
+                # Building message
                 sample_idxs=sample_idxs,
                 test_sample_prompt=test_sample_prompt,
                 test_role_list=test_role_list,
                 high_image_res=high_image_res,
                 base64_encoding_cache=base64_encoding_cache,
-                test_descriptions=test_descriptions
-            )
-            sample_output_dictionary, sample_omit_idxs, raw_response = run_batched_samples(
-                test_sample_prompt=test_sample_prompt,
-                message=message,
-                test_role_list=test_role_list,
+                # Descriptions and labels
                 test_descriptions=test_descriptions,
-                sample_idxs=sample_idxs,
-                n_test_batch=n_test_batch, # 
-                test_df=test_df,  
-                step_idx=step_idx,
-                counter=counter,
-                n_test=n_test,
-                # Label related
-                class_name_column=class_name_column,
-                label_dictionary=label_dictionary,
-                # Various experimental conditions
-                class_subset=class_subset,
-                gpt_prompt_mode=gpt_prompt_mode,
-                gpt_response_type=gpt_response_type,
-                # OpenAI parameters
-                no_gpt=no_gpt,
-                gpt_model=model_name,
-                n_attempts=n_attempts,
-                openai_client=openai_client,
-                temperature=temperature,
-                sleep_buffer=sleep_buffer,
-                max_tokens_response=max_tokens_response,
-                flag_filtered_content=flag_filtered_content,
-                # Logging
-                save_dir=save_dir,
-                log_path=log_path,
-                log_frequency=log_frequency)
+                true_test_labels=true_test_labels,
+                label_dictionary=label_dictionary
+            )
+            # sample_output_dictionary, sample_omit_idxs, raw_response = run_batched_samples(
+            #     test_sample_prompt=test_sample_prompt,
+            #     message=message,
+            #     test_role_list=test_role_list,
+            #     test_descriptions=test_descriptions,
+            #     sample_idxs=sample_idxs,
+            #     n_test_batch=n_test_batch, # 
+            #     test_df=test_df,  
+            #     step_idx=step_idx,
+            #     counter=counter,
+            #     n_test=n_test,
+            #     # Label related
+            #     class_name_column=class_name_column,
+            #     label_dictionary=label_dictionary,
+            #     # Various experimental conditions
+            #     class_subset=class_subset,
+            #     gpt_prompt_mode=gpt_prompt_mode,
+            #     gpt_response_type=gpt_response_type,
+            #     # OpenAI parameters
+            #     no_gpt=no_gpt,
+            #     gpt_model=model_name,
+            #     n_attempts=n_attempts,
+            #     openai_client=openai_client,
+            #     temperature=temperature,
+            #     sleep_buffer=sleep_buffer,
+            #     max_tokens_response=max_tokens_response,
+            #     flag_filtered_content=flag_filtered_content,
+            #     # Logging
+            #     save_dir=save_dir,
+            #     log_path=log_path,
+            #     log_frequency=log_frequency)
             
-            counter += len(test_descriptions) # typically this equals n_test_batch unless at the end of the test set
-            raw_responses.append(raw_response)
+            # counter += len(test_descriptions) # typically this equals n_test_batch unless at the end of the test set
+            # raw_responses.append(raw_response)
         
         # None means didn't even run the sample because already tested
         if sample_omit_idxs is None:

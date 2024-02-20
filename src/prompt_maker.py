@@ -45,7 +45,7 @@ class PromptEngineer():
                 instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
                     n_classes, class_list)
                 if do_mask_label_in_description:
-                    instructions += "Instances of the true class name in the description will be replaced with the word '[OMIT]'. "
+                    instructions += "Instances of the true class name in the description will be replaced with '[OMIT]'. "
                 if self.n_test_batch is not None:
                     instructions += "When given new descriptions, respond with only the most probable class label for each description exactly as it appeared in the list above. Each description will be numbered and your response should be formatted by the description's number, followed by a colon and space, then your response. Answer in order of the descriptions provided and separate responses by a new line. "
                 else:

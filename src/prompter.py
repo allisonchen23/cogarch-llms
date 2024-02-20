@@ -10,6 +10,7 @@ class Prompter():
     def __init__(self,
                  model_name,
                  n_test,
+                 n_test_batch,
                  class_name_column,
                  class_subset,
                  use_images,
@@ -29,6 +30,15 @@ class Prompter():
         self.max_tokens_response = max_tokens_response
 
         self.openai_client = None
+
+        # Batching
+        self.n_test_batch = n_test_batch
+        if n_test_batch is not None:
+            self.n_batches = n_test // n_test_batch
+            if n_test % n_test_batch != 0:
+                self.n_batches += 1
+        else:
+            self.n_batches = None
 
         # Logging
         self.save_dir = save_dir
@@ -183,7 +193,64 @@ class Prompter():
         self.counter += 1
         return omit_idxs
 
-    def _gpt_prompt_batched_sample(self,
+    def _gpt_extract_batched_predictions(self,
+                                         response_string,
+                                         prompt):
+
+        '''
+
+        Arg(s):
+            response : openai.ChatCompletion
+            gpt_model : str
+            prompt : list[str]
+
+        Returns:
+            list[str]
+        '''
+        # Extract just the test descriptions and convert to list
+        if type(prompt[-1]) == str:
+            descriptions = prompt[-1].split('\n')
+
+        # In the case of using images, not text
+        elif type(prompt[-1]) == list:
+            nums = prompt[-1][::2]
+            filenames = prompt[-1][1::2]
+            descriptions = [num + filename for num, filename in zip(nums, filenames)]
+
+        # Make sure all are lowercase
+        response_string.lower()
+        # Split by new lines
+        responses = response_string.split('\n')
+
+        # Remove the numbering in front and turn any spaces -> _
+        predictions_dictionary = {}
+        for idx, response in enumerate(responses):
+            try:
+                num, prediction = response.split(': ')
+            except: # Bad formatting from GPT
+                # Check if the number of predictions corresponds with the number of descriptions.
+                # If so, manually correct the numbering, otherwise, not much we can do
+                if len(responses) == len(descriptions):
+                    corresponding_description = descriptions[idx]
+                    num = corresponding_description.split(': ')[0]
+                else:
+                    continue
+            prediction = prediction.replace(' ', '_')
+            predictions_dictionary[num] = prediction
+
+        
+        # Match predictions to the corresponding prompts
+        processed_predictions = []
+        for description in descriptions:
+            description = description.split(': ')
+            num = description[0]
+            if num in predictions_dictionary:
+                processed_predictions.append(predictions_dictionary[num])
+            else:
+                processed_predictions.append(response_string)  # Append the whole darn response?
+        return processed_predictions
+    
+    def _gpt_prompt_batched_samples(self,
                                    step_idx,
                                    sample_idxs,
                                    # Building mesage related
@@ -191,7 +258,16 @@ class Prompter():
                                    test_role_list,
                                    high_image_res,
                                    base64_encoding_cache,
-                                   test_descriptions
+                                   test_descriptions,
+                                   # Label related
+                                   true_test_labels,
+                                   label_dictionary,
+                                   # OpenAI params
+                                   no_gpt,
+                                   n_attempts,
+                                   temperature,
+                                   sleep_buffer,
+                                   flag_filtered_content,
                                    ):
         message = self._gpt_build_message(
             step_idx=step_idx,
@@ -199,7 +275,99 @@ class Prompter():
             test_role_list=test_role_list,
             high_image_res=high_image_res,
             base64_encoding_cache=base64_encoding_cache)
-        
+            
+        # Get Masked Labels
+        true_test_labels = true_test_labels.to_list()
+        masked_test_labels = []
+        for true_label in true_test_labels:
+            try:
+                masked_test_labels.append(label_dictionary[true_label])
+            except:
+                masked_test_labels.append(None)
+
+        # Logging
+        if step_idx % self.log_frequency == 0:
+            informal_log("Step {}/{}: Testing sample idxs {}".format(
+                step_idx + 1,
+                self.n_batches,
+                sample_idxs
+            ), self.log_path)
+            # Log each sample in the batch
+            for sample_idx, true_label, masked_label, description in zip(
+                sample_idxs, true_test_labels, masked_test_labels, test_descriptions
+            ):
+                informal_log("Index {} ({} ({})) {}".format(
+                    sample_idx,
+                    true_label,
+                    masked_label,
+                    description
+                ), self.log_path)
+            # This print statement is here for easier looking at the batching outputs
+            informal_log("Recap Step {}/{}: Testing sample idxs {}".format(
+                step_idx + 1,
+                self.n_batches,
+                sample_idxs
+            ), self.log_path)
+
+        if no_gpt:
+            predictions = ['N/A' for _ in range(len(sample_idxs))]
+            response_string = None
+        else:
+            assert type(test_sample_prompt) == list
+            try:
+                response = gpt_utils.submit_request_multi_tries(
+                    n_attempts=n_attempts,
+                        messages=message,
+                        client=self.openai_client,
+                        model=self.model_name,
+                        temperature=temperature,
+                        max_tokens=self.max_tokens_response,
+                        retry_timeout=30,
+                        log_path=self.log_path
+                    )
+            except Exception as e:
+                # Prompt filtering error
+                if 'filter' in str(e) and 'modify' in str(e):
+                    informal_log("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
+                        sample_idx, test_sample_prompt), self.log_path
+                    )
+                    # If flag_filtered_content is set, don't let it cause an exception
+                    if flag_filtered_content:
+                        outputs_dictionary = {}
+                        for sample_idx, description, masked_label in zip(sample_idxs, test_descriptions, masked_test_labels):
+                            outputs_dictionary[(sample_idx, description)] = {
+                                'idx': sample_idx,
+                                'label': masked_label,
+                                'prediction': 'content_filtered'
+                            }
+                        omit_idxs = None
+                        return omit_idxs
+                    omit_idxs = None # TODO: Not sure how to handle this yet--omit all of them?
+                # Reaching here means a different type of error
+                informal_log('{} See log for details.'.format(e), self.log_path)
+                return e
+            time.sleep(sleep_buffer)
+
+            response_string = gpt_utils.get_response_strings(
+                response=response,
+                gpt_model=self.model_name)[0]
+            
+            predictions = self._extract_batched_predictions(
+                response_string=response_string,
+                prompt=test_sample_prompt)
+            
+            # Add outputs to outputs_dictionary
+            for sample_idx, description, masked_label, prediction in zip(sample_idxs, test_descriptions, masked_test_labels, predictions):
+                self.outputs_dictionary[(sample_idx, description)] = {
+                    'idx': sample_idx,
+                    'label': masked_label,
+                    'prediction': prediction
+                }
+            omit_idxs = []
+
+        self.counter += len(test_descriptions)
+        self.raw_response.append(response_string)
+            
         return
     
     def prompt_single_sample(self,
@@ -219,14 +387,14 @@ class Prompter():
         else:
             raise ValueError("Single prompting not yet supported for {}".format(self.family_name))
         
-    def prompt_batched_sample(self,
+    def prompt_batched_samples(self,
                               **kwargs):
         '''
         
         '''
         if self.family_name == 'gpt':
             assert self.openai_client is not None, "Need to call Prompter.gpt_authenticate()"
-            omit_idxs = self._gpt_prompt_batched_sample(
+            omit_idxs = self._gpt_prompt_batched_samples(
                 **kwargs
             )
             return omit_idxs
