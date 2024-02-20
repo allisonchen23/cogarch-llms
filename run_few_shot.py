@@ -5,6 +5,7 @@ sys.path.insert(0, 'src')
 from utils import utils
 from few_shot import get_data_split, k_shot_prompting
 from post_processing import process
+from constants import FAMILY_MAP
 
 GPT_DEPLOYMENTS = {
     # 'us-east': ['gpt-35-allison', 'gpt-35-16k-allison', 'gpt-4', 'gpt-4-32k'],
@@ -69,7 +70,7 @@ if __name__ == "__main__":
         help='Value of subset ID in the class_subset_dict_path')
     parser.add_argument('--text_column', type=str, default='description',
         help="Name of column to pull text descriptions. Default: 'description'")
-    parser.add_argument('--gpt_model', type=str, default='gpt-35-allison',
+    parser.add_argument('--model_name', type=str, default='gpt-35-allison',
         help="Name of GPT model. Choose from ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']")
     parser.add_argument('--region', type=str, default='australia-east', help='Region for GPT instance to use')
     # GPT-4V
@@ -116,10 +117,12 @@ if __name__ == "__main__":
     prompt_none = True
     # GPT API related parameters
     azure = True
-
-    assert args.gpt_model in GPT_DEPLOYMENTS[args.region], "Unrecognized model deployment, try one of {}".format(GPT_DEPLOYMENTS[args.region])
+    
+    family_name = FAMILY_MAP[args.model_name]
+    if family_name == 'gpt':
+        assert args.model_name in GPT_DEPLOYMENTS[args.region], "Unrecognized model deployment, try one of {}".format(GPT_DEPLOYMENTS[args.region])
     if args.use_images:
-        assert args.gpt_model == 'gpt-4-vision-preview', "Cannot run vision capabilities if model != 'gpt-4-vision'"
+        assert args.model_name == 'gpt-4-vision-preview', "Cannot run vision capabilities if model != 'gpt-4-vision'"
 
     flag_filtered_content = True
 
@@ -181,7 +184,7 @@ if __name__ == "__main__":
             # GPT parameters
             azure=azure,
             region=args.region,
-            gpt_model=args.gpt_model,
+            model_name=args.model_name,
             sleep_buffer=sleep_buffer,
             temperature=temperature,
             log_frequency=log_frequency,
@@ -200,17 +203,17 @@ if __name__ == "__main__":
         # If running into token limits and not using long-range models, set GPT model to long range and run again
         if type(outputs_save_path) == ValueError and \
             "This model's maximum context length is" in str(outputs_save_path): # Not actually output, error message about maxing out token limit
-            if args.gpt_model == 'gpt-35-allison':
-                args.gpt_model = 'gpt-35-16k-allison'
-            if args.gpt_model == 'gpt-35-turbo':
-                args.gpt_model = 'gpt-35-turbo-16k'
-            elif args.gpt_model == 'gpt-4':
-                args.gpt_model = 'gpt-4-32k'
+            if args.model_name == 'gpt-35-allison':
+                args.model_name = 'gpt-35-16k-allison'
+            if args.model_name == 'gpt-35-turbo':
+                args.model_name = 'gpt-35-turbo-16k'
+            elif args.model_name == 'gpt-4':
+                args.model_name = 'gpt-4-32k'
             else:
-                args.gpt_model = None
+                args.model_name = None
 
-            if args.gpt_model is not None:
-                # sleep_buffer = sleep_buffer_dict[args.gpt_model]
+            if args.model_name is not None:
+                # sleep_buffer = sleep_buffer_dict[args.model_name]
                 outputs_save_path = k_shot_prompting(
                     csv_path=csv_path,
                     use_val=args.use_val,
@@ -244,7 +247,7 @@ if __name__ == "__main__":
                     # GPT parameters
                     azure=azure,
                     region=args.region,
-                    gpt_model=args.gpt_model,
+                    model_name=args.model_name,
                     sleep_buffer=sleep_buffer,
                     temperature=temperature,
                     log_frequency=log_frequency,
