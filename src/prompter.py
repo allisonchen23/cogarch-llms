@@ -83,6 +83,7 @@ class Prompter():
         self.prompt_sizes.append(prompt_size)
 
         return message
+    
     def _gpt_prompt_single_sample(self,
                                   step_idx,
                                   sample_idx,
@@ -182,6 +183,25 @@ class Prompter():
         self.counter += 1
         return omit_idxs
 
+    def _gpt_prompt_batched_sample(self,
+                                   step_idx,
+                                   sample_idxs,
+                                   # Building mesage related
+                                   test_sample_prompt,
+                                   test_role_list,
+                                   high_image_res,
+                                   base64_encoding_cache,
+                                   test_descriptions
+                                   ):
+        message = self._gpt_build_message(
+            step_idx=step_idx,
+            test_sample_prompt=test_sample_prompt,
+            test_role_list=test_role_list,
+            high_image_res=high_image_res,
+            base64_encoding_cache=base64_encoding_cache)
+        
+        return
+    
     def prompt_single_sample(self,
                              **kwargs):
         '''
@@ -190,9 +210,25 @@ class Prompter():
             None : if sample wasn't run due to already being stored
             list[int] : sample idxs that should be omitted due to filtering
         '''
-        assert self.openai_client is not None, "Need to call Prompter.gpt_authenticate()"
         if self.family_name == 'gpt':
+            assert self.openai_client is not None, "Need to call Prompter.gpt_authenticate()"
             omit_idxs = self._gpt_prompt_single_sample(
                 **kwargs
             )
             return omit_idxs
+        else:
+            raise ValueError("Single prompting not yet supported for {}".format(self.family_name))
+        
+    def prompt_batched_sample(self,
+                              **kwargs):
+        '''
+        
+        '''
+        if self.family_name == 'gpt':
+            assert self.openai_client is not None, "Need to call Prompter.gpt_authenticate()"
+            omit_idxs = self._gpt_prompt_batched_sample(
+                **kwargs
+            )
+            return omit_idxs
+        else:
+            raise ValueError("Batched prompting not yet supported for {}".format(self.family_name))

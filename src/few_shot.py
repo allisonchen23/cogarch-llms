@@ -1577,7 +1577,7 @@ def k_shot_prompting(model_name,
         #     counter += 1
             
             
-        else:
+        else:  # batched
             if step_idx * n_test_batch < counter:
                 continue
             sample_idxs = sample_idx # Re-naming
@@ -1588,6 +1588,15 @@ def k_shot_prompting(model_name,
             sample_idxs = sample_idxs[:n_batch]
             test_descriptions = test_descriptions[:n_batch]
             
+            model_prompter.prompt_batched_sample(
+                step_idx=step_idx,
+                sample_idxs=sample_idxs,
+                test_sample_prompt=test_sample_prompt,
+                test_role_list=test_role_list,
+                high_image_res=high_image_res,
+                base64_encoding_cache=base64_encoding_cache,
+                test_descriptions=test_descriptions
+            )
             sample_output_dictionary, sample_omit_idxs, raw_response = run_batched_samples(
                 test_sample_prompt=test_sample_prompt,
                 message=message,
