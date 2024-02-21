@@ -423,7 +423,6 @@ def process(pickle_outputs_path,
         metrics_save_path = os.path.join(save_dir, 'metrics_{}.json'.format(n_analyze))
     else:
         n_analyze = None
-        # output_df_save_path = os.path.join(save_dir, os.path.basename(pickle_outputs_path).replace('.pickle', '.csv'))
         metrics_save_path = os.path.join(save_dir, 'metrics.json')
 
     descriptions, labels, predictions, logits = get_output_arrays(
@@ -491,6 +490,18 @@ def process(pickle_outputs_path,
     # if len(np.unique(labels)) != len(class_list) or len(np.unique(predictions)) != len(class_list):
     #     class_list.append('None')
 
+    # Create save paths for cmat array and cmat display
+    if n_analyze is not None:
+        cmat_save_path = os.path.join(save_dir, 'cmat_{}.png'.format(
+            n_analyze
+        ))    
+    else:
+        cmat_save_path = os.path.join(save_dir, 'cmat.png')
+        
+    cmat_array_save_path = cmat_save_path.replace('.png', '.pickle')
+    # Save cmat array
+    write_file(cmat, cmat_array_save_path)
+    # Save confusion matrix display
     try:
         disp = metrics.ConfusionMatrixDisplay(
             cmat, 
@@ -508,12 +519,7 @@ def process(pickle_outputs_path,
         fig, ax = plt.subplots(figsize=(w, h))
         disp.plot(ax=ax, xticks_rotation=80)
         plt.tight_layout()
-        if n_analyze is not None:
-            cmat_save_path = os.path.join(os.path.dirname(pickle_outputs_path), 'cmat_{}.png'.format(
-                n_analyze
-            ))    
-        else:
-            cmat_save_path = os.path.join(os.path.dirname(pickle_outputs_path), 'cmat.png')
+        
         plt.savefig(cmat_save_path)
     except Exception as e:
         informal_log("Unable to make confusion matrix: {}".format(e), log_path)
@@ -544,7 +550,8 @@ if __name__ == "__main__":
         # 'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4v_low_res/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40/',
         # 'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4v_low_res/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40'
 
-        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_fake_gpt_0/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40/gpt_outputs.pickle'
+        # 'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4v_low_res/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40/'
+        'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_None/shuffle_tags_None/50_10_40/'
     ]
     
 
