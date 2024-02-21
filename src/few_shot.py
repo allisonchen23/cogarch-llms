@@ -743,147 +743,147 @@ def calculate_sleep_buffer(sample_messages,
 #             processed_predictions.append(response_string)  # Append the whole darn response?
 #     return processed_predictions
 
-def run_batched_samples(test_sample_prompt,
-                        message,
-                        test_role_list,
-                        test_descriptions,
-                        sample_idxs,  # A list of integers corresponding to sample idxs of the saved test_split.csv file
-                        n_test_batch,
-                        test_df,  # Shuffled
-                        step_idx,
-                        counter,
-                        n_test,
-                        # Label related
-                        class_name_column,
-                        label_dictionary,
-                        class_subset,
-                        gpt_prompt_mode,
-                        gpt_response_type,
-                        # OpenAI parameters
-                        no_gpt,
-                        gpt_model,
-                        n_attempts,
-                        openai_client,
-                        temperature,
-                        sleep_buffer,
-                        max_tokens_response,
-                        flag_filtered_content,
-                        # Logging
-                        save_dir,
-                        log_path,
-                        log_frequency):
-    # Get true test labels for batch and check indices are same as descriptions
-    start_idx = step_idx * n_test_batch
-    end_idx = start_idx + len(sample_idxs)
-    true_test_labels = test_df[class_name_column].iloc[start_idx:end_idx]
-    assert len(true_test_labels) == len(test_descriptions)
-    assert (true_test_labels.index == test_descriptions.index).all()
+# def run_batched_samples(test_sample_prompt,
+#                         message,
+#                         test_role_list,
+#                         test_descriptions,
+#                         sample_idxs,  # A list of integers corresponding to sample idxs of the saved test_split.csv file
+#                         n_test_batch,
+#                         test_df,  # Shuffled
+#                         step_idx,
+#                         counter,
+#                         n_test,
+#                         # Label related
+#                         class_name_column,
+#                         label_dictionary,
+#                         class_subset,
+#                         gpt_prompt_mode,
+#                         gpt_response_type,
+#                         # OpenAI parameters
+#                         no_gpt,
+#                         gpt_model,
+#                         n_attempts,
+#                         openai_client,
+#                         temperature,
+#                         sleep_buffer,
+#                         max_tokens_response,
+#                         flag_filtered_content,
+#                         # Logging
+#                         save_dir,
+#                         log_path,
+#                         log_frequency):
+#     # Get true test labels for batch and check indices are same as descriptions
+#     start_idx = step_idx * n_test_batch
+#     end_idx = start_idx + len(sample_idxs)
+#     true_test_labels = test_df[class_name_column].iloc[start_idx:end_idx]
+#     assert len(true_test_labels) == len(test_descriptions)
+#     assert (true_test_labels.index == test_descriptions.index).all()
     
-    true_test_labels = true_test_labels.to_list()
-    masked_test_labels = []
-    for true_label in true_test_labels:
-        try:
-            masked_test_labels.append(label_dictionary[true_label])
-        except:
-            masked_test_labels.append(None)
+#     true_test_labels = true_test_labels.to_list()
+#     masked_test_labels = []
+#     for true_label in true_test_labels:
+#         try:
+#             masked_test_labels.append(label_dictionary[true_label])
+#         except:
+#             masked_test_labels.append(None)
     
-    # Calculate number of batches
-    n_batches = n_test // n_test_batch
-    if n_test % n_test_batch != 0:
-        n_batches += 1
-    # Log the sample indices
-    if step_idx % log_frequency == 0:
-        informal_log("Step {}/{}: Testing sample idxs {}".format(
-            step_idx + 1,
-            n_batches,
-            sample_idxs
-        ), log_path)
-        # for i in range(n_test_batch):
-        for sample_idx, true_label, masked_label, description in zip(
-            sample_idxs, true_test_labels, masked_test_labels, test_descriptions
-        ):
-            informal_log("Index {} ({} ({})) {}".format(
-                sample_idx,
-                true_label,
-                masked_label,
-                description
-            ), log_path)
+#     # Calculate number of batches
+#     n_batches = n_test // n_test_batch
+#     if n_test % n_test_batch != 0:
+#         n_batches += 1
+#     # Log the sample indices
+#     if step_idx % log_frequency == 0:
+#         informal_log("Step {}/{}: Testing sample idxs {}".format(
+#             step_idx + 1,
+#             n_batches,
+#             sample_idxs
+#         ), log_path)
+#         # for i in range(n_test_batch):
+#         for sample_idx, true_label, masked_label, description in zip(
+#             sample_idxs, true_test_labels, masked_test_labels, test_descriptions
+#         ):
+#             informal_log("Index {} ({} ({})) {}".format(
+#                 sample_idx,
+#                 true_label,
+#                 masked_label,
+#                 description
+#             ), log_path)
 
-        # This print statement is here for easier looking at the batching outputs
-        informal_log("Recap Step {}/{}: Testing sample idxs {}".format(
-            step_idx + 1,
-            n_batches,
-            sample_idxs
-        ), log_path)
+#         # This print statement is here for easier looking at the batching outputs
+#         informal_log("Recap Step {}/{}: Testing sample idxs {}".format(
+#             step_idx + 1,
+#             n_batches,
+#             sample_idxs
+#         ), log_path)
 
-    if gpt_prompt_mode == 'multi_class':
-        if no_gpt:
-            predictions = ['N/A' for _ in range(len(sample_idxs))]
-            response_string = None
-        else:
-            assert type(test_sample_prompt) == list
-            try:
-                response = gpt_utils.submit_request_multi_tries(
-                    n_attempts=n_attempts,
-                        messages=message,
-                        client=openai_client,
-                        model=gpt_model,
-                        temperature=temperature,
-                        max_tokens=max_tokens_response,
-                        retry_timeout=30,
-                        log_path=log_path
-                    )
-            except Exception as e:
-                # Prompt filtering error
-                if 'filter' in str(e) and 'modify' in str(e):
-                    informal_log("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
-                        sample_idx, test_sample_prompt), log_path
-                    )
-                    # If flag filtered content, don't let it cause an exception
-                    if flag_filtered_content:
-                        outputs_dictionary = {}
-                        for sample_idx, description, masked_label in zip(sample_idxs, test_descriptions, masked_test_labels):
-                            outputs_dictionary[(sample_idx, description)] = {
-                                'idx': sample_idx,
-                                'label': masked_label,
-                                'prediction': 'content_filtered'
-                            }
-                        omit_idxs = None
-                        return outputs_dictionary, omit_idxs, str(e)
+#     if gpt_prompt_mode == 'multi_class':
+#         if no_gpt:
+#             predictions = ['N/A' for _ in range(len(sample_idxs))]
+#             response_string = None
+#         else:
+#             assert type(test_sample_prompt) == list
+#             try:
+#                 response = gpt_utils.submit_request_multi_tries(
+#                     n_attempts=n_attempts,
+#                         messages=message,
+#                         client=openai_client,
+#                         model=gpt_model,
+#                         temperature=temperature,
+#                         max_tokens=max_tokens_response,
+#                         retry_timeout=30,
+#                         log_path=log_path
+#                     )
+#             except Exception as e:
+#                 # Prompt filtering error
+#                 if 'filter' in str(e) and 'modify' in str(e):
+#                     informal_log("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
+#                         sample_idx, test_sample_prompt), log_path
+#                     )
+#                     # If flag filtered content, don't let it cause an exception
+#                     if flag_filtered_content:
+#                         outputs_dictionary = {}
+#                         for sample_idx, description, masked_label in zip(sample_idxs, test_descriptions, masked_test_labels):
+#                             outputs_dictionary[(sample_idx, description)] = {
+#                                 'idx': sample_idx,
+#                                 'label': masked_label,
+#                                 'prediction': 'content_filtered'
+#                             }
+#                         omit_idxs = None
+#                         return outputs_dictionary, omit_idxs, str(e)
 
-                    outputs_dictionary = None
-                    omit_idxs = None # TODO: Not sure how to handle this yet
-                # Reaching here means a different type of error
-                informal_log('{} See log for details.'.format(e), log_path)
-                return e
-            time.sleep(sleep_buffer)
+#                     outputs_dictionary = None
+#                     omit_idxs = None # TODO: Not sure how to handle this yet
+#                 # Reaching here means a different type of error
+#                 informal_log('{} See log for details.'.format(e), log_path)
+#                 return e
+#             time.sleep(sleep_buffer)
 
-            response_string = gpt_utils.get_response_strings(
-                response=response,
-                gpt_model=gpt_model)[0]
+#             response_string = gpt_utils.get_response_strings(
+#                 response=response,
+#                 gpt_model=gpt_model)[0]
             
-            predictions = extract_batched_predictions(
-                response_string=response_string,
-                prompt=test_sample_prompt)
+#             predictions = extract_batched_predictions(
+#                 response_string=response_string,
+#                 prompt=test_sample_prompt)
 
-        if gpt_response_type == 'prediction':
-            # Create outputs dictionary
-            outputs_dictionary = {}
-            # If last batch has less samples than n_test_batch, this will only select first n_batch samples as listed in sample_idxs
-            for sample_idx, description, masked_label, prediction in zip(sample_idxs, test_descriptions, masked_test_labels, predictions):
-                outputs_dictionary[(sample_idx, description)] = {
-                    'idx': sample_idx,
-                    'label': masked_label,
-                    'prediction': prediction
-                }
-            omit_idxs = None
-        else: 
-            raise ValueError("gpt_response_type {} not supported".format(gpt_response_type))
+#         if gpt_response_type == 'prediction':
+#             # Create outputs dictionary
+#             outputs_dictionary = {}
+#             # If last batch has less samples than n_test_batch, this will only select first n_batch samples as listed in sample_idxs
+#             for sample_idx, description, masked_label, prediction in zip(sample_idxs, test_descriptions, masked_test_labels, predictions):
+#                 outputs_dictionary[(sample_idx, description)] = {
+#                     'idx': sample_idx,
+#                     'label': masked_label,
+#                     'prediction': prediction
+#                 }
+#             omit_idxs = None
+#         else: 
+#             raise ValueError("gpt_response_type {} not supported".format(gpt_response_type))
         
-    else:
-        raise ValueError("{} gpt prompt mode not supported".format(gpt_prompt_mode))
+#     else:
+#         raise ValueError("{} gpt prompt mode not supported".format(gpt_prompt_mode))
     
-    return outputs_dictionary, omit_idxs, response_string
+#     return outputs_dictionary, omit_idxs, response_string
 
 def k_shot_prompting(model_name,
                      csv_path,
@@ -1479,7 +1479,7 @@ def k_shot_prompting(model_name,
             region=region
         )
     # counter = n_tested  # keep track of number of samples tested
-    prompt_sizes = []
+    # prompt_sizes = []
 
     for step_idx in range(len(test_prompts)):
         test_sample_prompt = test_prompts[step_idx]
@@ -1677,17 +1677,16 @@ def k_shot_prompting(model_name,
     # When finished, save again
     write_file(outputs_dictionary, outputs_save_path, overwrite=True)
     write_file(list(omit_test_idxs), omit_test_idxs_path, overwrite=True)
-    # if n_test_batch is not None:
     write_file(raw_responses, raw_responses_save_path, overwrite=True)
 
     informal_log("Completed GPT prompting for {} test samples. Saved outputs to {}".format(n_test, outputs_save_path), log_path)
-    informal_log("Average prompt_size: {}".format(np.mean(prompt_sizes)), log_path)
-    informal_log("Number of requests: {}".format(len(prompt_sizes)), log_path)
-    informal_log("Total number of tokens: {}".format(np.sum(prompt_sizes)), log_path)
+    informal_log("Average prompt_size: {}".format(np.mean(model_prompter.prompt_sizes)), log_path)
+    informal_log("Number of requests: {}".format(len(model_prompter.prompt_sizes)), log_path)
+    informal_log("Total number of tokens: {}".format(np.sum(model_prompter.prompt_sizes)), log_path)
     prompt_size_info = {
-        'average': float(np.mean(prompt_sizes)),
-        'total': float(np.sum(prompt_sizes)),
-        'n_prompts': len(prompt_sizes)
+        'average': float(np.mean(model_prompter.prompt_sizes)),
+        'total': float(np.sum(model_prompter.prompt_sizes)),
+        'n_prompts': len(model_prompter.prompt_sizes)
     }
     prompt_size_save_path = os.path.join(log_dir, 'prompt_sizes.json')
     write_file(prompt_size_info, prompt_size_save_path)
