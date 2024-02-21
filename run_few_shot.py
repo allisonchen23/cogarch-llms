@@ -63,6 +63,7 @@ if __name__ == "__main__":
         help='If set, mask out class name in prompts')
     parser.add_argument('--fake_label_seed', type=int, default=None, 
         help='Seed for selecting fake labels. >=0 sets seed, <0 is no seed (random), None is select in order')
+    parser.add_argument('--prompt_response', action='store_true', help='If set, prompt response for model to fill in')
     # Data and prompting parameters
     parser.add_argument('--class_name_column', type=str, default='class_name',
         help="Name of column to pull class names. Default: 'class_name'")
@@ -80,7 +81,7 @@ if __name__ == "__main__":
         help='If set, utilize high image resolution. Only used if args.use_images is True')
     # Debugging related parameters
     parser.add_argument('--debug', action='store_true', help='If set, create debug directory')
-    parser.add_argument('--no_gpt', action='store_true', help='If set, do not send OpenAI requests')
+    parser.add_argument('--no_model', action='store_true', help='If set, do not send OpenAI requests')
     
     args = parser.parse_args()
 
@@ -172,7 +173,9 @@ if __name__ == "__main__":
             mask_string=args.mask_string,
             fake_label_mode=args.fake_label_mode,
             fake_label_seed=args.fake_label_seed,
+            prompt_response=args.prompt_response,
             dataset_id=dataset_id,
+            # Shuffling
             shuffle_class_list_seed=args.shuffle_class_list_seed,
             shuffle_tags_seed=args.shuffle_tags_seed,
             shuffle_train_seed=args.shuffle_train_seed,
@@ -197,7 +200,7 @@ if __name__ == "__main__":
             experiment_id=experiment_id,
             overwrite=args.overwrite,
             debug=args.debug,
-            no_gpt=args.no_gpt)
+            no_model=args.no_model)
         
         # If running into token limits and not using long-range models, set GPT model to long range and run again
         if type(outputs_save_path) == ValueError and \
@@ -235,7 +238,9 @@ if __name__ == "__main__":
                     mask_string=args.mask_string,
                     fake_label_mode=args.fake_label_mode,
                     fake_label_seed=args.fake_label_seed,
+                    prompt_response=args.prompt_response,
                     dataset_id=dataset_id,
+                    # Shuffling
                     shuffle_class_list_seed=args.shuffle_class_list_seed,
                     shuffle_tags_seed=args.shuffle_tags_seed,
                     shuffle_train_seed=args.shuffle_train_seed,
@@ -260,7 +265,7 @@ if __name__ == "__main__":
                     experiment_id=experiment_id,
                     overwrite=args.overwrite,
                     debug=args.debug,
-                    no_gpt=args.no_gpt)
+                    no_model=args.no_model)
         
         if outputs_save_path is not None:
             # Store list of all directories that need to be processed in backlogs/backlogs.txt

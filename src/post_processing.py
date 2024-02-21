@@ -62,6 +62,18 @@ def _effectively_none(output):
         return True
     return False
 
+def _mark_none(output, class_list_flattened):
+    '''
+    Mark None if none of the words from the flattened class list appear in output
+    '''
+    mark_none = True
+    for word in class_list_flattened:
+        if word in output:
+            mark_none = False
+            break
+    
+    return mark_none
+
 def patch_dirty_outputs(output_df,
                         class_set,
                         patches_path,
@@ -88,36 +100,53 @@ def patch_dirty_outputs(output_df,
         }
     output_df['raw_prediction'] = output_df['prediction']
     n_patches_added = 0
-    # output_df['patched_prediction'] = output_df['prediction']
-    # if gpt_response_type == 'prediction':
+
+    # Flatten class list
+    class_list_flattened = []
+    for class_name in list(class_set):
+        words = class_name.split('_')
+        class_list_flattened += words
+
+    
     for prediction in output_df['prediction'].to_list():
         need_manual_input = False
         if prediction not in class_set:
             # Replace all the 'It is not possible' and similars with 'None'
+            
             if _effectively_none(prediction):
                 output_df['prediction'] = output_df['prediction'].replace(
                     to_replace=prediction,
                     value='None'
                 )
-                
-            # Check if lowercase version is in class set or if we can manually fix it
-            elif prediction.lower() in class_set:
-                patches[prediction] = prediction.lower()
+            # Clean prediction by 1) removing whitespace, 2) making lowercase, 3) replacing single quotes and \_
+            cleaned_prediction = prediction.strip()
+            cleaned_prediction = cleaned_prediction.lower()
+            cleaned_prediction = cleaned_prediction.replace("'", "")
+            cleaned_prediction = cleaned_prediction.replace("\_", "_")
+
+            if cleaned_prediction in class_set:
+                patches[prediction] = cleaned_prediction
+            # elif prediction.lower() in class_set:
+            #     patches[prediction] = prediction.lower()
             elif ':' in prediction: # Account for GPT output of 'Category: X'
-                split_pred = prediction.split(': ')[-1].lower()
+                split_pred = cleaned_prediction.split(': ')[-1].lower()
                 if split_pred in class_set:
                     patches[prediction] = split_pred
                 elif split_pred[-1] == '.' and split_pred[:-1] in class_set:
                     patches[prediction] = split_pred[:-1]
                 else:
                     need_manual_input = True
-            elif prediction[-1] == '.':  # Account for output ending in '.'
-                if prediction[:-1].lower() in class_set:
-                    patches[prediction] = prediction[:-1].lower()
-                else:
-                    need_manual_input = True
-            elif prediction.replace("'", "").lower() in class_set:
-                patches[prediction] = prediction.replace("'", "").lower()
+            elif cleaned_prediction[-1] == '.' and cleaned_prediction[:-1] in class_set:  # Account for output ending in '.'
+                if cleaned_prediction[:-1] in class_set:
+                    patches[prediction] = cleaned_prediction[:-1]
+                # else:
+                #     need_manual_input = True
+            # elif prediction.replace("'", "").lower() in class_set: # Account for single quotes around answer
+            #     patches[prediction] = prediction.replace("'", "").lower()
+            # elif prediction.replace("\_", "_").lower() in class_set:
+            #     patches[prediction] = prediction.replace("\_", "_").lower()
+            elif _mark_none(cleaned_prediction, class_list_flattened):
+                patches[prediction] = "None"
             else:
                 need_manual_input = True
             # elif prediction.split(': ')[-1].lower() in class_set: # Account for GPT output of 'Category: X'
@@ -423,7 +452,6 @@ def process(pickle_outputs_path,
         metrics_save_path = os.path.join(save_dir, 'metrics_{}.json'.format(n_analyze))
     else:
         n_analyze = None
-        # output_df_save_path = os.path.join(save_dir, os.path.basename(pickle_outputs_path).replace('.pickle', '.csv'))
         metrics_save_path = os.path.join(save_dir, 'metrics.json')
 
     descriptions, labels, predictions, logits = get_output_arrays(
@@ -491,6 +519,18 @@ def process(pickle_outputs_path,
     # if len(np.unique(labels)) != len(class_list) or len(np.unique(predictions)) != len(class_list):
     #     class_list.append('None')
 
+    # Create save paths for cmat array and cmat display
+    if n_analyze is not None:
+        cmat_save_path = os.path.join(save_dir, 'cmat_{}.png'.format(
+            n_analyze
+        ))    
+    else:
+        cmat_save_path = os.path.join(save_dir, 'cmat.png')
+        
+    cmat_array_save_path = cmat_save_path.replace('.png', '.pickle')
+    # Save cmat array
+    write_file(cmat, cmat_array_save_path)
+    # Save confusion matrix display
     try:
         disp = metrics.ConfusionMatrixDisplay(
             cmat, 
@@ -508,12 +548,7 @@ def process(pickle_outputs_path,
         fig, ax = plt.subplots(figsize=(w, h))
         disp.plot(ax=ax, xticks_rotation=80)
         plt.tight_layout()
-        if n_analyze is not None:
-            cmat_save_path = os.path.join(os.path.dirname(pickle_outputs_path), 'cmat_{}.png'.format(
-                n_analyze
-            ))    
-        else:
-            cmat_save_path = os.path.join(os.path.dirname(pickle_outputs_path), 'cmat.png')
+        
         plt.savefig(cmat_save_path)
     except Exception as e:
         informal_log("Unable to make confusion matrix: {}".format(e), log_path)
@@ -544,7 +579,8 @@ if __name__ == "__main__":
         # 'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4v_low_res/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40/',
         # 'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4v_low_res/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40'
 
-        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_fake_gpt_0/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/50_10_40/gpt_outputs.pickle'
+        # 'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4v_low_res/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40/'
+        'saved_val/0_shot/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/llama/lmsys-vicuna-13b-v1.5-prompt_response/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/shuffle_test_seed_0/50_10_40'
     ]
     
 

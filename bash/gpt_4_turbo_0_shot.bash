@@ -12,14 +12,15 @@
 python run_gpt_few_shot.py \
 --mode prompt \
 --csv_path data/imagenet_captions/clean_filter_lang/hierarchy/86_classes/c0_2-c1_9-c2_22-c3_86-12_19_2023.csv \
+--use_val \
 --k 0 \
 --text_column tags \
 --gpt_model gpt-4-1106-preview \
---experiment_id imagenet_captions/clean_filter_lang/hierarchy \
---n_test 2500 \
---n_test_batch 10 \
---class_name_column category${SLURM_ARRAY_TASK_ID} \
+--experiment_id "" \
+--n_test 50 \
+--class_name_column category2 \
 --shuffle_class_list_seed 0 \
+--shuffle_tags_seed 0 \
 --random_sample_k_seed 0 \
 --shuffle_test_seed 0 \
 --mask_label_in_description \

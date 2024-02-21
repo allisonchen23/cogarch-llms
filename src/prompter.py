@@ -1,10 +1,15 @@
 
+from fastchat.model import load_model, get_conversation_template
 import os, sys
 import time
+import torch
+from transformers import AutoTokenizer, AutoConfig, AutoModelForCausalLM
 # sys.path.insert(0, 'src')
 from constants import FAMILY_MAP
 from utils import gpt_utils
+from utils.model_utils import prepare_device
 from utils.utils import write_file, informal_log
+
 
 class Prompter():
     def __init__(self,
@@ -15,6 +20,7 @@ class Prompter():
                  class_subset,
                  use_images,
                  max_tokens_response,
+                 no_model,
                  # Store outputs
                  outputs_dictionary,
                  raw_responses,
@@ -28,8 +34,14 @@ class Prompter():
         self.class_subset = class_subset
         self.use_images = use_images
         self.max_tokens_response = max_tokens_response
+        self.no_model = no_model
 
+        # For GPT
         self.openai_client = None
+        # For LLaMA/LLaVA
+        self.device = None
+        self.tokenizer = None
+        self.model = None
 
         # Batching
         self.n_test_batch = n_test_batch
@@ -59,7 +71,45 @@ class Prompter():
             region=region)
         informal_log("Created OpenAI client", self.log_path)
         return self.openai_client
+    
+    def get_model(self):
+        self.device = 'cuda' if torch.cuda.is_available() else 'cpu'
+        n_gpu = torch.cuda.device_count()
+        if self.no_model:
+            return
+        
+        if self.family_name == 'llama':
+            self.model, self.tokenizer = load_model(
+                model_path=self.model_name,
+                device=self.device,
+                num_gpus=n_gpu
+            )
+            # self.tokenizer = AutoTokenizer.from_pretrained(self.model_name, padding_side='left')
+            # self.model = AutoModelForCausalLM.from_pretrained(self.model_name).to(self.device)
+            # Default values are 1.0 to avoid warnings about setting do_sample and temperature
+            # self.model.generation_config.temperature = 1.0
+            # self.model.generation_config.top_p = 1.0
+            
+    def _update_outputs_dictionary(self,
+                                   sample_idx,
+                                   test_description,
+                                   masked_test_label,
+                                   prediction):
+        '''
+        Add sample to outputs_dictionary and update counter if it doesn't already exist
 
+        '''
+        if (sample_idx, test_description) not in self.outputs_dictionary:
+            self.counter += 1
+        self.outputs_dictionary[(sample_idx, test_description)] = {
+            'idx': sample_idx,
+            'label': masked_test_label,
+            'prediction': prediction
+        }
+
+    '''
+    GPT prompters
+    '''
     def _gpt_build_message(self,
                            step_idx,
                            test_sample_prompt,
@@ -94,7 +144,8 @@ class Prompter():
 
         return message
     
-    def _gpt_prompt_single_sample(self,
+    
+    def gpt_prompt_single_sample(self,
                                   step_idx,
                                   sample_idx,
                                   # Building message related
@@ -109,7 +160,7 @@ class Prompter():
                                   # Subset related
                                   class_subset,
                                   # OpenAI params
-                                  no_gpt,
+                                #   no_gpt,
                                   n_attempts,
                                 #   openai_client,
                                   temperature,
@@ -122,11 +173,10 @@ class Prompter():
             high_image_res=high_image_res,
             base64_encoding_cache=base64_encoding_cache
         )
-        if (sample_idx, test_description) in self.outputs_dictionary:
-            informal_log("Sample {} ({}/{}) already tested".format(
-                sample_idx, step_idx + 1, self.n_test), self.log_path)
-            # counter += 1 already counted for by using n_tested
-            return None
+        # if (sample_idx, test_description) in self.outputs_dictionary:
+        #     informal_log("Sample {} ({}/{}) already tested".format(
+        #         sample_idx, step_idx + 1, self.n_test), self.log_path)
+        #     return None
         
         assert step_idx == self.counter
         # Get masked label
@@ -150,7 +200,7 @@ class Prompter():
                          self.log_path)
             return None
         
-        if no_gpt:
+        if self.no_model:
             prediction = 'N/A'
         else:
             try:
@@ -183,14 +233,21 @@ class Prompter():
             
         self.raw_responses.append(prediction)
             
-        # sample_outputs_dictionary = {}
-        self.outputs_dictionary[(sample_idx, test_description)] = {
-            'idx': sample_idx,
-            'label': masked_test_label,
-            'prediction': prediction,
-        }
+        # self.outputs_dictionary[(sample_idx, test_description)] = {
+        #     'idx': sample_idx,
+        #     'label': masked_test_label,
+        #     'prediction': prediction,
+        # }
+        # self.counter += 1
+
+        self._update_outputs_dictionary(
+            sample_idx=sample_idx,
+            test_description=test_description,
+            masked_test_label=masked_test_label,
+            prediction=prediction
+        )
+
         omit_idxs = []
-        self.counter += 1
         return omit_idxs
 
     def _gpt_extract_batched_predictions(self,
@@ -263,7 +320,7 @@ class Prompter():
                                    true_test_labels,
                                    label_dictionary,
                                    # OpenAI params
-                                   no_gpt,
+                                #    no_gpt,
                                    n_attempts,
                                    temperature,
                                    sleep_buffer,
@@ -309,7 +366,7 @@ class Prompter():
                 sample_idxs
             ), self.log_path)
 
-        if no_gpt:
+        if self.no_model:
             predictions = ['N/A' for _ in range(len(sample_idxs))]
             response_string = None
         else:
@@ -358,15 +415,21 @@ class Prompter():
             
             # Add outputs to outputs_dictionary, but only those with descriptions/labels in case batch is cut short
             for sample_idx, description, masked_label, prediction in zip(sample_idxs, test_descriptions, masked_test_labels, predictions):
-                # Update counter
-                if (sample_idx, description) not in self.outputs_dictionary:
-                    self.counter += 1
-                # Add to dictionary or override existing entry
-                self.outputs_dictionary[(sample_idx, description)] = {
-                    'idx': sample_idx,
-                    'label': masked_label,
-                    'prediction': prediction
-                }
+                # # Update counter
+                # if (sample_idx, description) not in self.outputs_dictionary:
+                #     self.counter += 1
+                # # Add to dictionary or override existing entry
+                # self.outputs_dictionary[(sample_idx, description)] = {
+                #     'idx': sample_idx,
+                #     'label': masked_label,
+                #     'prediction': prediction
+                # }
+                self._update_outputs_dictionary(
+                    sample_idx=sample_idx,
+                    test_description=description,
+                    masked_test_label=masked_label,
+                    prediction=prediction
+                )
             omit_idxs = []
 
         # self.counter += len(test_descriptions)
@@ -374,6 +437,132 @@ class Prompter():
             
         return omit_idxs
     
+    '''
+    LLaVA/LLaMA prompters
+    '''
+
+    def _llama_build_message(self, 
+                             step_idx,
+                             test_sample_prompt,
+                             test_role_list):
+        if 'vicuna' in self.model_name:
+            system_message = test_sample_prompt[0]
+            test_role_list = [role.upper() for role in test_role_list]
+            # messages = list(zip(test_role_list, test_sample_prompt))[1:]
+
+            
+            conversation = get_conversation_template(self.model_name)
+
+            conversation.system_message = system_message
+            for role, message in zip(test_role_list[0:], test_sample_prompt[0:]):
+                conversation.append_message(role, message)
+            #     system_message=system_message,
+            #     messages=messages
+            # )
+
+            # Add prompt for assistant
+            # conversation.append_message(conversation.roles[1], "The most likely class label is ")
+
+            message_string = conversation.get_prompt()
+        if step_idx == 0:
+            sample_message_save_path = os.path.join(self.save_dir, 'sample_test_payload.json')
+            write_file(message_string, sample_message_save_path)
+        return message_string
+    
+    def llama_prompt_single_sample(self,
+                                  step_idx,
+                                  sample_idx,
+                                  # Building message related
+                                  test_sample_prompt,
+                                  test_role_list,
+                                  test_description,
+                                #   high_image_res,
+                                #   base64_encoding_cache,
+                                  # Label related
+                                  true_test_label,
+                                  label_dictionary,
+                                  # Subset related
+                                  class_subset
+                                  ):
+        # if (sample_idx, test_description) in self.outputs_dictionary:
+        #     informal_log("Sample {} ({}/{}) already tested".format(
+        #         sample_idx, step_idx + 1, self.n_test), self.log_path)
+        #     return None
+        
+        assert step_idx == self.counter
+
+        # Get masked label
+        try: 
+            masked_test_label = label_dictionary[true_test_label]
+        except:
+            masked_test_label = None
+
+        # Log step
+        if step_idx % self.log_frequency == 0:
+            informal_log('Sample {}/{}: Index {} ({} ({})): {}'.format(
+                self.counter + 1, 
+                self.n_test, 
+                sample_idx, 
+                true_test_label, 
+                masked_test_label, 
+                test_description), self.log_path)
+        # Skip if not part of class subset
+        if class_subset is not None and masked_test_label is None:
+            informal_log('\tLabel {} not part of class subset. Skipping'.format(true_test_label), 
+                         self.log_path)
+            return None
+        
+        message = self._llama_build_message( 
+            step_idx=step_idx,
+            test_sample_prompt=test_sample_prompt,
+            test_role_list=test_role_list)
+        
+        if self.no_model:
+            prediction = 'N/A'
+        else:
+            inputs = self.tokenizer(message, return_tensors='pt', padding=True)
+            inputs = inputs.to(self.device)
+
+            self.prompt_sizes.append(inputs['input_ids'].shape[-1])
+
+            output_ids = self.model.generate(
+                **inputs,
+                do_sample=False,
+                # temperature=False,
+                # top_p=False,
+            )
+
+            prediction = self.tokenizer.decode(
+                output_ids[0][len(inputs['input_ids'][0]):],
+                skip_special_tokens=True,
+                spaces_between_special_tokens=False
+            )
+
+            full_string = self.tokenizer.decode(
+                output_ids[0],
+                skip_special_tokens=True,
+                spaces_between_special_tokens=False
+            )
+        self.raw_responses.append(prediction)
+
+        # self.outputs_dictionary[(sample_idx, test_description)] = {
+        #     'idx': sample_idx,
+        #     'label': masked_test_label,
+        #     'prediction': prediction
+        # }
+        # self.counter += 1
+
+        # Update outputs dictionary and counter
+        self._update_outputs_dictionary(
+            sample_idx=sample_idx,
+            test_description=test_description,
+            masked_test_label=masked_test_label,
+            prediction=prediction
+        )
+        omit_idxs = []
+        return omit_idxs
+    
+
     def prompt_single_sample(self,
                              **kwargs):
         '''
