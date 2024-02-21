@@ -331,7 +331,7 @@ class Prompter():
                     informal_log("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
                         sample_idx, test_sample_prompt), self.log_path
                     )
-                    # If flag_filtered_content is set, don't let it cause an exception
+                    # If flag_filtered_content is set, don't let it cause an exception, treat as if predicted 'content_filtered'
                     if flag_filtered_content:
                         outputs_dictionary = {}
                         for sample_idx, description, masked_label in zip(sample_idxs, test_descriptions, masked_test_labels):
@@ -340,7 +340,7 @@ class Prompter():
                                 'label': masked_label,
                                 'prediction': 'content_filtered'
                             }
-                        omit_idxs = None
+                        omit_idxs = []
                         return omit_idxs
                     omit_idxs = None # TODO: Not sure how to handle this yet--omit all of them?
                 # Reaching here means a different type of error
@@ -352,12 +352,16 @@ class Prompter():
                 response=response,
                 gpt_model=self.model_name)[0]
             
-            predictions = self._extract_batched_predictions(
+            predictions = self._gpt_extract_batched_predictions(
                 response_string=response_string,
                 prompt=test_sample_prompt)
             
-            # Add outputs to outputs_dictionary
+            # Add outputs to outputs_dictionary, but only those with descriptions/labels in case batch is cut short
             for sample_idx, description, masked_label, prediction in zip(sample_idxs, test_descriptions, masked_test_labels, predictions):
+                # Update counter
+                if (sample_idx, description) not in self.outputs_dictionary:
+                    self.counter += 1
+                # Add to dictionary or override existing entry
                 self.outputs_dictionary[(sample_idx, description)] = {
                     'idx': sample_idx,
                     'label': masked_label,
@@ -365,10 +369,10 @@ class Prompter():
                 }
             omit_idxs = []
 
-        self.counter += len(test_descriptions)
-        self.raw_response.append(response_string)
+        # self.counter += len(test_descriptions)
+        self.raw_responses.append(response_string)
             
-        return
+        return omit_idxs
     
     def prompt_single_sample(self,
                              **kwargs):

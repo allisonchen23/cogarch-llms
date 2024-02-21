@@ -586,108 +586,108 @@ def calculate_sleep_buffer(sample_messages,
     sleep_buffer = max(0.1, mean_tokens_per_prompt / max_tokens_per_min) # Minimum sleep buffer of 0.1 seconds
     return sleep_buffer
 
-def run_single_sample(test_sample_prompt,
-                      message,
-                    #   test_role_list,
-                      test_description,
-                      sample_idx,
-                      test_df,
-                      step_idx,
-                      counter,
-                      n_test,
-                      # Label related
-                      class_name_column,
-                      label_dictionary,
-                      class_subset,
-                      gpt_prompt_mode,
-                      gpt_response_type,
-                      # OpenAI parameters
-                      no_gpt,
-                      gpt_model,
-                      n_attempts,
-                      openai_client,
-                      temperature,
-                      max_tokens_response,
-                      sleep_buffer,
-                      # Logging
-                      save_dir,
-                      log_path,
-                      log_frequency):
-    '''
+# def run_single_sample(test_sample_prompt,
+#                       message,
+#                     #   test_role_list,
+#                       test_description,
+#                       sample_idx,
+#                       test_df,
+#                       step_idx,
+#                       counter,
+#                       n_test,
+#                       # Label related
+#                       class_name_column,
+#                       label_dictionary,
+#                       class_subset,
+#                       gpt_prompt_mode,
+#                       gpt_response_type,
+#                       # OpenAI parameters
+#                       no_gpt,
+#                       gpt_model,
+#                       n_attempts,
+#                       openai_client,
+#                       temperature,
+#                       max_tokens_response,
+#                       sleep_buffer,
+#                       # Logging
+#                       save_dir,
+#                       log_path,
+#                       log_frequency):
+#     '''
     
-    Returns
-        dict, list[int] or None
-            dict : with 1 entry for this sample's output
-            list[int] : with 1 entry for this sample's sample_idx if it should be omitted
-    '''
-    # Make sure test_description is not empty
-    if test_description == '':
-        raise ValueError("Encountered empty description, this should've been taken care of in class_hierarchy.ipynb")
+#     Returns
+#         dict, list[int] or None
+#             dict : with 1 entry for this sample's output
+#             list[int] : with 1 entry for this sample's sample_idx if it should be omitted
+#     '''
+#     # Make sure test_description is not empty
+#     if test_description == '':
+#         raise ValueError("Encountered empty description, this should've been taken care of in class_hierarchy.ipynb")
 
 
-    # Get labels (true and masked)
-    true_test_label = test_df[class_name_column].iloc[step_idx]
-    try:
-        masked_test_label = label_dictionary[true_test_label]
-    except:
-        masked_test_label = None
+#     # Get labels (true and masked)
+#     true_test_label = test_df[class_name_column].iloc[step_idx]
+#     try:
+#         masked_test_label = label_dictionary[true_test_label]
+#     except:
+#         masked_test_label = None
     
-    # Log
-    if step_idx % log_frequency == 0:
-        informal_log('Sample {}/{}: Index {} ({} ({})): {}'.format(counter + 1, n_test, sample_idx, true_test_label, masked_test_label, test_description), log_path)
+#     # Log
+#     if step_idx % log_frequency == 0:
+#         informal_log('Sample {}/{}: Index {} ({} ({})): {}'.format(counter + 1, n_test, sample_idx, true_test_label, masked_test_label, test_description), log_path)
     
-    # Check if current test samples if part of class_subset; continue if not
-    if class_subset is not None and masked_test_label is None:
-        informal_log('\tLabel {} not part of class subset. Skipping'.format(true_test_label), log_path)
-    else: # Valid test example
-        if gpt_prompt_mode == 'single_class':
-            raise ValueError("{} gpt prompt mode no longer supported".format(gpt_prompt_mode))
-        elif gpt_prompt_mode == 'multi_class':
-            if no_gpt:
-                prediction = 'N/A'
-            else:
-                try:
-                    response = gpt_utils.submit_request_multi_tries(
-                        n_attempts=n_attempts,
-                        messages=message,
-                        client=openai_client,
-                        model=gpt_model,
-                        temperature=temperature,
-                        max_tokens=max_tokens_response,
-                        retry_timeout=30,
-                        log_path=log_path
-                    )
-                except Exception as e:
-                    # Prompt filtering error
-                    if 'filter' in str(e) and 'modify' in str(e):
-                        print("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
-                            sample_idx, test_sample_prompt)
-                        )
+#     # Check if current test samples if part of class_subset; continue if not
+#     if class_subset is not None and masked_test_label is None:
+#         informal_log('\tLabel {} not part of class subset. Skipping'.format(true_test_label), log_path)
+#     else: # Valid test example
+#         if gpt_prompt_mode == 'single_class':
+#             raise ValueError("{} gpt prompt mode no longer supported".format(gpt_prompt_mode))
+#         elif gpt_prompt_mode == 'multi_class':
+#             if no_gpt:
+#                 prediction = 'N/A'
+#             else:
+#                 try:
+#                     response = gpt_utils.submit_request_multi_tries(
+#                         n_attempts=n_attempts,
+#                         messages=message,
+#                         client=openai_client,
+#                         model=gpt_model,
+#                         temperature=temperature,
+#                         max_tokens=max_tokens_response,
+#                         retry_timeout=30,
+#                         log_path=log_path
+#                     )
+#                 except Exception as e:
+#                     # Prompt filtering error
+#                     if 'filter' in str(e) and 'modify' in str(e):
+#                         print("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
+#                             sample_idx, test_sample_prompt)
+#                         )
 
-                        outputs_dictionary = None
-                        omit_idxs = [sample_idx]
-                    # Reaching here means a different type of error
-                    informal_log('{} See log for details.'.format(e), log_path)
-                    return e
+#                         outputs_dictionary = None
+#                         omit_idxs = [sample_idx]
+#                     # Reaching here means a different type of error
+#                     informal_log('{} See log for details.'.format(e), log_path)
+#                     return e
 
-                time.sleep(sleep_buffer)
-                prediction = gpt_utils.get_response_strings(
-                    response,
-                    gpt_model=gpt_model)[0]
+#                 time.sleep(sleep_buffer)
+#                 prediction = gpt_utils.get_response_strings(
+#                     response,
+#                     gpt_model=gpt_model)[0]
 
-            if gpt_response_type == 'prediction':
-                outputs_dictionary = {}
-                outputs_dictionary[(sample_idx, test_description)] = {
-                    'idx': sample_idx,
-                    'label': masked_test_label,
-                    'prediction': prediction
-                }
-                omit_idxs = None
-            elif gpt_response_type == 'probability_array':
-                raise ValueError("gpt_response_type {} no longer supported".format(gpt_response_type))
-        else:
-            raise ValueError("Prompt mode {} not supported.".format(gpt_prompt_mode))
-    return outputs_dictionary, omit_idxs
+#             if gpt_response_type == 'prediction':
+#                 outputs_dictionary = {}
+#                 outputs_dictionary[(sample_idx, test_description)] = {
+#                     'idx': sample_idx,
+#                     'label': masked_test_label,
+#                     'prediction': prediction
+#                 }
+#                 omit_idxs = None
+#             elif gpt_response_type == 'probability_array':
+#                 raise ValueError("gpt_response_type {} no longer supported".format(gpt_response_type))
+#         else:
+#             raise ValueError("Prompt mode {} not supported.".format(gpt_prompt_mode))
+#     return outputs_dictionary, omit_idxs
 
 # def extract_batched_predictions(response_string,
 #                                 prompt):
@@ -1412,8 +1412,8 @@ def k_shot_prompting(model_name,
     if n_test is None:
         n_test = len(test_prompts)
     
-    if debug and n_test > 20:
-        n_test = 20
+    # if debug and n_test > 20:
+    #     n_test = 20
 
     # If sleep_buffer is None, calculate it automatically based on limits and token lengths of first 5 prompts
     if family_name == 'gpt' and (sleep_buffer is None or sleep_buffer < 0):
@@ -1474,11 +1474,11 @@ def k_shot_prompting(model_name,
     #     azure=azure,
     #     region=region)
     if family_name == 'gpt':
-        openai_client = model_prompter.gpt_authenticate(
+        model_prompter.gpt_authenticate(
             azure=azure,
             region=region
         )
-    counter = n_tested  # keep track of number of samples tested
+    # counter = n_tested  # keep track of number of samples tested
     prompt_sizes = []
 
     for step_idx in range(len(test_prompts)):
@@ -1578,7 +1578,9 @@ def k_shot_prompting(model_name,
             
             
         else:  # batched
-            if step_idx * n_test_batch < counter:
+            # Check if the full batch is already tested
+            if (step_idx + 1) * n_test_batch <= model_prompter.counter:
+                informal_log("Batch {}/{} already tested".format(step_idx + 1, model_prompter.n_batches))
                 continue
             sample_idxs = sample_idx # Re-naming
 
@@ -1588,7 +1590,7 @@ def k_shot_prompting(model_name,
             test_descriptions = test_df[text_column].iloc[start_idx : end_idx]
             true_test_labels = test_df[class_name_column].iloc[start_idx : end_idx]
             # May need to cut the last batch short
-            n_batch = min(n_test_batch, n_test - counter)
+            n_batch = min(n_test_batch, n_test - model_prompter.counter)
             sample_idxs = sample_idxs[:n_batch]
             test_descriptions = test_descriptions[:n_batch]
             true_test_labels = true_test_labels[:n_batch]
@@ -1605,7 +1607,13 @@ def k_shot_prompting(model_name,
                 # Descriptions and labels
                 test_descriptions=test_descriptions,
                 true_test_labels=true_test_labels,
-                label_dictionary=label_dictionary
+                label_dictionary=label_dictionary,
+                # OpenAI parameters
+                no_gpt=no_gpt,
+                n_attempts=n_attempts,
+                temperature=temperature,
+                sleep_buffer=sleep_buffer,
+                flag_filtered_content=flag_filtered_content
             )
             # sample_output_dictionary, sample_omit_idxs, raw_response = run_batched_samples(
             #     test_sample_prompt=test_sample_prompt,

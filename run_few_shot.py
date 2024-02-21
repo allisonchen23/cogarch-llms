@@ -136,9 +136,8 @@ if __name__ == "__main__":
 
     experiment_id = args.experiment_id
     if args.debug and args.n_test > 10:
-        n_test = 10
-    else:
-        n_test = args.n_test
+        args.n_test = 10
+
 
     if args.mode == 'split_data':
         get_data_split(
@@ -189,7 +188,7 @@ if __name__ == "__main__":
             temperature=temperature,
             log_frequency=log_frequency,
             save_frequency=save_frequency,
-            n_test=n_test,
+            n_test=args.n_test,
             seed=args.seed,
             flag_filtered_content=flag_filtered_content,
             # GPT-4V
@@ -252,7 +251,7 @@ if __name__ == "__main__":
                     temperature=temperature,
                     log_frequency=log_frequency,
                     save_frequency=save_frequency,
-                    n_test=n_test,
+                    n_test=args.n_test,
                     seed=args.seed,
                     flag_filtered_content=flag_filtered_content,
                     # GPT-4V
