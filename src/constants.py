@@ -22,5 +22,6 @@ FAMILY_MAP = {
     # 'gpt-35-16k-allison': 240000,
     'gpt-4-vision-preview': 'gpt',
     'gpt-4-1106-preview': 'gpt',
-    'lmsys/vicuna-7b-v1.5': 'llama'
+    'lmsys/vicuna-7b-v1.5': 'llama',
+    'liuhaotian/llava-1.5-7b': 'llama' # According to https://github.com/haotian-liu/LLaVA/blob/main/docs/MODEL_ZOO.md, base is Vicuna-1.5
 }

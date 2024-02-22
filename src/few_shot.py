@@ -760,41 +760,59 @@ def k_shot_prompting(model_name,
         log_frequency=log_frequency
     )
 
-    # Authenticate API key
+    # Perform initialization: Authenticate API key or load model
     if family_name == 'gpt':
         model_prompter.gpt_authenticate(
             azure=azure,
             region=region
         )
+    elif family_name == 'llama':
+        model_prompter.get_model()
 
     for step_idx in range(len(test_prompts)):
         test_sample_prompt = test_prompts[step_idx]
-        test_role_list = test_roles[step_idx]
+
 
         sample_idx = test_sample_idxss[step_idx]  # if n_test_batch is None, this is an int. Otherwise list[int]
         if n_test_batch is None:
             test_description = test_df[text_column].iloc[step_idx]
             true_test_label = test_df[class_name_column].iloc[step_idx]
 
-            sample_omit_idxs = model_prompter.prompt_single_sample(
-                step_idx=step_idx,
-                sample_idx=sample_idx,
-                # Building message related
-                test_sample_prompt=test_sample_prompt,
-                test_role_list=test_role_list,
-                test_description=test_description,
-                high_image_res=high_image_res,
-                base64_encoding_cache=base64_encoding_cache,
-                # Label related
-                true_test_label=true_test_label,
-                label_dictionary=label_dictionary,
-                # Subset related
-                class_subset=class_subset,
-                # OpenAI params
-                no_gpt=no_gpt,
-                n_attempts=n_attempts,
-                temperature=temperature,
-                sleep_buffer=sleep_buffer)
+            if (sample_idx, test_description) in model_prompter.outputs_dictionary:
+                informal_log("Sample {} ({}/{}) already tested".format(
+                    sample_idx, step_idx + 1, n_test), log_path)
+                continue
+            if family_name == 'gpt':
+                test_role_list = test_roles[step_idx]
+                sample_omit_idxs = model_prompter.gpt_prompt_single_sample(
+                    step_idx=step_idx,
+                    sample_idx=sample_idx,
+                    # Building message related
+                    test_sample_prompt=test_sample_prompt,
+                    test_role_list=test_role_list,
+                    test_description=test_description,
+                    high_image_res=high_image_res,
+                    base64_encoding_cache=base64_encoding_cache,
+                    # Label related
+                    true_test_label=true_test_label,
+                    label_dictionary=label_dictionary,
+                    # Subset related
+                    class_subset=class_subset,
+                    # OpenAI params
+                    no_gpt=no_gpt,
+                    n_attempts=n_attempts,
+                    temperature=temperature,
+                    sleep_buffer=sleep_buffer)
+            elif family_name == 'llama':
+                sample_omit_idxs = model_prompter.llama_prompt_single_sample(
+                    step_idx=step_idx,
+                    sample_idx=sample_idx,
+                    test_sample_prompt=test_sample_prompt,
+                    test_description=test_description,
+                    true_test_label=true_test_label,
+                    label_dictionary=label_dictionary,
+                    class_subset=class_subset
+                )
 
             
         else:  # batched
@@ -804,6 +822,7 @@ def k_shot_prompting(model_name,
                 continue
             sample_idxs = sample_idx # Re-naming
 
+            # Obtain description and labels for this batch
             start_idx = step_idx * n_test_batch
             end_idx = (step_idx + 1) * n_test_batch
             test_descriptions = test_df[text_column].iloc[start_idx : end_idx]
@@ -858,17 +877,26 @@ def k_shot_prompting(model_name,
     write_file(outputs_dictionary, outputs_save_path, overwrite=True)
     write_file(list(omit_test_idxs), omit_test_idxs_path, overwrite=True)
     write_file(raw_responses, raw_responses_save_path, overwrite=True)
-
     informal_log("Completed GPT prompting for {} test samples. Saved outputs to {}".format(n_test, outputs_save_path), log_path)
-    informal_log("Average prompt_size: {}".format(np.mean(model_prompter.prompt_sizes)), log_path)
-    informal_log("Number of requests: {}".format(len(model_prompter.prompt_sizes)), log_path)
-    informal_log("Total number of tokens: {}".format(np.sum(model_prompter.prompt_sizes)), log_path)
-    prompt_size_info = {
-        'average': float(np.mean(model_prompter.prompt_sizes)),
-        'total': float(np.sum(model_prompter.prompt_sizes)),
-        'n_prompts': len(model_prompter.prompt_sizes)
-    }
+    
     prompt_size_save_path = os.path.join(log_dir, 'prompt_sizes.json')
-    write_file(prompt_size_info, prompt_size_save_path)
+    # Update prompt size info if it already exists, otherwise create from scratch
+    if os.path.exists(prompt_size_save_path):
+        prompt_size_info = read_file(prompt_size_save_path)
+        prompt_size_info['total'] += np.sum(model_prompter.prompt_sizes)
+        prompt_size_info['n_prompts'] += len(model_prompter.prompt_sizes)
+        prompt_size_info['average'] = prompt_size_info['total'] / prompt_size_info['n_prompts']
+    else:
+        prompt_size_info = {
+            'average': float(np.mean(model_prompter.prompt_sizes)),
+            'total': float(np.sum(model_prompter.prompt_sizes)),
+            'n_prompts': len(model_prompter.prompt_sizes)
+        }
+
+    informal_log("Average prompt_size: {}".format(prompt_size_info['average']), log_path)
+    informal_log("Number of requests: {}".format(prompt_size_info['n_prompts']), log_path)
+    informal_log("Total number of tokens: {}".format(prompt_size_info['total']), log_path)
+    # prompt_size_save_path = os.path.join(log_dir, 'prompt_sizes.json')
+    write_file(prompt_size_info, prompt_size_save_path, overwrite=True)
     
     return outputs_save_path
