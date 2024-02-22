@@ -287,6 +287,55 @@ class PromptEngineer():
     
         return instructions
 
+    def _make_llama_instructions_text_v2(self,
+                                      n_classes,
+                                      class_list,
+                                      label_dictionary,
+                                      train_samples_df,
+                                      class_name_column,
+                                      do_mask_label_in_description):
+        instructions = ""
+        if self.k == 0:
+            if self.use_images:
+                instructions += 'You will be shown images from one of the following {} categories: {}. '.format(
+                    n_classes, class_list)
+                if self.n_test_batch is not None:
+                    instructions += "When given new images, respond with only the most probable class label for each image exactly as it appeared in the list above. Each image will be numbered and your response should be formatted by the image's number, followed by a colon and space, then your response. Answer in order of the images provided and separate responses by a new line. "
+                else:
+                    instructions += "When given an image, respond with only the most probable category label exactly as it appeared in the list above. "
+            else:
+                instructions += "USER: You will be shown text descriptions corresponding to images of one of the following {} categories: {}. ".format(str(n_classes), str(class_list))
+                instructions += "When given a description, respond with only ONE word: the most probable category label exactly as it appeared in the list above. Do not include additional text. "
+            # instructions += "If you are unsure, output the word 'None' in place of the category name."
+        elif self.k > 0:
+            raise ValueError("Have not yet implemented k shot prompt instructions for LLaMA")
+            # Assert same number of samples per class
+            for class_name in label_dictionary.keys():
+                n_rows = len(train_samples_df[train_samples_df[class_name_column] == class_name])
+                if n_rows != self.k:
+                    raise AssertionError("Class {} has {} rows. Expected {}".format(class_name, n_rows, self.k))
+
+            # Build instructions
+            if self.use_images:
+                instructions += 'You will be shown images and their correct class labels in one of the following {} categories: {}. '.format(
+                    n_classes, class_list) 
+                if self.n_test_batch is None:
+                    instructions += 'When presented with a new image, predict the most probable category label exactly as it appeared in the list above. '
+                else:
+                    instructions += "Images will be numbered and separated by new lines. When given a set of new images, respond with only the most probable class label for each image, numbering the responses and separating them by a new line. Write the appropriate class label exactly how it appears in the list above. "
+            else:
+                instructions += 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} categories: {}. '.format(
+                    n_classes, class_list) 
+                if do_mask_label_in_description:
+                    instructions += "Instances of the true class name in the description will be replaced with '[OMIT]'. "
+                if self.n_test_batch is None:
+                    instructions += 'When presented with a new image description, predict the most probable category label exactly as it appeared in the list above. '
+                else:
+                    instructions += "Descriptions will be numbered and separated by new lines. When given a set of new descriptions, respond with the most probable class label for each description, numbering the responses and separating them by a new line. Write the appropriate class label exactly how it appears in the list above. "
+                
+            instructions += "If you are unsure, output the word 'None' in place of the category name."
+        return instructions
+    
     def _make_llama_instructions_text(self,
                                       n_classes,
                                       class_list,
