@@ -88,8 +88,8 @@ def patch_dirty_outputs(output_df,
         }
     output_df['raw_prediction'] = output_df['prediction']
     n_patches_added = 0
-    # output_df['patched_prediction'] = output_df['prediction']
-    # if gpt_response_type == 'prediction':
+
+
     for prediction in output_df['prediction'].to_list():
         need_manual_input = False
         if prediction not in class_set:
@@ -116,8 +116,10 @@ def patch_dirty_outputs(output_df,
                     patches[prediction] = prediction[:-1].lower()
                 else:
                     need_manual_input = True
-            elif prediction.replace("'", "").lower() in class_set:
+            elif prediction.replace("'", "").lower() in class_set: # Account for single quotes around answer
                 patches[prediction] = prediction.replace("'", "").lower()
+            elif prediction.replace("\_", "_").lower() in class_set:
+                patches[prediction] = prediction.replace("\_", "_").lower()
             else:
                 need_manual_input = True
             # elif prediction.split(': ')[-1].lower() in class_set: # Account for GPT output of 'Category: X'
@@ -551,7 +553,7 @@ if __name__ == "__main__":
         # 'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4v_low_res/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40'
 
         # 'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4v_low_res/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40/'
-        'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/fake_label_None/mask_label_[OMIT]/gpt-4/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_None/shuffle_tags_None/50_10_40/'
+        'debug/saved_val/0_shot/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/llama/lmsys-vicuna-13b-v1.5/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/shuffle_test_seed_0/50_10_40/gpt_outputs.pickle'
     ]
     
 

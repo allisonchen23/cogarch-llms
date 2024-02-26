@@ -238,7 +238,7 @@ def k_shot_prompting(model_name,
                      experiment_id='',
                      overwrite=False,
                      debug=False,
-                     no_gpt=False):
+                     no_model=False):
     '''
     Arg(s):
         csv_path : str
@@ -357,8 +357,8 @@ def k_shot_prompting(model_name,
         split_str +='{}_'.format(int(percent * 100))
     split_str = split_str[:-1]
 
-    # if no_gpt:
-    #     experiment_id = os.path.join(experiment_id, 'no_gpt')
+    # if no_model:
+    #     experiment_id = os.path.join(experiment_id, 'no_model')
     
     assert model_name in FAMILY_MAP.keys(), "Model {} not yet supported".format(model_name)
     family_name = FAMILY_MAP[model_name]
@@ -370,7 +370,7 @@ def k_shot_prompting(model_name,
 
     save_dir = os.path.join(
         'saved' if not use_val else 'saved_val',
-        '{}'.format('no_gpt' if no_gpt else ''),
+        '{}'.format('no_model' if no_model else ''),
         '{}_shot'.format(k),
         experiment_id,  # user defined additional strings
         dataset_id,  # name of CSV file
@@ -752,6 +752,7 @@ def k_shot_prompting(model_name,
         class_subset=class_subset,
         use_images=use_images,
         max_tokens_response=max_tokens_response,
+        no_model=no_model,
         # Store outputs
         raw_responses=raw_responses,
         outputs_dictionary=outputs_dictionary,
@@ -799,15 +800,17 @@ def k_shot_prompting(model_name,
                     # Subset related
                     class_subset=class_subset,
                     # OpenAI params
-                    no_gpt=no_gpt,
+                    # no_model=no_model,
                     n_attempts=n_attempts,
                     temperature=temperature,
                     sleep_buffer=sleep_buffer)
             elif family_name == 'llama':
+                test_role_list = test_roles[step_idx]
                 sample_omit_idxs = model_prompter.llama_prompt_single_sample(
                     step_idx=step_idx,
                     sample_idx=sample_idx,
                     test_sample_prompt=test_sample_prompt,
+                    test_role_list=test_role_list,
                     test_description=test_description,
                     true_test_label=true_test_label,
                     label_dictionary=label_dictionary,
@@ -848,7 +851,7 @@ def k_shot_prompting(model_name,
                 true_test_labels=true_test_labels,
                 label_dictionary=label_dictionary,
                 # OpenAI parameters
-                no_gpt=no_gpt,
+                # no_model=no_model,
                 n_attempts=n_attempts,
                 temperature=temperature,
                 sleep_buffer=sleep_buffer,

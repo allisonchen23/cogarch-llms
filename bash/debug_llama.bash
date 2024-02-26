@@ -12,11 +12,12 @@
 python run_few_shot.py \
 --mode prompt \
 --csv_path data/imagenet_captions/clean_filter_lang/hierarchy/86_classes/c0_2-c1_9-c2_22-c3_86-12_19_2023.csv \
---k 3 \
+--use_val \
+--k 0 \
 --text_column tags \
---model_name lmsys/vicuna-7b-v1.5 \
---experiment_id debug/imagenet_captions/ \
---n_test 20 \
+--model_name lmsys/vicuna-13b-v1.5 \
+--experiment_id "" \
+--n_test 10 \
 --class_name_column category2 \
 --shuffle_class_list_seed 0 \
 --shuffle_tags_seed 0 \
@@ -25,5 +26,6 @@ python run_few_shot.py \
 --mask_label_in_description \
 --mask_string [OMIT] \
 --region australia-east \
+--debug
 
 

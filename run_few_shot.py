@@ -80,7 +80,7 @@ if __name__ == "__main__":
         help='If set, utilize high image resolution. Only used if args.use_images is True')
     # Debugging related parameters
     parser.add_argument('--debug', action='store_true', help='If set, create debug directory')
-    parser.add_argument('--no_gpt', action='store_true', help='If set, do not send OpenAI requests')
+    parser.add_argument('--no_model', action='store_true', help='If set, do not send OpenAI requests')
     
     args = parser.parse_args()
 
@@ -197,7 +197,7 @@ if __name__ == "__main__":
             experiment_id=experiment_id,
             overwrite=args.overwrite,
             debug=args.debug,
-            no_gpt=args.no_gpt)
+            no_model=args.no_model)
         
         # If running into token limits and not using long-range models, set GPT model to long range and run again
         if type(outputs_save_path) == ValueError and \
@@ -260,7 +260,7 @@ if __name__ == "__main__":
                     experiment_id=experiment_id,
                     overwrite=args.overwrite,
                     debug=args.debug,
-                    no_gpt=args.no_gpt)
+                    no_model=args.no_model)
         
         if outputs_save_path is not None:
             # Store list of all directories that need to be processed in backlogs/backlogs.txt
