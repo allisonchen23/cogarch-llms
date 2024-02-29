@@ -52,6 +52,8 @@ if __name__ == "__main__":
         help='Seed for shuffling tags. >=0 sets seed, <0 is random seed, None is no shuffle')
     parser.add_argument('--shuffle_train_seed', type=int, default=None, 
         help='Seed for shuffling training samples. >=0 sets seed, <0 is random seed, None is no shuffle')
+    parser.add_argument('--shuffle_train_labels_seed', type=int, default=None, 
+        help='Seed for shuffling training labels. >=0 sets seed, <0 is random seed, None is no shuffle')
     parser.add_argument('--shuffle_test_seed', type=int, default=0, 
         help='Seed for shuffling testing samples. >=0 sets seed, <0 is random seed, None is no shuffle')
     
@@ -73,6 +75,8 @@ if __name__ == "__main__":
         help="Name of column to pull text descriptions. Default: 'description'")
     parser.add_argument('--model_name', type=str, default='gpt-35-allison',
         help="Name of GPT model. Choose from ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']")
+    parser.add_argument('--query_mode', type=str, default='prompt', choices=['prompt', 'perplexity'],
+        help="Mode of obtaining prediction. 'perplexity' only supported with LLaMA family")
     parser.add_argument('--region', type=str, default='australia-east', help='Region for GPT instance to use')
     # GPT-4V
     parser.add_argument('--use_images', action='store_true', 
@@ -179,10 +183,13 @@ if __name__ == "__main__":
             shuffle_class_list_seed=args.shuffle_class_list_seed,
             shuffle_tags_seed=args.shuffle_tags_seed,
             shuffle_train_seed=args.shuffle_train_seed,
+            shuffle_train_labels_seed=args.shuffle_train_labels_seed,
             shuffle_test_seed=args.shuffle_test_seed,
             gpt_prompt_mode=gpt_prompt_mode,
             gpt_response_type=gpt_response_type,
             prompt_none=prompt_none,
+            # Query parameters
+            query_mode=args.query_mode,
             # GPT parameters
             azure=azure,
             region=args.region,
@@ -244,10 +251,13 @@ if __name__ == "__main__":
                     shuffle_class_list_seed=args.shuffle_class_list_seed,
                     shuffle_tags_seed=args.shuffle_tags_seed,
                     shuffle_train_seed=args.shuffle_train_seed,
+                    shuffle_train_labels_seed=args.shuffle_train_labels_seed,
                     shuffle_test_seed=args.shuffle_test_seed,
                     gpt_prompt_mode=gpt_prompt_mode,
                     gpt_response_type=gpt_response_type,
                     prompt_none=prompt_none,
+                    # Query parameters
+                    query_mode=args.query_mode,
                     # GPT parameters
                     azure=azure,
                     region=args.region,

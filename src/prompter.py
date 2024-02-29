@@ -3,12 +3,14 @@ from fastchat.model import load_model, get_conversation_template
 import os, sys
 import time
 import torch
+import numpy as np
 from transformers import AutoTokenizer, AutoConfig, AutoModelForCausalLM
 # sys.path.insert(0, 'src')
 from constants import FAMILY_MAP
 from utils import gpt_utils
 from utils.model_utils import prepare_device
 from utils.utils import write_file, informal_log
+from utils import perplexity
 
 
 class Prompter():
@@ -20,6 +22,7 @@ class Prompter():
                  class_subset,
                  use_images,
                  max_tokens_response,
+                 query_mode,
                  no_model,
                  # Store outputs
                  outputs_dictionary,
@@ -42,6 +45,13 @@ class Prompter():
         self.device = None
         self.tokenizer = None
         self.model = None
+
+        assert query_mode in ['prompt', 'perplexity']
+        if self.family_name == 'gpt' and query_mode == 'perplexity':
+            raise ValueError("Perplexity not supported with GPT models")
+        self.query_mode = query_mode
+        # if self.query_mode == 'perplexity':
+        #     self.perplexities = []
 
         # Batching
         self.n_test_batch = n_test_batch
@@ -79,22 +89,32 @@ class Prompter():
             return
         
         if self.family_name == 'llama':
-            self.model, self.tokenizer = load_model(
-                model_path=self.model_name,
-                device=self.device,
-                num_gpus=n_gpu
-            )
-            # self.tokenizer = AutoTokenizer.from_pretrained(self.model_name, padding_side='left')
-            # self.model = AutoModelForCausalLM.from_pretrained(self.model_name).to(self.device)
-            # Default values are 1.0 to avoid warnings about setting do_sample and temperature
-            # self.model.generation_config.temperature = 1.0
-            # self.model.generation_config.top_p = 1.0
+            if self.query_mode == 'prompt':
+                self.model, self.tokenizer = load_model(
+                    model_path=self.model_name,
+                    device=self.device,
+                    num_gpus=n_gpu
+                )
+                # self.tokenizer = AutoTokenizer.from_pretrained(self.model_name, padding_side='left')
+                # self.model = AutoModelForCausalLM.from_pretrained(self.model_name).to(self.device)
+                # Default values are 1.0 to avoid warnings about setting do_sample and temperature
+                # self.model.generation_config.temperature = 1.0
+                # self.model.generation_config.top_p = 1.0
+            else:
+                self.model = perplexity.Perplexity()
+                self.model.load(
+                    model_id=self.model_name,
+                    device=self.device,
+                )
+        else:
+            raise ValueError("Model family {} not supported in Prompter.get_model()".format(self.model_name))
             
     def _update_outputs_dictionary(self,
                                    sample_idx,
                                    test_description,
                                    masked_test_label,
-                                   prediction):
+                                   prediction,
+                                   perplexity=None):
         '''
         Add sample to outputs_dictionary and update counter if it doesn't already exist
 
@@ -106,6 +126,8 @@ class Prompter():
             'label': masked_test_label,
             'prediction': prediction
         }
+        if perplexity is not None:
+            self.outputs_dictionary[(sample_idx, test_description)]['perplexity'] = perplexity
 
     '''
     GPT prompters
@@ -442,32 +464,109 @@ class Prompter():
     '''
 
     def _llama_build_message(self, 
-                             step_idx,
+                            #  step_idx,
                              test_sample_prompt,
                              test_role_list):
+        '''
+        Arg(s):
+            step_idx : int
+            test_sample_prompt : list[str]
+            test_role_list : list[str]
+        '''
         if 'vicuna' in self.model_name:
             system_message = test_sample_prompt[0]
             test_role_list = [role.upper() for role in test_role_list]
-            # messages = list(zip(test_role_list, test_sample_prompt))[1:]
-
             
             conversation = get_conversation_template(self.model_name)
 
             conversation.system_message = system_message
             for role, message in zip(test_role_list[0:], test_sample_prompt[0:]):
                 conversation.append_message(role, message)
-            #     system_message=system_message,
-            #     messages=messages
-            # )
-
-            # Add prompt for assistant
-            # conversation.append_message(conversation.roles[1], "The most likely class label is ")
 
             message_string = conversation.get_prompt()
+        else:
+            raise ValueError("Model {} not yet supported".format(self.model_name))
+        # if step_idx == 0:
+        #     sample_message_save_path = os.path.join(self.save_dir, 'sample_test_payload.json')
+        #     write_file(message_string, sample_message_save_path)
+        return message_string
+    
+    def _llama_prompt_query(self,
+                            step_idx,
+                            test_sample_prompt,
+                            test_role_list):
+        '''
+        Obtain predictions using ChatCompletion Querying methods
+
+        Returns:
+            prediction : str
+        '''
+        message = self._llama_build_message( 
+            # step_idx=step_idx,
+            test_sample_prompt=test_sample_prompt,
+            test_role_list=test_role_list)
         if step_idx == 0:
             sample_message_save_path = os.path.join(self.save_dir, 'sample_test_payload.json')
-            write_file(message_string, sample_message_save_path)
-        return message_string
+            write_file(message, sample_message_save_path)
+
+        inputs = self.tokenizer(message, return_tensors='pt', padding=True)
+        inputs = inputs.to(self.device)
+
+        
+
+        self.prompt_sizes.append(inputs['input_ids'].shape[-1])
+
+        output_ids = self.model.generate(
+            **inputs,
+            do_sample=False,
+            # temperature=False,
+            # top_p=False,
+        )
+
+        prediction = self.tokenizer.decode(
+            output_ids[0][len(inputs['input_ids'][0]):],
+            skip_special_tokens=True,
+            spaces_between_special_tokens=False
+        )
+        return prediction
+    
+    def _llama_perplexity_query(self,
+                                step_idx,
+                                test_sample_prompt,
+                                test_role_list,
+                                class_list):
+        '''
+        Utilize perplexity to obtain the prediction
+        '''
+
+        prompt_stem = self._llama_build_message( 
+            # step_idx=step_idx,
+            test_sample_prompt=test_sample_prompt,
+            test_role_list=test_role_list)
+        if step_idx == 0:
+            sample_message_save_path = os.path.join(self.save_dir, 'sample_test_payload.json')
+            write_file(prompt_stem, sample_message_save_path)
+
+        # Create prompts from template
+        prompts = []
+        for class_name in class_list:
+            prompt = prompt_stem + '{}.'.format(class_name)
+            prompts.append(prompt)
+
+        # Compute perplexities
+        result = self.model.compute(
+            add_start_token=False,
+            predictions=prompts
+        )
+
+        perplexities = np.array(result['perplexities'])
+
+        # Select class with lowest perplexity
+        prediction_idx = np.argmin(perplexities)
+        prediction = class_list[prediction_idx]
+
+        return prediction, perplexities
+
     
     def llama_prompt_single_sample(self,
                                   step_idx,
@@ -511,38 +610,55 @@ class Prompter():
             informal_log('\tLabel {} not part of class subset. Skipping'.format(true_test_label), 
                          self.log_path)
             return None
-        
-        message = self._llama_build_message( 
-            step_idx=step_idx,
-            test_sample_prompt=test_sample_prompt,
-            test_role_list=test_role_list)
-        
+    
         if self.no_model:
             prediction = 'N/A'
+            perplexities = None
         else:
-            inputs = self.tokenizer(message, return_tensors='pt', padding=True)
-            inputs = inputs.to(self.device)
+            if self.query_mode == 'prompt':
+                prediction = self._llama_prompt_query(
+                    step_idx=step_idx,
+                    test_sample_prompt=test_sample_prompt,
+                    test_role_list=test_role_list)
+                perplexities = None
+            elif self.query_mode == 'perplexity':
+                class_list = list(sorted(label_dictionary.keys()))
+                prediction, perplexities = self._llama_perplexity_query(
+                    step_idx=step_idx,
+                    test_sample_prompt=test_sample_prompt,
+                    test_role_list=test_role_list,
+                    class_list=class_list
+                )
+                # self.perplexities.append(perplexities)
+            else:
+                raise ValueError("Query mode {} not supported".format(self.query_mode))
+                # message = self._llama_build_message( 
+                #     step_idx=step_idx,
+                #     test_sample_prompt=test_sample_prompt,
+                #     test_role_list=test_role_list)
+                # inputs = self.tokenizer(message, return_tensors='pt', padding=True)
+                # inputs = inputs.to(self.device)
 
-            self.prompt_sizes.append(inputs['input_ids'].shape[-1])
+                # self.prompt_sizes.append(inputs['input_ids'].shape[-1])
 
-            output_ids = self.model.generate(
-                **inputs,
-                do_sample=False,
-                # temperature=False,
-                # top_p=False,
-            )
+                # output_ids = self.model.generate(
+                #     **inputs,
+                #     do_sample=False,
+                #     # temperature=False,
+                #     # top_p=False,
+                # )
 
-            prediction = self.tokenizer.decode(
-                output_ids[0][len(inputs['input_ids'][0]):],
-                skip_special_tokens=True,
-                spaces_between_special_tokens=False
-            )
+                # prediction = self.tokenizer.decode(
+                #     output_ids[0][len(inputs['input_ids'][0]):],
+                #     skip_special_tokens=True,
+                #     spaces_between_special_tokens=False
+                # )
 
-            full_string = self.tokenizer.decode(
-                output_ids[0],
-                skip_special_tokens=True,
-                spaces_between_special_tokens=False
-            )
+            # full_string = self.tokenizer.decode(
+            #     output_ids[0],
+            #     skip_special_tokens=True,
+            #     spaces_between_special_tokens=False
+            # )
         self.raw_responses.append(prediction)
 
         # self.outputs_dictionary[(sample_idx, test_description)] = {
@@ -557,7 +673,8 @@ class Prompter():
             sample_idx=sample_idx,
             test_description=test_description,
             masked_test_label=masked_test_label,
-            prediction=prediction
+            prediction=prediction,
+            perplexity=perplexities
         )
         omit_idxs = []
         return omit_idxs
@@ -593,3 +710,5 @@ class Prompter():
             return omit_idxs
         else:
             raise ValueError("Batched prompting not yet supported for {}".format(self.family_name))
+        
+    
