@@ -82,7 +82,7 @@ class Prompter():
             self.model, self.tokenizer = load_model(
                 model_path=self.model_name,
                 device=self.device,
-                num_gpus=n_gpu,
+                num_gpus=n_gpu
             )
             # self.tokenizer = AutoTokenizer.from_pretrained(self.model_name, padding_side='left')
             # self.model = AutoModelForCausalLM.from_pretrained(self.model_name).to(self.device)
@@ -454,17 +454,16 @@ class Prompter():
             conversation = get_conversation_template(self.model_name)
 
             conversation.system_message = system_message
-            for role, message in zip(test_role_list[1:], test_sample_prompt[1:]):
+            for role, message in zip(test_role_list[0:], test_sample_prompt[0:]):
                 conversation.append_message(role, message)
             #     system_message=system_message,
             #     messages=messages
             # )
 
             # Add prompt for assistant
-            conversation.append_message(conversation.roles[1], None)
+            # conversation.append_message(conversation.roles[1], "The most likely class label is ")
 
             message_string = conversation.get_prompt()
-
         if step_idx == 0:
             sample_message_save_path = os.path.join(self.save_dir, 'sample_test_payload.json')
             write_file(message_string, sample_message_save_path)

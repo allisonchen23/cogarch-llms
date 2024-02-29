@@ -63,6 +63,7 @@ if __name__ == "__main__":
         help='If set, mask out class name in prompts')
     parser.add_argument('--fake_label_seed', type=int, default=None, 
         help='Seed for selecting fake labels. >=0 sets seed, <0 is no seed (random), None is select in order')
+    parser.add_argument('--prompt_response', action='store_true', help='If set, prompt response for model to fill in')
     # Data and prompting parameters
     parser.add_argument('--class_name_column', type=str, default='class_name',
         help="Name of column to pull class names. Default: 'class_name'")
@@ -172,7 +173,9 @@ if __name__ == "__main__":
             mask_string=args.mask_string,
             fake_label_mode=args.fake_label_mode,
             fake_label_seed=args.fake_label_seed,
+            prompt_response=args.prompt_response,
             dataset_id=dataset_id,
+            # Shuffling
             shuffle_class_list_seed=args.shuffle_class_list_seed,
             shuffle_tags_seed=args.shuffle_tags_seed,
             shuffle_train_seed=args.shuffle_train_seed,
@@ -235,7 +238,9 @@ if __name__ == "__main__":
                     mask_string=args.mask_string,
                     fake_label_mode=args.fake_label_mode,
                     fake_label_seed=args.fake_label_seed,
+                    prompt_response=args.prompt_response,
                     dataset_id=dataset_id,
+                    # Shuffling
                     shuffle_class_list_seed=args.shuffle_class_list_seed,
                     shuffle_tags_seed=args.shuffle_tags_seed,
                     shuffle_train_seed=args.shuffle_train_seed,

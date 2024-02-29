@@ -17,7 +17,7 @@ python run_few_shot.py \
 --text_column tags \
 --model_name lmsys/vicuna-13b-v1.5 \
 --experiment_id "" \
---n_test 10 \
+--n_test 200 \
 --class_name_column category2 \
 --shuffle_class_list_seed 0 \
 --shuffle_tags_seed 0 \
@@ -25,7 +25,4 @@ python run_few_shot.py \
 --shuffle_test_seed 0 \
 --mask_label_in_description \
 --mask_string [OMIT] \
---region australia-east \
---debug
-
-
+--prompt_response

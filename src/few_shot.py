@@ -215,6 +215,7 @@ def k_shot_prompting(model_name,
                      mask_string,
                      fake_label_mode,
                      fake_label_seed,
+                     prompt_response, # whether or not to prompt the response in the ASSISTANT
                      # Seeds for shuffling (None means no shuffle)
                      shuffle_class_list_seed,
                      shuffle_tags_seed,
@@ -367,6 +368,8 @@ def k_shot_prompting(model_name,
         model_str += '/use_images'
         if 'gpt' in model_name:
             model_str += '_{}_res'.format('high' if high_image_res else 'low')
+    if prompt_response and family_name == 'llama':
+        model_str += '-prompt_response'
 
     save_dir = os.path.join(
         'saved' if not use_val else 'saved_val',
@@ -642,7 +645,8 @@ def k_shot_prompting(model_name,
         test_samples_df=test_df,
         class_name_column=class_name_column,
         text_column=text_column,
-        do_mask_label_in_description=do_mask_label_in_description
+        do_mask_label_in_description=do_mask_label_in_description,
+        prompt_response=prompt_response
     )
 
     # Save prompts and sample prompt
@@ -685,7 +689,7 @@ def k_shot_prompting(model_name,
         max_tokens_response = None
 
     # Load dictionary to keep track of outputs
-    outputs_save_path = os.path.join(save_dir, 'gpt_outputs.pickle')
+    outputs_save_path = os.path.join(save_dir, '{}_outputs.pickle'.format(family_name))
     if os.path.exists(outputs_save_path):
         outputs_dictionary = read_pickle(outputs_save_path)
 
