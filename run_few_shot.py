@@ -75,6 +75,8 @@ if __name__ == "__main__":
         help="Name of column to pull text descriptions. Default: 'description'")
     parser.add_argument('--model_name', type=str, default='gpt-35-allison',
         help="Name of GPT model. Choose from ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']")
+    parser.add_argument('--query_mode', type=str, default='prompt', choices=['prompt', 'perplexity'],
+        help="Mode of obtaining prediction. 'perplexity' only supported with LLaMA family")
     parser.add_argument('--region', type=str, default='australia-east', help='Region for GPT instance to use')
     # GPT-4V
     parser.add_argument('--use_images', action='store_true', 
@@ -186,6 +188,8 @@ if __name__ == "__main__":
             gpt_prompt_mode=gpt_prompt_mode,
             gpt_response_type=gpt_response_type,
             prompt_none=prompt_none,
+            # Query parameters
+            query_mode=args.query_mode,
             # GPT parameters
             azure=azure,
             region=args.region,
@@ -252,6 +256,8 @@ if __name__ == "__main__":
                     gpt_prompt_mode=gpt_prompt_mode,
                     gpt_response_type=gpt_response_type,
                     prompt_none=prompt_none,
+                    # Query parameters
+                    query_mode=args.query_mode,
                     # GPT parameters
                     azure=azure,
                     region=args.region,

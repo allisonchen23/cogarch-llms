@@ -13,6 +13,7 @@ class PromptEngineer():
                  # Test data related
                  n_test,
                  n_test_batch):
+                #  use_perplexity):
         self.model_name = model_name
         self.use_images = use_images
         self.k = k
@@ -22,6 +23,10 @@ class PromptEngineer():
 
         assert model_name in FAMILY_MAP.keys()
         self.model_family = FAMILY_MAP[self.model_name]
+        # self.use_perplexity = use_perplexity
+
+        # if self.model_family == 'gpt' and self.use_perplexity:
+        #     raise ValueError("Parameter use_perplexity is not valid with gpt family.")
 
     '''
     GPT prompt functions
@@ -259,29 +264,30 @@ class PromptEngineer():
             
             # instructions += "If you are unsure, output the word 'None'."
         elif self.k > 0:
+            raise ValueError("K>0 shot prompting not yet supported for LLaMA")
             # Assert same number of samples per class
-            for class_name in label_dictionary.keys():
-                n_rows = len(train_samples_df[train_samples_df[class_name_column] == class_name])
-                if n_rows != self.k:
-                    raise AssertionError("Class {} has {} rows. Expected {}".format(class_name, n_rows, self.k))
+            # for class_name in label_dictionary.keys():
+            #     n_rows = len(train_samples_df[train_samples_df[class_name_column] == class_name])
+            #     if n_rows != self.k:
+            #         raise AssertionError("Class {} has {} rows. Expected {}".format(class_name, n_rows, self.k))
 
-            # Build instructions
-            if self.use_images:
-                instructions = 'You will be shown images and their correct class labels in one of the following {} categories: {}. '.format(
-                    n_classes, class_list) 
-                if self.n_test_batch is None:
-                    instructions += 'When presented with a new image, predict the most probable category label exactly as it appeared in the list above. '
-                else:
-                    instructions += "Images will be numbered and separated by new lines. When given a set of new images, respond with only the most probable class label for each image, numbering the responses and separating them by a new line. Write the appropriate class label exactly how it appears in the list above. Do not include additional text. "
-            else:
-                instructions = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} categories: {}. '.format(
-                    n_classes, class_list) 
-                if do_mask_label_in_description:
-                    instructions += "Instances of the true class name in the description will be replaced with '[OMIT]'. "
-                if self.n_test_batch is None:
-                    instructions += 'When presented with a new image description, predict the most probable category label exactly as it appeared in the list above. '
-                else:
-                    instructions += "Descriptions will be numbered and separated by new lines. When given a set of new descriptions, respond with only the most probable class label for each description, numbering the responses and separating them by a new line. Write the appropriate class label exactly how it appears in the list above. Do not include additional text. "
+            # # Build instructions
+            # if self.use_images:
+            #     instructions = 'You will be shown images and their correct class labels in one of the following {} categories: {}. '.format(
+            #         n_classes, class_list) 
+            #     if self.n_test_batch is None:
+            #         instructions += 'When presented with a new image, predict the most probable category label exactly as it appeared in the list above. '
+            #     else:
+            #         instructions += "Images will be numbered and separated by new lines. When given a set of new images, respond with only the most probable class label for each image, numbering the responses and separating them by a new line. Write the appropriate class label exactly how it appears in the list above. Do not include additional text. "
+            # else:
+            #     instructions = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} categories: {}. '.format(
+            #         n_classes, class_list) 
+            #     if do_mask_label_in_description:
+            #         instructions += "Instances of the true class name in the description will be replaced with '[OMIT]'. "
+            #     if self.n_test_batch is None:
+            #         instructions += 'When presented with a new image description, predict the most probable category label exactly as it appeared in the list above. '
+            #     else:
+            #         instructions += "Descriptions will be numbered and separated by new lines. When given a set of new descriptions, respond with only the most probable class label for each description, numbering the responses and separating them by a new line. Write the appropriate class label exactly how it appears in the list above. Do not include additional text. "
                 
             # instructions += "If you are unsure, output the word 'None' in place of the category name."
     
@@ -297,32 +303,6 @@ class PromptEngineer():
             raise ValueError("Greater than 0-shot not yet supported for LLaMA prompts")
         return training_string
     
-    # def _make_llama_test_prompts(self,
-    #                              train_prompt,
-    #                              n_training,
-    #                              test_samples_df,
-    #                              text_column):
-    #     '''
-        
-    #     Returns:
-    #         test_prompts : list[str]
-    #         test_sample_idxss : list[int]
-    #     '''
-    #     test_prompts = []
-    #     test_sample_idxss = []
-    #     if self.n_test_batch is None:
-    #         for _, test_sample in test_samples_df.iterrows():
-    #             if self.use_images:
-    #                 raise ValueError("Images with LLaMA is not yet supported")
-    #             else:
-    #                 test_prompt = train_prompt
-    #                 test_prompt += "\n\nHere is the description: {}. What is the category label? [/INST]".format(test_sample[text_column])
-    #                 # test_prompt += "\nASSISTANT: [/INST]"
-    #             test_prompts.append(test_prompt)
-    #             test_sample_idxss.append(test_sample['index'])
-    #     else:
-    #         raise ValueError("Batching with LLaMA is not yet supported")
-    #     return test_prompts, test_sample_idxss
 
     def _make_llama_test_prompts(self,
                                train_strings,
@@ -331,9 +311,18 @@ class PromptEngineer():
                                test_samples_df,
                                text_column,
                                prompt_response=False):
+                            #    class_list=None):
         '''
         As of 2/26/2024 This is a copy of self._make_gpt_test_prompts
+
+        Returns:
+            test_prompts : list[list[str]]
+            test_roles : list[list[str]]
+            test_sample_idxss : list[int]
         '''
+
+        # if self.use_perplexity:
+        #     assert class_list is not None, "class_list cannot be None if using perplexity"
         test_role = 'user'
 
         test_prompts = []
@@ -343,10 +332,11 @@ class PromptEngineer():
             for _, test_sample in test_samples_df.iterrows():
 
                 if self.use_images:
-                    filename = test_sample['filename']
-                    test_prompt = train_strings + [[
-                        'Image: ', filename
-                    ]]
+                    raise ValueError("Images not yet supported with LLaMA family")
+                    # filename = test_sample['filename']
+                    # test_prompt = train_strings + [[
+                    #     'Image: ', filename
+                    # ]]
                 else:
                     test_prompt = train_strings + [
                         "What is the category label for this description: '{}'?".format(test_sample[text_column]),
@@ -360,40 +350,41 @@ class PromptEngineer():
                 test_roless.append(test_roles)
                 test_sample_idxss.append(test_sample['index'])
         else:
+            raise ValueError("Batches not yet supported with LLaMA")
             # Calculate number of batches
-            n_batches = self.n_test // self.n_test_batch
-            if self.n_test % self.n_test_batch != 0:
-                n_batches += 1
+            # n_batches = self.n_test // self.n_test_batch
+            # if self.n_test % self.n_test_batch != 0:
+            #     n_batches += 1
 
-            for batch_idx in range(n_batches):
-                start_idx = batch_idx * self.n_test_batch
-                end_idx = start_idx + self.n_test_batch
-                batch_rows = test_samples_df.iloc[start_idx:end_idx]
-                # Get descriptions, prepend the testing number to the front in same format as training
+            # for batch_idx in range(n_batches):
+            #     start_idx = batch_idx * self.n_test_batch
+            #     end_idx = start_idx + self.n_test_batch
+            #     batch_rows = test_samples_df.iloc[start_idx:end_idx]
+            #     # Get descriptions, prepend the testing number to the front in same format as training
 
-                if self.use_images:
-                    test_filenames = batch_rows['filename'].to_list()
-                    test_string = []
-                    for i, filename in enumerate(test_filenames):
-                        test_string.append('{}: '.format(n_training + i + 1))
-                        test_string.append(filename)
-                else:
-                    test_strings = batch_rows[text_column].to_list()
-                    test_strings = ['{}: {}'.format(n_training + i + 1, string) for i, string in enumerate(test_strings)]
+            #     if self.use_images:
+            #         test_filenames = batch_rows['filename'].to_list()
+            #         test_string = []
+            #         for i, filename in enumerate(test_filenames):
+            #             test_string.append('{}: '.format(n_training + i + 1))
+            #             test_string.append(filename)
+            #     else:
+            #         test_strings = batch_rows[text_column].to_list()
+            #         test_strings = ['{}: {}'.format(n_training + i + 1, string) for i, string in enumerate(test_strings)]
 
-                    # Concatenate using new lines
-                    test_string = '\n'.join(test_strings)
+            #         # Concatenate using new lines
+            #         test_string = '\n'.join(test_strings)
                 
-                batch_prompt = train_strings + [test_string]
-                test_prompts.append(batch_prompt)
+            #     batch_prompt = train_strings + [test_string]
+            #     test_prompts.append(batch_prompt)
 
-                # Get roles
-                batch_roles = train_roles + [test_role]
-                test_roless.append(batch_roles)
+            #     # Get roles
+            #     batch_roles = train_roles + [test_role]
+            #     test_roless.append(batch_roles)
 
-                # Get sample idxs
-                batch_sample_idxs = batch_rows['index'].to_list()
-                test_sample_idxss.append(batch_sample_idxs)
+            #     # Get sample idxs
+            #     batch_sample_idxs = batch_rows['index'].to_list()
+            #     test_sample_idxss.append(batch_sample_idxs)
         return test_prompts, test_roless, test_sample_idxss
 
     def make_prompts(self,

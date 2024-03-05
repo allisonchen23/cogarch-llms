@@ -20,6 +20,7 @@ class Prompter():
                  class_subset,
                  use_images,
                  max_tokens_response,
+                 query_mode,
                  no_model,
                  # Store outputs
                  outputs_dictionary,
@@ -42,6 +43,11 @@ class Prompter():
         self.device = None
         self.tokenizer = None
         self.model = None
+
+        assert query_mode in ['prompt', 'perplexity']
+        if self.family_name == 'gpt' and query_mode == 'perplexity':
+            raise ValueError("Perplexity not supported with GPT models")
+        self.query_mode = query_mode
 
         # Batching
         self.n_test_batch = n_test_batch
@@ -445,6 +451,12 @@ class Prompter():
                              step_idx,
                              test_sample_prompt,
                              test_role_list):
+        '''
+        Arg(s):
+            step_idx : int
+            test_sample_prompt : list[str]
+            test_role_list : list[str]
+        '''
         if 'vicuna' in self.model_name:
             system_message = test_sample_prompt[0]
             test_role_list = [role.upper() for role in test_role_list]
@@ -468,6 +480,39 @@ class Prompter():
             sample_message_save_path = os.path.join(self.save_dir, 'sample_test_payload.json')
             write_file(message_string, sample_message_save_path)
         return message_string
+    
+    def _llama_prompt_query(self,
+                            step_idx,
+                            test_sample_prompt,
+                            test_role_list):
+        '''
+        Obtain predictions using ChatCompletion Querying methods
+
+        Returns:
+            prediction : str
+        '''
+        message = self._llama_build_message( 
+            step_idx=step_idx,
+            test_sample_prompt=test_sample_prompt,
+            test_role_list=test_role_list)
+        inputs = self.tokenizer(message, return_tensors='pt', padding=True)
+        inputs = inputs.to(self.device)
+
+        self.prompt_sizes.append(inputs['input_ids'].shape[-1])
+
+        output_ids = self.model.generate(
+            **inputs,
+            do_sample=False,
+            # temperature=False,
+            # top_p=False,
+        )
+
+        prediction = self.tokenizer.decode(
+            output_ids[0][len(inputs['input_ids'][0]):],
+            skip_special_tokens=True,
+            spaces_between_special_tokens=False
+        )
+        return prediction
     
     def llama_prompt_single_sample(self,
                                   step_idx,
@@ -511,38 +556,46 @@ class Prompter():
             informal_log('\tLabel {} not part of class subset. Skipping'.format(true_test_label), 
                          self.log_path)
             return None
-        
-        message = self._llama_build_message( 
-            step_idx=step_idx,
-            test_sample_prompt=test_sample_prompt,
-            test_role_list=test_role_list)
-        
+    
         if self.no_model:
             prediction = 'N/A'
         else:
-            inputs = self.tokenizer(message, return_tensors='pt', padding=True)
-            inputs = inputs.to(self.device)
+            if self.query_mode == 'prompt':
+                prediction = self._llama_prompt_query(
+                    step_idx=step_idx,
+                    test_sample_prompt=test_sample_prompt,
+                    test_role_list=test_role_list)
+            elif self.query_mode == 'perplexity':
+                prediction = "IP"
+            else:
+                raise ValueError("Query mode {} not supported".format(self.query_mode))
+                # message = self._llama_build_message( 
+                #     step_idx=step_idx,
+                #     test_sample_prompt=test_sample_prompt,
+                #     test_role_list=test_role_list)
+                # inputs = self.tokenizer(message, return_tensors='pt', padding=True)
+                # inputs = inputs.to(self.device)
 
-            self.prompt_sizes.append(inputs['input_ids'].shape[-1])
+                # self.prompt_sizes.append(inputs['input_ids'].shape[-1])
 
-            output_ids = self.model.generate(
-                **inputs,
-                do_sample=False,
-                # temperature=False,
-                # top_p=False,
-            )
+                # output_ids = self.model.generate(
+                #     **inputs,
+                #     do_sample=False,
+                #     # temperature=False,
+                #     # top_p=False,
+                # )
 
-            prediction = self.tokenizer.decode(
-                output_ids[0][len(inputs['input_ids'][0]):],
-                skip_special_tokens=True,
-                spaces_between_special_tokens=False
-            )
+                # prediction = self.tokenizer.decode(
+                #     output_ids[0][len(inputs['input_ids'][0]):],
+                #     skip_special_tokens=True,
+                #     spaces_between_special_tokens=False
+                # )
 
-            full_string = self.tokenizer.decode(
-                output_ids[0],
-                skip_special_tokens=True,
-                spaces_between_special_tokens=False
-            )
+            # full_string = self.tokenizer.decode(
+            #     output_ids[0],
+            #     skip_special_tokens=True,
+            #     spaces_between_special_tokens=False
+            # )
         self.raw_responses.append(prediction)
 
         # self.outputs_dictionary[(sample_idx, test_description)] = {

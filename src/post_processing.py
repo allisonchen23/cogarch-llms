@@ -371,8 +371,13 @@ def process(pickle_outputs_path,
             data_dir=None):
 
     # Sometimes I forget to add the .pickle file
-    if not pickle_outputs_path.endswith('gpt_outputs.pickle'):
-        pickle_outputs_path = os.path.join(pickle_outputs_path, 'gpt_outputs.pickle')
+    if not pickle_outputs_path.endswith('outputs.pickle'):
+        files = os.listdir(pickle_outputs_path)
+        for file in files:
+            if file.endswith('outputs.pickle'):
+                pickle_outputs_path = os.path.join(pickle_outputs_path, file)
+                break
+        
 
     output_dir = os.path.dirname(pickle_outputs_path)
     if drop_content_filtered:
@@ -580,7 +585,7 @@ if __name__ == "__main__":
         # 'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4v_low_res/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40'
 
         # 'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4v_low_res/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40/'
-        'saved_val/0_shot/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/llama/lmsys-vicuna-13b-v1.5-prompt_response/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_0/shuffle_tags_0/shuffle_test_seed_0/50_10_40'
+        'debug/saved_val/0_shot/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/llama/lmsys-vicuna-13b-v1.5-prompt_response/sample_k_seed_0/shuffle_train_seed_0/shuffle_train_labels_seed_None/shuffle_class_list_0/shuffle_tags_0/shuffle_test_seed_0/50_10_40/llama_outputs.pickle'
     ]
     
 

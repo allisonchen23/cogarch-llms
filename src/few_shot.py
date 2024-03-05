@@ -216,7 +216,7 @@ def k_shot_prompting(model_name,
                      class_subset,
                      text_column,
                      k,
-                     n_test_batch,
+                     
                      # minimum tag filtering
                      min_n_tags,
                      subset_n_tags,
@@ -241,6 +241,10 @@ def k_shot_prompting(model_name,
                      shuffle_train_labels_seed,
                      #  shuffle_test_mode,
                      shuffle_test_seed,
+                     # Querying parameters
+                     n_test,
+                     n_test_batch,
+                     query_mode,
                      # GPT parameters
                      azure,
                      region,
@@ -248,7 +252,6 @@ def k_shot_prompting(model_name,
                      temperature,
                      log_frequency,
                      save_frequency,
-                     n_test=None,
                      seed=0,
                      n_attempts=3,
                      flag_filtered_content=True,
@@ -711,7 +714,7 @@ def k_shot_prompting(model_name,
         max_tokens_response = None
 
     # Load dictionary to keep track of outputs
-    outputs_save_path = os.path.join(save_dir, '{}_outputs.pickle'.format(family_name))
+    outputs_save_path = os.path.join(save_dir, 'outputs.pickle')
     if os.path.exists(outputs_save_path):
         outputs_dictionary = read_pickle(outputs_save_path)
 
@@ -778,6 +781,7 @@ def k_shot_prompting(model_name,
         class_subset=class_subset,
         use_images=use_images,
         max_tokens_response=max_tokens_response,
+        query_mode=query_mode,
         no_model=no_model,
         # Store outputs
         raw_responses=raw_responses,
