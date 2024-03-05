@@ -7,29 +7,22 @@
 #SBATCH -o slurm_logs/%A_%a_err.txt         # send stdout to outfile
 #SBATCH -e slurm_logs/%A_%a_out.txt         # send stderr to errfile
 #SBATCH -t 72:00:00           # time requested in hour:minute:second
-#SBATCH --array=0,1,2,3%1
+#SBATCH --array=0,1,2%1
 
 python run_gpt_few_shot.py \
 --mode prompt \
 --csv_path data/imagenet_captions/clean_filter_lang/hierarchy/86_classes/c0_2-c1_9-c2_22-c3_86-12_19_2023.csv \
---use_val \
---k 0 \
+--k 3 \
 --text_column tags \
 --gpt_model gpt-4-1106-preview \
---experiment_id "" \
---n_test 50 \
---class_name_column category2 \
---shuffle_class_list_seed 0 \
---shuffle_tags_seed 0 \
+--experiment_id "imagenet_captions/clean_filter_lang/hierarchy" \
+--n_test 1500 \
+--class_name_column category${SLURM_ARRAY_TASK_ID} \
 --random_sample_k_seed 0 \
+--shuffle_train_seed 0 \
 --shuffle_test_seed 0 \
 --mask_label_in_description \
 --mask_string [OMIT] \
 --region australia-east \
-
-# --class_subset_id 0 \
-# --gpt_model gpt-35-allison gpt-4 \
-# --mask_class_mode fake_gpt \
-# --mask_class_seed 0 \
 
 
