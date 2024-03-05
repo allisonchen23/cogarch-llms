@@ -33,7 +33,8 @@ def get_k_samples(df,
                   k,
                   class_name_column,
                   class_subset=None,
-                  seed=None):
+                  random_sample_k_seed=None,
+                  shuffle_train_labels_seed=None):
     '''
     Given path to training CSV and a value of k, return descriptions and labels for sampled data.
 
@@ -46,6 +47,14 @@ def get_k_samples(df,
         class_subset : list[str] or None
             if None, return k samples per class.
             Otherwise return k samples per class in class_subset
+        random_sample_k_seed : int or None
+            seed for selecting k training samples per class
+            Does not abide by conventional seed standard for this file :( (int is seed, None is random)
+        shuffle_train_labels_seed : int or None
+            seed for shuffling training labels randomly
+            None means do not shuffle,
+            <0 means random
+            >=0 sets the seed
 
     Returns:
         pd.DataFrame : training samples
@@ -65,9 +74,18 @@ def get_k_samples(df,
 
     for class_name in unique_class_names:
         class_df = df[df[class_name_column] == class_name]
-        class_samples = class_df.sample(n=k, random_state=seed)
+        class_samples = class_df.sample(n=k, random_state=random_sample_k_seed)
         samples.append(class_samples)
     samples = pd.concat(samples)
+
+    # If desired, shuffle training labels associated with each data point randomly
+    if shuffle_train_labels_seed is not None:
+        if shuffle_train_labels_seed < 0:
+            rng = np.random.RandomState(None)
+        else:
+            rng = np.random.RandomState(shuffle_train_labels_seed)
+        samples[class_name_column] = rng.permutation(samples[class_name_column])
+
     return samples
 
 def _get_labels(unique_class_names,
@@ -220,6 +238,7 @@ def k_shot_prompting(model_name,
                      shuffle_class_list_seed,
                      shuffle_tags_seed,
                      shuffle_train_seed,
+                     shuffle_train_labels_seed,
                      #  shuffle_test_mode,
                      shuffle_test_seed,
                      # GPT parameters
@@ -390,6 +409,7 @@ def k_shot_prompting(model_name,
         model_str, # gpt-35-allison, gpt-35-instruct-allison, gpt-4, or 
         'sample_k_{}'.format('{}_{}'.format(random_sample_k_mode, random_sample_k_seed) if random_sample_k_mode == 'seed' else random_sample_k_mode),
         'shuffle_train_seed_{}'.format(seed_string(shuffle_train_seed)),
+        'shuffle_train_labels_seed_{}'.format(seed_string(shuffle_train_labels_seed)),
         'shuffle_class_list_{}'.format(seed_string(shuffle_class_list_seed)),
         'shuffle_tags_{}'.format(seed_string(shuffle_tags_seed)),
         'shuffle_test_seed_{}'.format(seed_string(shuffle_test_seed)),
@@ -491,15 +511,17 @@ def k_shot_prompting(model_name,
             df=train_df,
             k=k,
             class_name_column=class_name_column,
-            seed=random_sample_k_seed,
-            class_subset=class_subset)
+            random_sample_k_seed=random_sample_k_seed,
+            class_subset=class_subset,
+            shuffle_train_labels_seed=shuffle_train_labels_seed)
     elif random_sample_k_mode == 'random':
         k_shot_train_df = get_k_samples(
             df=train_df,
             k=k,
             class_name_column=class_name_column,
-            seed=None,
-            class_subset=class_subset)
+            random_sample_k_seed=None,
+            class_subset=class_subset,
+            shuffle_train_labels_seed=shuffle_train_labels_seed)
     else:
         raise ValueError("Unsupported value '{}' for random_sample_k_mode. Expected 'seed' or 'random'".forma(
             random_sample_k_mode

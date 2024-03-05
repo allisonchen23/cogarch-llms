@@ -52,6 +52,8 @@ if __name__ == "__main__":
         help='Seed for shuffling tags. >=0 sets seed, <0 is random seed, None is no shuffle')
     parser.add_argument('--shuffle_train_seed', type=int, default=None, 
         help='Seed for shuffling training samples. >=0 sets seed, <0 is random seed, None is no shuffle')
+    parser.add_argument('--shuffle_train_labels_seed', type=int, default=None, 
+        help='Seed for shuffling training labels. >=0 sets seed, <0 is random seed, None is no shuffle')
     parser.add_argument('--shuffle_test_seed', type=int, default=0, 
         help='Seed for shuffling testing samples. >=0 sets seed, <0 is random seed, None is no shuffle')
     
@@ -179,6 +181,7 @@ if __name__ == "__main__":
             shuffle_class_list_seed=args.shuffle_class_list_seed,
             shuffle_tags_seed=args.shuffle_tags_seed,
             shuffle_train_seed=args.shuffle_train_seed,
+            shuffle_train_labels_seed=args.shuffle_train_labels_seed,
             shuffle_test_seed=args.shuffle_test_seed,
             gpt_prompt_mode=gpt_prompt_mode,
             gpt_response_type=gpt_response_type,
@@ -244,6 +247,7 @@ if __name__ == "__main__":
                     shuffle_class_list_seed=args.shuffle_class_list_seed,
                     shuffle_tags_seed=args.shuffle_tags_seed,
                     shuffle_train_seed=args.shuffle_train_seed,
+                    shuffle_train_labels_seed=args.shuffle_train_labels_seed,
                     shuffle_test_seed=args.shuffle_test_seed,
                     gpt_prompt_mode=gpt_prompt_mode,
                     gpt_response_type=gpt_response_type,
