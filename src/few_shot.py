@@ -110,6 +110,8 @@ def _get_labels(unique_class_names,
             return list(string.ascii_lowercase)[:n_classes]
         elif fake_label_mode[0] == 'alpha_upper':
             return list(string.ascii_uppercase)[:n_classes]
+        elif fake_label_mode[0] == 'spaces':
+            return [s.replace('_', ' ') for s in unique_class_names]
         elif 'fake' in fake_label_mode[0]:
             if fake_label_mode[0] == 'fake_gpt':
                 class_list = read_file(FAKE_CLASS_GPT_PATH)
@@ -672,6 +674,7 @@ def k_shot_prompting(model_name,
         class_name_column=class_name_column,
         text_column=text_column,
         do_mask_label_in_description=do_mask_label_in_description,
+        query_mode=query_mode,
         prompt_response=prompt_response
     )
 

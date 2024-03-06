@@ -72,6 +72,7 @@ class Prompter():
         self.prompt_sizes = []
         self.outputs_dictionary = outputs_dictionary
         self.counter = len(outputs_dictionary)  # Initialize counter with number of samples tested
+        self.n_omitted = 0  # because if we add one to sample_omit_idxs, it messes up the counting
     
     def gpt_authenticate(self,
                           azure,
@@ -199,8 +200,9 @@ class Prompter():
         #     informal_log("Sample {} ({}/{}) already tested".format(
         #         sample_idx, step_idx + 1, self.n_test), self.log_path)
         #     return None
-        
-        assert step_idx == self.counter
+        print(step_idx, self.counter)
+        print(sample_idx, test_description)
+        assert step_idx == self.counter - self.n_omitted
         # Get masked label
         try: 
             masked_test_label = label_dictionary[true_test_label]
@@ -245,6 +247,7 @@ class Prompter():
 
                     # outputs_dictionary = None
                     omit_idxs = [sample_idx]
+                    self.n_omitted += 1
                 # Reaching here means a different type of error
                 informal_log('{} See log for details.'.format(e), self.log_path)
                 return omit_idxs
@@ -588,7 +591,7 @@ class Prompter():
         #         sample_idx, step_idx + 1, self.n_test), self.log_path)
         #     return None
         
-        assert step_idx == self.counter
+        assert step_idx == self.counter - self.n_omitted
 
         # Get masked label
         try: 
@@ -622,7 +625,7 @@ class Prompter():
                     test_role_list=test_role_list)
                 perplexities = None
             elif self.query_mode == 'perplexity':
-                class_list = list(sorted(label_dictionary.keys()))
+                class_list = list(sorted(label_dictionary.values()))
                 prediction, perplexities = self._llama_perplexity_query(
                     step_idx=step_idx,
                     test_sample_prompt=test_sample_prompt,

@@ -18,7 +18,7 @@ python run_few_shot.py \
 --text_column tags \
 --model_name gpt-4-1106-preview \
 --experiment_id "imagenet_captions/clean_filter_lang/hierarchy" \
---n_test 1500 \
+--n_test 2500 \
 --class_name_column category${SLURM_ARRAY_TASK_ID} \
 --random_sample_k_seed 0 \
 --shuffle_train_seed 0 \
@@ -27,5 +27,4 @@ python run_few_shot.py \
 --mask_label_in_description \
 --mask_string [OMIT] \
 --region australia-east \
-
 

@@ -368,6 +368,21 @@ def contamination_analysis(output_df,
 
     return results
 
+def get_perplexities(outputs_df):
+    '''
+    Given outputs dataframe, obtain the perplexities column, clean, and output as an np.array
+    '''
+    perplexities = outputs_df['perplexity']
+    temp = []
+    for s in perplexities:
+        s = re.sub(r"[\s\n]+", ' ', s)[1:-1].strip().split(' ')
+        s = [float(p) for p in s]
+        temp.append(s)
+    perplexities = np.array(temp)
+
+    assert len(perplexities) == len(outputs_df)
+    return perplexities
+
 def process(pickle_outputs_path,
             n_analyze=None,
             drop_content_filtered=False,
@@ -561,13 +576,20 @@ def process(pickle_outputs_path,
     except Exception as e:
         informal_log("Unable to make confusion matrix: {}".format(e), log_path)
         
-
+    # If 'perplexity' is a column, save out the perplexities as an np.array
+    if 'perplexity' in output_df.columns:
+        perplexity_save_path = os.path.join(save_dir, 'perplexity.pickle')
+        perplexities = get_perplexities(
+            outputs_df=output_df
+        )
+        write_file(perplexities, perplexity_save_path, overwrite=True)
+        
     write_file(output_df, output_df_save_path, overwrite=True)
 
 
 if __name__ == "__main__":
     data_dir = None 
-    n_analyze = None
+    n_analyze = 50
     drop_content_filtered = False
 
     pickle_outputs_paths = [
@@ -588,7 +610,7 @@ if __name__ == "__main__":
         # 'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4v_low_res/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40'
 
         # 'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4v_low_res/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40/'
-        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt/gpt-4-1106-preview/query_prompt/sample_k_seed_0/shuffle_train_seed_0/shuffle_train_labels_seed_None/shuffle_class_list_None/shuffle_tags_None/shuffle_test_seed_0/50_10_40/gpt_outputs.pickle'
+        'saved_val/0_shot/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/llama/lmsys-vicuna-13b-v1.5/query_prompt/sample_k_seed_0/shuffle_train_seed_0/shuffle_train_labels_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40/llama_outputs.pickle'
     ]
     
 
