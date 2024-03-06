@@ -257,8 +257,8 @@ class PromptEngineer():
                     instructions += "When given new descriptions, respond with only the most probable class label for each description exactly as it appeared in the list above. Each description will be numbered and your response should be formatted by the description's number, followed by a colon and space, then your response. Answer in order of the descriptions provided and separate responses by a new line. Do not include additional text. "
                 else:
                     instructions += "When given a description, respond with "
-                    if not prompt_response:
-                        instructions += "only ONE word: "
+                    # if not prompt_response:
+                    #     instructions += "only ONE word: "
                     instructions += "the most probable category label exactly as it appeared in the list above. "
                     if not prompt_response: 
                         instructions += "Do not include additional text. "

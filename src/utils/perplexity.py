@@ -104,8 +104,13 @@ class Perplexity():
     #         ),
     #         reference_urls=["https://huggingface.co/docs/transformers/perplexity"],
     #     )
-
+    def __init__(self):
+        self.model = None
     def _load(self, model_id, device=None):
+        if self.model is not None:
+            print("Already loaded model")
+            return
+        
         if device is not None:
             assert device in ["gpu", "cpu", "cuda"], "device should be either gpu or cpu."
             if device == "gpu":
@@ -116,10 +121,10 @@ class Perplexity():
             self.device = "cuda" if torch.cuda.is_available() else "cpu"
 
         self.model = AutoModelForCausalLM.from_pretrained(model_id, device_map='auto')
-        self.tokenizer =  AutoTokenizer.from_pretrained(model_id)
+        self.tokenizer = AutoTokenizer.from_pretrained(model_id)
 
     def load(self, model_id, device=None):
-        return self._load(model_id, device)
+        self._load(model_id, device)
     
     def _compute(self, 
                  predictions, 

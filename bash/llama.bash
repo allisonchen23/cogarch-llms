@@ -3,7 +3,7 @@
 #SBATCH --nodes=1             # nodes requested
 #SBATCH --ntasks=1            # tasks requested
 #SBATCH --cpus-per-task=8    # Specify the number of CPUs your task will need.
-#SBATCH --gres=gpu:l40:2          # the number of GPUs requested
+#SBATCH --gres=gpu:l40:1          # the number of GPUs requested
 #SBATCH -w node401
 #SBATCH --mem=50G             # memory
 #SBATCH -o slurm_logs/%j_%x_out.txt         # send stdout to outfile
@@ -19,14 +19,13 @@ python run_few_shot.py \
 --k 0 \
 --text_column tags \
 --model_name lmsys/vicuna-13b-v1.5 \
---experiment_id "row_9_prompt" \
---n_test 200 \
---class_name_column category2 \
+--experiment_id no_image_mention \
+--n_test 50 \
+--class_name_column category1 \
+--random_sample_k_seed 0 \
 --shuffle_class_list_seed 0 \
---shuffle_tags_seed 0 \
 --shuffle_train_seed 0 \
 --shuffle_test_seed 0 \
 --mask_label_in_description \
 --mask_string [OMIT] \
---query_mode perplexity \
---prompt_response \
+--query_mode prompt \
