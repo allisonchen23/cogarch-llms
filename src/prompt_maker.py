@@ -250,6 +250,7 @@ class PromptEngineer():
             else:
                 instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
                     n_classes, class_list)
+                # instructions = 'You will be shown text descriptions corresponding to one of the following {} categories: {}. '.format(n_classes, class_list)
                 if do_mask_label_in_description:
                     instructions += "Instances of the true class name in the description will be replaced with '[OMIT]'. "
                 if self.n_test_batch is not None:
@@ -339,8 +340,10 @@ class PromptEngineer():
                     # ]]
                 else:
                     test_prompt = train_strings + [
-                        "What is the category label for this description: '{}'?".format(test_sample[text_column]),
-                        "The most likely category label is " if prompt_response else None
+                        # "What is the category of '{}'?".format(test_sample[text_column]),
+                        "What is the category label for this description: '{}'?".format(test_sample[text_column]), # Row 9 prompt
+                        # "The most probable category is" if prompt_response else None
+                        "The most likely category label is " if prompt_response else None # Row 9 prompt
                         ]
                     # test_prompt = train_strings + ["Description: {}".format(test_sample[text_column])] # Does worse than asking
                 

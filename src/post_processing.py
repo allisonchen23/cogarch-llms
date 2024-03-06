@@ -11,6 +11,7 @@ import os, sys
 # from tqdm import tqdm
 import matplotlib.pyplot as plt
 import pandas as pd
+import re
 import sklearn.metrics as metrics
 
 
@@ -120,6 +121,8 @@ def patch_dirty_outputs(output_df,
                 )
             # Clean prediction by 1) removing whitespace, 2) making lowercase, 3) replacing single quotes and \_
             cleaned_prediction = prediction.strip()
+            # Remove numbers followed by . or )
+            cleaned_prediction = re.sub(r'\d+\.\s+|\d+\)\s+', '', cleaned_prediction)
             cleaned_prediction = cleaned_prediction.lower()
             cleaned_prediction = cleaned_prediction.replace("'", "")
             cleaned_prediction = cleaned_prediction.replace("\_", "_")
@@ -585,7 +588,7 @@ if __name__ == "__main__":
         # 'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4v_low_res/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40'
 
         # 'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4v_low_res/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40/'
-        'debug/saved_val/0_shot/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/llama/lmsys-vicuna-13b-v1.5-prompt_response/sample_k_seed_0/shuffle_train_seed_0/shuffle_train_labels_seed_None/shuffle_class_list_0/shuffle_tags_0/shuffle_test_seed_0/50_10_40/llama_outputs.pickle'
+        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt/gpt-4-1106-preview/query_prompt/sample_k_seed_0/shuffle_train_seed_0/shuffle_train_labels_seed_None/shuffle_class_list_None/shuffle_tags_None/shuffle_test_seed_0/50_10_40/gpt_outputs.pickle'
     ]
     
 

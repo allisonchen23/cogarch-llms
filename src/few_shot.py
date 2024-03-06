@@ -410,6 +410,7 @@ def k_shot_prompting(model_name,
         fake_label_str,  # mask_none, mask_numeric, mask_upper, mask_lower, mask_custom
         'mask_label_{}'.format(mask_string if do_mask_label_in_description else None),
         model_str, # gpt-35-allison, gpt-35-instruct-allison, gpt-4, or 
+        'query_{}'.format(query_mode),
         'sample_k_{}'.format('{}_{}'.format(random_sample_k_mode, random_sample_k_seed) if random_sample_k_mode == 'seed' else random_sample_k_mode),
         'shuffle_train_seed_{}'.format(seed_string(shuffle_train_seed)),
         'shuffle_train_labels_seed_{}'.format(seed_string(shuffle_train_labels_seed)),
@@ -714,7 +715,7 @@ def k_shot_prompting(model_name,
         max_tokens_response = None
 
     # Load dictionary to keep track of outputs
-    outputs_save_path = os.path.join(save_dir, 'outputs.pickle')
+    outputs_save_path = os.path.join(save_dir, '{}_outputs.pickle'.format(family_name))
     if os.path.exists(outputs_save_path):
         outputs_dictionary = read_pickle(outputs_save_path)
 
@@ -893,7 +894,7 @@ def k_shot_prompting(model_name,
             continue
         # Update the omit_test_idxs if this sample couldn't be tested
         if len(sample_omit_idxs) > 0:
-            omit_test_idxs += sample_omit_idxs
+            omit_test_idxs.update(sample_omit_idxs)
             write_file(list(omit_test_idxs), omit_test_idxs_path, overwrite=True)
             continue
 
@@ -901,6 +902,8 @@ def k_shot_prompting(model_name,
         if step_idx % save_frequency == 0:
             write_file(model_prompter.outputs_dictionary, outputs_save_path, overwrite=True)
             write_file(model_prompter.raw_responses, raw_responses_save_path, overwrite=True)
+            # if query_mode == 'perplexity':
+            #     write_file(model_prompter.perplexities)
 
         # Stopping condition
         if model_prompter.counter >= n_test:

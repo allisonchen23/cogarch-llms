@@ -21,87 +21,89 @@ import numpy as np
 import torch
 from torch.nn import CrossEntropyLoss
 from transformers import AutoModelForCausalLM, AutoTokenizer
+from tqdm import tqdm
 
-import evaluate
-from evaluate import logging
+# import evaluate
+# from evaluate import logging
 
 
-_CITATION = """\
+# _CITATION = """\
 
-"""
+# """
 
-_DESCRIPTION = """
-Perplexity (PPL) is one of the most common metrics for evaluating language models.
-It is defined as the exponentiated average negative log-likelihood of a sequence, calculated with exponent base `e`.
+# _DESCRIPTION = """
+# Perplexity (PPL) is one of the most common metrics for evaluating language models.
+# It is defined as the exponentiated average negative log-likelihood of a sequence, calculated with exponent base `e`.
 
-For more information, see https://huggingface.co/docs/transformers/perplexity
-"""
+# For more information, see https://huggingface.co/docs/transformers/perplexity
+# """
 
-_KWARGS_DESCRIPTION = """
-Args:
-    model_id (str): model used for calculating Perplexity
-            NOTE: Perplexity can only be calculated for causal language models.
-                    This includes models such as gpt2, causal variations of bert,
-                    causal versions of t5, and more (the full list can be found
-                    in the AutoModelForCausalLM documentation here:
-                    https://huggingface.co/docs/transformers/master/en/model_doc/auto#transformers.AutoModelForCausalLM )
+# _KWARGS_DESCRIPTION = """
+# Args:
+#     model_id (str): model used for calculating Perplexity
+#             NOTE: Perplexity can only be calculated for causal language models.
+#                     This includes models such as gpt2, causal variations of bert,
+#                     causal versions of t5, and more (the full list can be found
+#                     in the AutoModelForCausalLM documentation here:
+#                     https://huggingface.co/docs/transformers/master/en/model_doc/auto#transformers.AutoModelForCausalLM )
 
-    predictions (list of str): input text, each separate text snippet
-        is one list entry.
-    batch_size (int): the batch size to run texts through the model. Defaults to 16.
-    add_start_token (bool): whether to add the start token to the texts,
-        so the perplexity can include the probability of the first word. Defaults to True.
-    device (str): device to run on, defaults to 'cuda' when available
-Returns:
-    perplexity: dictionary containing the perplexity scores for the texts
-        in the input list, as well as the mean perplexity. If one of the input texts is
-        longer than the max input length of the model, then it is truncated to the
-        max length for the perplexity computation.
-Examples:
-    Example 1:
-        >>> perplexity = evaluate.load("perplexity", module_type="metric")
-        >>> input_texts = ["lorem ipsum", "Happy Birthday!", "Bienvenue"]
-        >>> results = perplexity.compute(model_id='gpt2',
-        ...                              add_start_token=False,
-        ...                              predictions=input_texts) # doctest:+ELLIPSIS
-        >>> print(list(results.keys()))
-        ['perplexities', 'mean_perplexity']
-        >>> print(round(results["mean_perplexity"], 0))
-        647.0
-        >>> print(round(results["perplexities"][0], 0))
-        32.0
+#     predictions (list of str): input text, each separate text snippet
+#         is one list entry.
+#     batch_size (int): the batch size to run texts through the model. Defaults to 16.
+#     add_start_token (bool): whether to add the start token to the texts,
+#         so the perplexity can include the probability of the first word. Defaults to True.
+#     device (str): device to run on, defaults to 'cuda' when available
+# Returns:
+#     perplexity: dictionary containing the perplexity scores for the texts
+#         in the input list, as well as the mean perplexity. If one of the input texts is
+#         longer than the max input length of the model, then it is truncated to the
+#         max length for the perplexity computation.
+# Examples:
+#     Example 1:
+#         >>> perplexity = evaluate.load("perplexity", module_type="metric")
+#         >>> input_texts = ["lorem ipsum", "Happy Birthday!", "Bienvenue"]
+#         >>> results = perplexity.compute(model_id='gpt2',
+#         ...                              add_start_token=False,
+#         ...                              predictions=input_texts) # doctest:+ELLIPSIS
+#         >>> print(list(results.keys()))
+#         ['perplexities', 'mean_perplexity']
+#         >>> print(round(results["mean_perplexity"], 0))
+#         647.0
+#         >>> print(round(results["perplexities"][0], 0))
+#         32.0
 
-    Example 2:
-        >>> from datasets import load_dataset
-        >>> perplexity = evaluate.load("perplexity", module_type="metric")
-        >>> input_texts = load_dataset("wikitext", "wikitext-2-raw-v1", split="test")["text"][:10] # doctest: +SKIP
-        >>> input_texts = [s for s in input_texts if s!='']
-        >>> results = perplexity.compute(model_id='gpt2',
-        ...                              predictions=input_texts)
-        >>> print(list(results.keys()))
-        ['perplexities', 'mean_perplexity']
-        >>> print(round(results["mean_perplexity"], 2)) # doctest: +SKIP
-        576.76
-        >>> print(round(results["perplexities"][0], 2)) # doctest: +SKIP
-        889.28
-"""
+#     Example 2:
+#         >>> from datasets import load_dataset
+#         >>> perplexity = evaluate.load("perplexity", module_type="metric")
+#         >>> input_texts = load_dataset("wikitext", "wikitext-2-raw-v1", split="test")["text"][:10] # doctest: +SKIP
+#         >>> input_texts = [s for s in input_texts if s!='']
+#         >>> results = perplexity.compute(model_id='gpt2',
+#         ...                              predictions=input_texts)
+#         >>> print(list(results.keys()))
+#         ['perplexities', 'mean_perplexity']
+#         >>> print(round(results["mean_perplexity"], 2)) # doctest: +SKIP
+#         576.76
+#         >>> print(round(results["perplexities"][0], 2)) # doctest: +SKIP
+#         889.28
+# """
 
 
 # @evaluate.utils.file_utils.add_start_docstrings(_DESCRIPTION, _KWARGS_DESCRIPTION)
-class Perplexity(evaluate.Metric):
-    def _info(self):
-        return evaluate.MetricInfo(
-            module_type="metric",
-            description=_DESCRIPTION,
-            citation=_CITATION,
-            inputs_description=_KWARGS_DESCRIPTION,
-            features=datasets.Features(
-                {
-                    "predictions": datasets.Value("string"),
-                }
-            ),
-            reference_urls=["https://huggingface.co/docs/transformers/perplexity"],
-        )
+# class Perplexity(evaluate.Metric):
+class Perplexity():
+    # def _info(self):
+    #     return evaluate.MetricInfo(
+    #         module_type="metric",
+    #         description=_DESCRIPTION,
+    #         citation=_CITATION,
+    #         inputs_description=_KWARGS_DESCRIPTION,
+    #         features=datasets.Features(
+    #             {
+    #                 "predictions": datasets.Value("string"),
+    #             }
+    #         ),
+    #         reference_urls=["https://huggingface.co/docs/transformers/perplexity"],
+    #     )
 
     def _load(self, model_id, device=None):
         if device is not None:
@@ -116,6 +118,9 @@ class Perplexity(evaluate.Metric):
         self.model = AutoModelForCausalLM.from_pretrained(model_id, device_map='auto')
         self.tokenizer =  AutoTokenizer.from_pretrained(model_id)
 
+    def load(self, model_id, device=None):
+        return self._load(model_id, device)
+    
     def _compute(self, 
                  predictions, 
                 #  model_id, 
@@ -181,7 +186,7 @@ class Perplexity(evaluate.Metric):
         ppls = []
         loss_fct = CrossEntropyLoss(reduction="none")
 
-        for start_index in logging.tqdm(range(0, len(encoded_texts), batch_size)):
+        for start_index in tqdm(range(0, len(encoded_texts), batch_size)):
             end_index = min(start_index + batch_size, len(encoded_texts))
             encoded_batch = encoded_texts[start_index:end_index]
             attn_mask = attn_masks[start_index:end_index]
@@ -210,3 +215,17 @@ class Perplexity(evaluate.Metric):
             ppls += perplexity_batch.tolist()
 
         return {"perplexities": ppls, "mean_perplexity": np.mean(ppls)}
+    
+    def compute(self, 
+                 predictions, 
+                #  model_id, 
+                 batch_size: int = 16, 
+                 add_start_token: bool = True, 
+                #  device=None, 
+                 max_length=None):
+        return self._compute(
+            predictions=predictions,
+            batch_size=batch_size,
+            add_start_token=add_start_token,
+            max_length=max_length
+        )

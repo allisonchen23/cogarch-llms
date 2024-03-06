@@ -4,10 +4,12 @@
 #SBATCH --ntasks=1            # tasks requested
 #SBATCH --cpus-per-task=8    # Specify the number of CPUs your task will need.
 #SBATCH --mem=50G             # memory
-#SBATCH -o slurm_logs/%A_%a_err.txt         # send stdout to outfile
-#SBATCH -e slurm_logs/%A_%a_out.txt         # send stderr to errfile
+#SBATCH -o slurm_logs/%A_%a_out.txt         # send stdout to outfile
+#SBATCH -e slurm_logs/%A_%a_err.txt         # send stderr to errfile
 #SBATCH -t 72:00:00           # time requested in hour:minute:second
-#SBATCH --array=0,1,2%1
+#SBATCH --mail-user=allisonchen@princeton.edu
+#SBATCH --mail-type=ALL
+#SBATCH --array=0,1,2,3%1
 
 python run_few_shot.py \
 --mode prompt \
