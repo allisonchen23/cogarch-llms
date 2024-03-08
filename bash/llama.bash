@@ -4,13 +4,13 @@
 #SBATCH --ntasks=1            # tasks requested
 #SBATCH --cpus-per-task=8    # Specify the number of CPUs your task will need.
 #SBATCH --gres=gpu:l40:1          # the number of GPUs requested
-#SBATCH -w node401
 #SBATCH --mem=50G             # memory
 #SBATCH -o slurm_logs/%j_%x_out.txt         # send stdout to outfile
 #SBATCH -e slurm_logs/%j_%x_err.txt         # send stderr to errfile
 #SBATCH -t 72:00:00           # time requested in hour:minute:second
 #SBATCH --mail-user=allisonchen@princeton.edu
 #SBATCH --mail-type=ALL
+#SBATCH --array=1%1
 
 python run_few_shot.py \
 --mode prompt \
@@ -19,9 +19,9 @@ python run_few_shot.py \
 --k 0 \
 --text_column tags \
 --model_name lmsys/vicuna-13b-v1.5 \
---experiment_id no_image_mention \
+--experiment_id "" \
 --n_test 50 \
---class_name_column category1 \
+--class_name_column category${SLURM_ARRAY_TASK_ID} \
 --random_sample_k_seed 0 \
 --shuffle_class_list_seed 0 \
 --shuffle_train_seed 0 \
@@ -29,3 +29,4 @@ python run_few_shot.py \
 --mask_label_in_description \
 --mask_string [OMIT] \
 --query_mode prompt \
+

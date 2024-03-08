@@ -674,6 +674,7 @@ def k_shot_prompting(model_name,
         class_name_column=class_name_column,
         text_column=text_column,
         do_mask_label_in_description=do_mask_label_in_description,
+        query_mode=query_mode,
         prompt_response=prompt_response
     )
 

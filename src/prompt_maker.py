@@ -238,6 +238,7 @@ class PromptEngineer():
                                       train_samples_df,
                                       class_name_column,
                                       do_mask_label_in_description,
+                                      query_mode,
                                       prompt_response=False):
         if self.k == 0:
             if self.use_images:
@@ -248,20 +249,24 @@ class PromptEngineer():
                 else:
                     instructions += "When given an image, respond with only ONE word: the most probable category label exactly as it appeared in the list above. Do not include additional text. "
             else:
-                instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
-                    n_classes, class_list)
-                # instructions = 'You will be shown text descriptions corresponding to one of the following {} categories: {}. '.format(n_classes, class_list)
-                if do_mask_label_in_description:
-                    instructions += "Instances of the true class name in the description will be replaced with '[OMIT]'. "
-                if self.n_test_batch is not None:
-                    instructions += "When given new descriptions, respond with only the most probable class label for each description exactly as it appeared in the list above. Each description will be numbered and your response should be formatted by the description's number, followed by a colon and space, then your response. Answer in order of the descriptions provided and separate responses by a new line. Do not include additional text. "
+                if query_mode == 'perplexity':
+                    instructions = ""
+                    # instructions = 'You are a helpful assistant classifying text descriptions into one of the following {} categories: {}.'.format(n_classes, class_list)
                 else:
-                    instructions += "When given a description, respond with "
-                    # if not prompt_response:
-                    #     instructions += "only ONE word: "
-                    instructions += "the most probable category label exactly as it appeared in the list above. "
-                    if not prompt_response: 
-                        instructions += "Do not include additional text. "
+                    instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
+                        n_classes, class_list)
+                    # instructions = 'You will be shown text descriptions corresponding to one of the following {} categories: {}. '.format(n_classes, class_list)
+                    if do_mask_label_in_description:
+                        instructions += "Instances of the true class name in the description will be replaced with '[OMIT]'. "
+                    if self.n_test_batch is not None:
+                        instructions += "When given new descriptions, respond with only the most probable class label for each description exactly as it appeared in the list above. Each description will be numbered and your response should be formatted by the description's number, followed by a colon and space, then your response. Answer in order of the descriptions provided and separate responses by a new line. Do not include additional text. "
+                    else:
+                        instructions += "When given a description, respond with "
+                        # if not prompt_response:
+                        #     instructions += "only ONE word: "
+                        instructions += "the most probable category label exactly as it appeared in the list above. "
+                        if not prompt_response: 
+                            instructions += "Do not include additional text. "
             
             # instructions += "If you are unsure, output the word 'None'."
         elif self.k > 0:
@@ -311,6 +316,7 @@ class PromptEngineer():
                                n_training,
                                test_samples_df,
                                text_column,
+                               query_mode,
                                prompt_response=False):
                             #    class_list=None):
         '''
@@ -339,13 +345,19 @@ class PromptEngineer():
                     #     'Image: ', filename
                     # ]]
                 else:
-                    test_prompt = train_strings + [
-                        # "What is the category of '{}'?".format(test_sample[text_column]),
-                        "What is the category label for this description: '{}'?".format(test_sample[text_column]), # Row 9 prompt
-                        # "The most probable category is" if prompt_response else None
-                        "The most likely category label is " if prompt_response else None # Row 9 prompt
+                    if query_mode == 'perplexity':
+                        test_prompt = train_strings + [
+                            "What is the category label for this description: '{}'?".format(test_sample[text_column]), 
+                            "The most likely category label is " if prompt_response else "" 
                         ]
-                    # test_prompt = train_strings + ["Description: {}".format(test_sample[text_column])] # Does worse than asking
+                    else:
+                        test_prompt = train_strings + [
+                            # "What is the category of '{}'?".format(test_sample[text_column]),
+                            "What is the category label for this description: '{}'?".format(test_sample[text_column]), # Row 9 prompt
+                            # "The most probable category is" if prompt_response else None
+                            "The most likely category label is " if prompt_response else None # Row 9 prompt
+                            ]
+                        # test_prompt = train_strings + ["Description: {}".format(test_sample[text_column])] # Does worse than asking
                 
                 test_roles = train_roles + ['user', 'assistant']
                 # Append to list of prompts per test sample
@@ -397,6 +409,7 @@ class PromptEngineer():
                     class_name_column,
                     text_column,
                     do_mask_label_in_description,
+                    query_mode,
                     prompt_response=False):
         
         n_classes = len(label_dictionary)
@@ -450,6 +463,7 @@ class PromptEngineer():
                 train_samples_df=train_samples_df,
                 class_name_column=class_name_column,
                 do_mask_label_in_description=do_mask_label_in_description,
+                query_mode=query_mode,
                 prompt_response=prompt_response
             )
             strings = [instructions_text]
@@ -469,7 +483,8 @@ class PromptEngineer():
                 n_training=n_training,
                 test_samples_df=test_samples_df,
                 text_column=text_column,
-                prompt_response=prompt_response)
+                prompt_response=prompt_response,
+                query_mode=query_mode)
         else:
             raise ValueError("Model family {} not yet supported".format(self.model_family))
         return test_prompts, test_roless, test_sample_idxss
