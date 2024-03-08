@@ -368,6 +368,21 @@ def contamination_analysis(output_df,
 
     return results
 
+def get_perplexities(outputs_df):
+    '''
+    Given outputs dataframe, obtain the perplexities column, clean, and output as an np.array
+    '''
+    perplexities = outputs_df['perplexity']
+    temp = []
+    for s in perplexities:
+        s = re.sub(r"[\s\n]+", ' ', s)[1:-1].strip().split(' ')
+        s = [float(p) for p in s]
+        temp.append(s)
+    perplexities = np.array(temp)
+
+    assert len(perplexities) == len(outputs_df)
+    return perplexities
+
 def process(pickle_outputs_path,
             n_analyze=None,
             drop_content_filtered=False,
@@ -561,7 +576,14 @@ def process(pickle_outputs_path,
     except Exception as e:
         informal_log("Unable to make confusion matrix: {}".format(e), log_path)
         
-
+    # If 'perplexity' is a column, save out the perplexities as an np.array
+    if 'perplexity' in output_df.columns:
+        perplexity_save_path = os.path.join(save_dir, 'perplexity.pickle')
+        perplexities = get_perplexities(
+            outputs_df=output_df
+        )
+        write_file(perplexities, perplexity_save_path, overwrite=True)
+        
     write_file(output_df, output_df_save_path, overwrite=True)
 
 
