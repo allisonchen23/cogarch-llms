@@ -552,7 +552,7 @@ def process(pickle_outputs_path,
         
     cmat_array_save_path = cmat_save_path.replace('.png', '.pickle')
     # Save cmat array
-    write_file(cmat, cmat_array_save_path)
+    write_file(cmat, cmat_array_save_path, overwrite=True)
     # Save confusion matrix display
     try:
         disp = metrics.ConfusionMatrixDisplay(
@@ -589,7 +589,7 @@ def process(pickle_outputs_path,
 
 if __name__ == "__main__":
     data_dir = None 
-    n_analyze = 50
+    n_analyze = None
     drop_content_filtered = False
 
     pickle_outputs_paths = [
@@ -610,7 +610,7 @@ if __name__ == "__main__":
         # 'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4v_low_res/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40'
 
         # 'saved/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-4v_low_res/sample_k_seed_0/shuffle_train_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40/'
-        'saved_val/0_shot/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/llama/lmsys-vicuna-13b-v1.5/query_prompt/sample_k_seed_0/shuffle_train_seed_0/shuffle_train_labels_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40/llama_outputs.pickle'
+        'saved/3_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt/gpt-4-1106-preview/query_prompt/sample_k_seed_0/shuffle_train_seed_0/shuffle_train_labels_seed_None/shuffle_class_list_None/shuffle_tags_None/shuffle_test_seed_0/50_10_40/gpt_outputs.pickle'
     ]
     
 
