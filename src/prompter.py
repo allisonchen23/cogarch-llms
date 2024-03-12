@@ -578,19 +578,15 @@ class Prompter():
                                   test_sample_prompt,
                                   test_role_list,
                                   test_description,
-                                #   high_image_res,
-                                #   base64_encoding_cache,
                                   # Label related
                                   true_test_label,
                                   label_dictionary,
                                   # Subset related
                                   class_subset
                                   ):
-        # if (sample_idx, test_description) in self.outputs_dictionary:
-        #     informal_log("Sample {} ({}/{}) already tested".format(
-        #         sample_idx, step_idx + 1, self.n_test), self.log_path)
-        #     return None
-        
+        '''
+        Query LLaMA/Vicuna either using regular prompting or perplexity classification
+        '''
         assert step_idx == self.counter - self.n_omitted
 
         # Get masked label
@@ -635,41 +631,8 @@ class Prompter():
                 # self.perplexities.append(perplexities)
             else:
                 raise ValueError("Query mode {} not supported".format(self.query_mode))
-                # message = self._llama_build_message( 
-                #     step_idx=step_idx,
-                #     test_sample_prompt=test_sample_prompt,
-                #     test_role_list=test_role_list)
-                # inputs = self.tokenizer(message, return_tensors='pt', padding=True)
-                # inputs = inputs.to(self.device)
 
-                # self.prompt_sizes.append(inputs['input_ids'].shape[-1])
-
-                # output_ids = self.model.generate(
-                #     **inputs,
-                #     do_sample=False,
-                #     # temperature=False,
-                #     # top_p=False,
-                # )
-
-                # prediction = self.tokenizer.decode(
-                #     output_ids[0][len(inputs['input_ids'][0]):],
-                #     skip_special_tokens=True,
-                #     spaces_between_special_tokens=False
-                # )
-
-            # full_string = self.tokenizer.decode(
-            #     output_ids[0],
-            #     skip_special_tokens=True,
-            #     spaces_between_special_tokens=False
-            # )
         self.raw_responses.append(prediction)
-
-        # self.outputs_dictionary[(sample_idx, test_description)] = {
-        #     'idx': sample_idx,
-        #     'label': masked_test_label,
-        #     'prediction': prediction
-        # }
-        # self.counter += 1
 
         # Update outputs dictionary and counter
         self._update_outputs_dictionary(
@@ -683,35 +646,72 @@ class Prompter():
         return omit_idxs
     
 
-    def prompt_single_sample(self,
-                             **kwargs):
+    '''
+    Claude prompters
+    '''
+
+    def _claude_build_message(self,
+                              test_sample_prompt,
+                              test_roles_list):
         '''
+        Given list of strings and roles, build up message and return
+        '''
+
+        return None
+    def claude_prompt_single_sample(self, 
+                                    step_idx,
+                                    sample_idx,
+                                    # Building message related
+                                    test_sample_prompt,
+                                    test_role_list,
+                                    test_description,
+                                    high_image_res,
+                                    base64_encoding_cache,
+                                    # Label related
+                                    true_test_label,
+                                    label_dictionary,
+                                    # Subset related
+                                    class_subset,
+                                    # Anthropic params
+                                    n_attempts,
+                                    #   openai_client,
+                                    temperature,
+                                    sleep_buffer):
+        '''
+        TODO: Copy over from GPT, but replace with Anthropic related code
+        '''
+
+        # If error, response should be a json with 'type': "error". Can use this to check for success or not
+        return
+    # def prompt_single_sample(self,
+    #                          **kwargs):
+    #     '''
         
-        Returns:
-            None : if sample wasn't run due to already being stored
-            list[int] : sample idxs that should be omitted due to filtering
-        '''
-        if self.family_name == 'gpt':
-            assert self.openai_client is not None, "Need to call Prompter.gpt_authenticate()"
-            omit_idxs = self._gpt_prompt_single_sample(
-                **kwargs
-            )
-            return omit_idxs
-        else:
-            raise ValueError("Single prompting not yet supported for {}".format(self.family_name))
+    #     Returns:
+    #         None : if sample wasn't run due to already being stored
+    #         list[int] : sample idxs that should be omitted due to filtering
+    #     '''
+    #     if self.family_name == 'gpt':
+    #         assert self.openai_client is not None, "Need to call Prompter.gpt_authenticate()"
+    #         omit_idxs = self._gpt_prompt_single_sample(
+    #             **kwargs
+    #         )
+    #         return omit_idxs
+    #     else:
+    #         raise ValueError("Single prompting not yet supported for {}".format(self.family_name))
         
-    def prompt_batched_samples(self,
-                              **kwargs):
-        '''
+    # def prompt_batched_samples(self,
+    #                           **kwargs):
+    #     '''
         
-        '''
-        if self.family_name == 'gpt':
-            assert self.openai_client is not None, "Need to call Prompter.gpt_authenticate()"
-            omit_idxs = self._gpt_prompt_batched_samples(
-                **kwargs
-            )
-            return omit_idxs
-        else:
-            raise ValueError("Batched prompting not yet supported for {}".format(self.family_name))
+    #     '''
+    #     if self.family_name == 'gpt':
+    #         assert self.openai_client is not None, "Need to call Prompter.gpt_authenticate()"
+    #         omit_idxs = self._gpt_prompt_batched_samples(
+    #             **kwargs
+    #         )
+    #         return omit_idxs
+    #     else:
+    #         raise ValueError("Batched prompting not yet supported for {}".format(self.family_name))
         
     
