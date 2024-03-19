@@ -756,8 +756,9 @@ class Prompter():
                     model=self.model_name,
                     client=self.client,
                     temperature=temperature,
-                    max_tokens=max_tokens
+                    max_tokens=max_tokens,
                     # Multi-attempt params
+                    n_attempts=n_attempts,
                     retry_timeout=30,
                     log_path=self.log_path
                 )

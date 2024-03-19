@@ -739,7 +739,7 @@ def k_shot_prompting(model_name,
     #     n_test = 20
 
     # If sleep_buffer is None, calculate it automatically based on limits and token lengths of first 5 prompts
-    if family_name == 'gpt' and (sleep_buffer is None or sleep_buffer < 0):
+    if (family_name == 'gpt' or family_name == 'claude') and (sleep_buffer is None or sleep_buffer < 0):
         sample_prompts = test_prompts[:10] 
         sample_roles = test_roles[:10]  
 
@@ -801,6 +801,8 @@ def k_shot_prompting(model_name,
             azure=azure,
             region=region
         )
+    elif family_name == 'claude':
+        model_prompter.claude_authenticate()
     elif family_name == 'llama':
         model_prompter.get_model()
 
