@@ -424,7 +424,7 @@ class PromptEngineer():
             rng.shuffle(class_list)
 
         # Make prompt format depending on model type
-        if self.model_family == 'gpt':
+        if self.model_family == 'gpt' or self.model_family == 'claude':
             instructions_text = self._make_gpt_instructions_text(
                 n_classes=n_classes,
                 class_list=class_list,

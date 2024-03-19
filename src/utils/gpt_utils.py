@@ -298,7 +298,7 @@ def submit_request_multi_tries(n_attempts,
             successful_request = True
             return response
         except Exception as e:
-            utils.informal_log(e, log_path)
+            utils.informal_log("Attempt {}/{} failed. Error: {}".format(attempt_ctr, n_attempts, e))
             exception = e
             time.sleep(retry_timeout)
     if not successful_request:

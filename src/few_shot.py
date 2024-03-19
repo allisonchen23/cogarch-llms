@@ -206,6 +206,10 @@ def calculate_sleep_buffer(sample_messages,
         n_tokens_per_prompt.append(n_tokens)
     mean_tokens_per_prompt = np.max(n_tokens_per_prompt) * 1.75 # multiply by 1.75 for buffer
 
+    # If Claude model, tends to use more tokens than GPT calculates
+    if 'claude' in model:
+        mean_tokens_per_prompt *= 1.145  # Calculated by seeing the ratio of Claude:GPT tokens for same input
+        
     sleep_buffer = max(0.1, mean_tokens_per_prompt / max_tokens_per_min) # Minimum sleep buffer of 0.1 seconds
     return sleep_buffer
 
@@ -739,7 +743,7 @@ def k_shot_prompting(model_name,
     #     n_test = 20
 
     # If sleep_buffer is None, calculate it automatically based on limits and token lengths of first 5 prompts
-    if family_name == 'gpt' and (sleep_buffer is None or sleep_buffer < 0):
+    if (family_name == 'gpt' or family_name == 'claude') and (sleep_buffer is None or sleep_buffer < 0):
         sample_prompts = test_prompts[:10] 
         sample_roles = test_roles[:10]  
 
@@ -801,6 +805,8 @@ def k_shot_prompting(model_name,
             azure=azure,
             region=region
         )
+    elif family_name == 'claude':
+        model_prompter.claude_authenticate()
     elif family_name == 'llama':
         model_prompter.get_model()
 
@@ -812,13 +818,13 @@ def k_shot_prompting(model_name,
         if n_test_batch is None:
             test_description = test_df[text_column].iloc[step_idx]
             true_test_label = test_df[class_name_column].iloc[step_idx]
-
+            test_role_list = test_roles[step_idx]
             if (sample_idx, test_description) in model_prompter.outputs_dictionary:
                 informal_log("Sample {} ({}/{}) already tested".format(
                     sample_idx, step_idx + 1, n_test), log_path)
                 continue
             if family_name == 'gpt':
-                test_role_list = test_roles[step_idx]
+                # test_role_list = test_roles[step_idx]
                 sample_omit_idxs = model_prompter.gpt_prompt_single_sample(
                     step_idx=step_idx,
                     sample_idx=sample_idx,
@@ -838,8 +844,28 @@ def k_shot_prompting(model_name,
                     n_attempts=n_attempts,
                     temperature=temperature,
                     sleep_buffer=sleep_buffer)
+            elif family_name == 'claude':
+                sample_omit_idxs = model_prompter.claude_prompt_single_sample(
+                    step_idx=step_idx,
+                    sample_idx=sample_idx,
+                    # Building message related
+                    test_sample_prompt=test_sample_prompt,
+                    test_role_list=test_role_list,
+                    test_description=test_description,
+                    high_image_res=high_image_res,
+                    base64_encoding_cache=base64_encoding_cache,
+                    # Label related
+                    true_test_label=true_test_label,
+                    label_dictionary=label_dictionary,
+                    # Subset related
+                    class_subset=class_subset,
+                    # ANthropic params
+                    n_attempts=n_attempts,
+                    temperature=temperature,
+                    sleep_buffer=sleep_buffer
+                )
             elif family_name == 'llama':
-                test_role_list = test_roles[step_idx]
+                # test_role_list = test_roles[step_idx]
                 sample_omit_idxs = model_prompter.llama_prompt_single_sample(
                     step_idx=step_idx,
                     sample_idx=sample_idx,
@@ -850,7 +876,8 @@ def k_shot_prompting(model_name,
                     label_dictionary=label_dictionary,
                     class_subset=class_subset
                 )
-
+            else:
+                raise ValueError("Unbatched prompting for model family {} not yet supported".format(family_name))
             
         else:  # batched
             # Check if the full batch is already tested
@@ -937,5 +964,9 @@ def k_shot_prompting(model_name,
     informal_log("Total number of tokens: {}".format(prompt_size_info['total']), log_path)
     # prompt_size_save_path = os.path.join(log_dir, 'prompt_sizes.json')
     write_file(prompt_size_info, prompt_size_save_path, overwrite=True)
+
+    # If Claude, also log the total cost
+    if model_prompter.costs is not None:
+        informal_log("Claude experiment cost: ${:4f}".format(np.sum(model_prompter.costs)))
     
     return outputs_save_path

@@ -7,7 +7,7 @@ import numpy as np
 from transformers import AutoTokenizer, AutoConfig, AutoModelForCausalLM
 # sys.path.insert(0, 'src')
 from constants import FAMILY_MAP
-from utils import gpt_utils
+from utils import gpt_utils, claude_utils
 from utils.model_utils import prepare_device
 from utils.utils import write_file, informal_log
 from utils import perplexity
@@ -39,16 +39,16 @@ class Prompter():
         self.max_tokens_response = max_tokens_response
         self.no_model = no_model
 
-        # For GPT
-        self.openai_client = None
+        # For GPT/Claude
+        self.client = None
         # For LLaMA/LLaVA
         self.device = None
         self.tokenizer = None
         self.model = None
 
         assert query_mode in ['prompt', 'perplexity']
-        if self.family_name == 'gpt' and query_mode == 'perplexity':
-            raise ValueError("Perplexity not supported with GPT models")
+        if (self.family_name == 'gpt' or self.family_name == 'claude') and query_mode == 'perplexity':
+            raise ValueError("Perplexity not supported with {} models".format(self.family_name))
         self.query_mode = query_mode
         # if self.query_mode == 'perplexity':
         #     self.perplexities = []
@@ -70,6 +70,10 @@ class Prompter():
         # Store 
         self.raw_responses = raw_responses
         self.prompt_sizes = []
+        if self.family_name == 'claude':
+            self.costs = []
+        else:
+            self.costs = None
         self.outputs_dictionary = outputs_dictionary
         self.counter = len(outputs_dictionary)  # Initialize counter with number of samples tested
         self.n_omitted = 0  # because if we add one to sample_omit_idxs, it messes up the counting
@@ -77,11 +81,14 @@ class Prompter():
     def gpt_authenticate(self,
                           azure,
                           region):
-        self.openai_client = gpt_utils.authenticate(
+        self.client = gpt_utils.authenticate(
             azure=azure,
             region=region)
         informal_log("Created OpenAI client", self.log_path)
-        return self.openai_client
+        return self.client
+    
+    def claude_authenticate(self):
+        self.client = claude_utils.authenticate()
     
     def get_model(self):
         self.device = 'cuda' if torch.cuda.is_available() else 'cpu'
@@ -185,7 +192,7 @@ class Prompter():
                                   # OpenAI params
                                 #   no_gpt,
                                   n_attempts,
-                                #   openai_client,
+                                #   client,
                                   temperature,
                                   sleep_buffer,
                                   ):
@@ -200,8 +207,7 @@ class Prompter():
         #     informal_log("Sample {} ({}/{}) already tested".format(
         #         sample_idx, step_idx + 1, self.n_test), self.log_path)
         #     return None
-        print(step_idx, self.counter)
-        print(sample_idx, test_description)
+
         assert step_idx == self.counter - self.n_omitted
         # Get masked label
         try: 
@@ -231,7 +237,7 @@ class Prompter():
                 response = gpt_utils.submit_request_multi_tries(
                     n_attempts=n_attempts,
                     messages=message,
-                    client=self.openai_client,
+                    client=self.client,
                     model=self.model_name,
                     temperature=temperature,
                     max_tokens=self.max_tokens_response,
@@ -400,7 +406,7 @@ class Prompter():
                 response = gpt_utils.submit_request_multi_tries(
                     n_attempts=n_attempts,
                         messages=message,
-                        client=self.openai_client,
+                        client=self.client,
                         model=self.model_name,
                         temperature=temperature,
                         max_tokens=self.max_tokens_response,
@@ -537,7 +543,8 @@ class Prompter():
                                 step_idx,
                                 test_sample_prompt,
                                 test_role_list,
-                                class_list):
+                                class_list,
+                                normalize=None):
         '''
         Utilize perplexity to obtain the prediction
         '''
@@ -553,16 +560,17 @@ class Prompter():
         # Create prompts from template
         prompts = []
         for class_name in class_list:
-            prompt = prompt_stem + '{}.'.format(class_name)
+            prompt = prompt_stem + '{}'.format(class_name)
             prompts.append(prompt)
 
         # Compute perplexities
-        result = self.model.compute(
-            add_start_token=False,
-            predictions=prompts
-        )
+        if normalize == None: 
+            result = self.model.compute(
+                add_start_token=False,
+                predictions=prompts
+            )
 
-        perplexities = np.array(result['perplexities'])
+            perplexities = np.array(result['perplexities'])
 
         # Select class with lowest perplexity
         prediction_idx = np.argmin(perplexities)
@@ -652,12 +660,35 @@ class Prompter():
 
     def _claude_build_message(self,
                               test_sample_prompt,
-                              test_roles_list):
+                              test_role_list,
+                              step_idx):
         '''
         Given list of strings and roles, build up message and return
-        '''
 
-        return None
+        Arg(s):
+            test_sample_prompt : list[str]
+            test_role_list : list[str]
+            step_idx : int
+
+        Returns:
+            messages : list[dict]
+            system_prompt : str
+        '''
+        if self.use_images:
+            raise ValueError("images with Claude not yet supported")
+        else:
+            messages, system_prompt = claude_utils.build_messages(
+                strings=test_sample_prompt,
+                roles=test_role_list
+            )
+
+        # Save the first prompt
+        if step_idx == 0:
+            save_messages = [{"role": "system", "content": system_prompt}] + messages
+            sample_message_save_path = os.path.join(self.save_dir, 'sample_test_payload.json')
+            write_file(save_messages, sample_message_save_path)
+        return messages, system_prompt
+    
     def claude_prompt_single_sample(self, 
                                     step_idx,
                                     sample_idx,
@@ -674,15 +705,107 @@ class Prompter():
                                     class_subset,
                                     # Anthropic params
                                     n_attempts,
-                                    #   openai_client,
+                                    #   client,
                                     temperature,
-                                    sleep_buffer):
+                                    sleep_buffer,
+                                    max_tokens=250):
         '''
         TODO: Copy over from GPT, but replace with Anthropic related code
         '''
+        messages, system_prompt = self._claude_build_message(
+            step_idx=step_idx,
+            test_sample_prompt=test_sample_prompt,
+            test_role_list=test_role_list,
+            # high_image_res=high_image_res,
+            # base64_encoding_cache=base64_encoding_cache
+        )
+        # if (sample_idx, test_description) in self.outputs_dictionary:
+        #     informal_log("Sample {} ({}/{}) already tested".format(
+        #         sample_idx, step_idx + 1, self.n_test), self.log_path)
+        #     return None
 
+        assert step_idx == self.counter - self.n_omitted
+        # Get masked label
+        try: 
+            masked_test_label = label_dictionary[true_test_label]
+        except:
+            masked_test_label = None
+
+        # Log step
+        if step_idx % self.log_frequency == 0:
+            informal_log('Sample {}/{}: Index {} ({} ({})): {}'.format(
+                self.counter + 1, 
+                self.n_test, 
+                sample_idx, 
+                true_test_label, 
+                masked_test_label, 
+                test_description), self.log_path)
+        # Skip if not part of class subset
+        if class_subset is not None and masked_test_label is None:
+            informal_log('\tLabel {} not part of class subset. Skipping'.format(true_test_label), 
+                         self.log_path)
+            return None
+        
+        if self.no_model:
+            prediction = 'N/A'
+        else:
+            try:
+                response = claude_utils.submit_request_multi_tries(
+                    messages=messages,
+                    system_prompt=system_prompt,
+                    model=self.model_name,
+                    client=self.client,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    # Multi-attempt params
+                    n_attempts=n_attempts,
+                    retry_timeout=30,
+                    log_path=self.log_path
+                )
+            except Exception as e:
+                # Prompt filtering error
+                if 'filter' in str(e) and 'modify' in str(e):
+                    print("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
+                        sample_idx, test_sample_prompt)
+                    )
+
+                    # outputs_dictionary = None
+                    omit_idxs = [sample_idx]
+                    self.n_omitted += 1
+                # Reaching here means a different type of error
+                informal_log('{} See log for details.'.format(e), self.log_path)
+                return omit_idxs
+            # How much to sleep between each sample to avoid going over limits
+            time.sleep(sleep_buffer)
+            prediction = claude_utils.extract_response(response)
+
+            # Count number of tokens
+            self.prompt_sizes.append(claude_utils.count_tokens(response))
+            self.costs.append(claude_utils.get_cost(response))
+
+            
+        self.raw_responses.append(prediction)
+            
+        # self.outputs_dictionary[(sample_idx, test_description)] = {
+        #     'idx': sample_idx,
+        #     'label': masked_test_label,
+        #     'prediction': prediction,
+        # }
+        # self.counter += 1
+
+        self._update_outputs_dictionary(
+            sample_idx=sample_idx,
+            test_description=test_description,
+            masked_test_label=masked_test_label,
+            prediction=prediction
+        )
+
+        omit_idxs = []
+        return omit_idxs
         # If error, response should be a json with 'type': "error". Can use this to check for success or not
-        return
+        
+
+
     # def prompt_single_sample(self,
     #                          **kwargs):
     #     '''
@@ -692,7 +815,7 @@ class Prompter():
     #         list[int] : sample idxs that should be omitted due to filtering
     #     '''
     #     if self.family_name == 'gpt':
-    #         assert self.openai_client is not None, "Need to call Prompter.gpt_authenticate()"
+    #         assert self.client is not None, "Need to call Prompter.gpt_authenticate()"
     #         omit_idxs = self._gpt_prompt_single_sample(
     #             **kwargs
     #         )
@@ -706,7 +829,7 @@ class Prompter():
         
     #     '''
     #     if self.family_name == 'gpt':
-    #         assert self.openai_client is not None, "Need to call Prompter.gpt_authenticate()"
+    #         assert self.client is not None, "Need to call Prompter.gpt_authenticate()"
     #         omit_idxs = self._gpt_prompt_batched_samples(
     #             **kwargs
     #         )
