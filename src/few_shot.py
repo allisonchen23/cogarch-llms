@@ -206,6 +206,10 @@ def calculate_sleep_buffer(sample_messages,
         n_tokens_per_prompt.append(n_tokens)
     mean_tokens_per_prompt = np.max(n_tokens_per_prompt) * 1.75 # multiply by 1.75 for buffer
 
+    # If Claude model, tends to use more tokens than GPT calculates
+    if 'claude' in model:
+        mean_tokens_per_prompt *= 1.145  # Calculated by seeing the ratio of Claude:GPT tokens for same input
+        
     sleep_buffer = max(0.1, mean_tokens_per_prompt / max_tokens_per_min) # Minimum sleep buffer of 0.1 seconds
     return sleep_buffer
 
