@@ -39,16 +39,16 @@ class Prompter():
         self.max_tokens_response = max_tokens_response
         self.no_model = no_model
 
-        # For GPT
-        self.openai_client = None
+        # For GPT/Claude
+        self.client = None
         # For LLaMA/LLaVA
         self.device = None
         self.tokenizer = None
         self.model = None
 
         assert query_mode in ['prompt', 'perplexity']
-        if self.family_name == 'gpt' and query_mode == 'perplexity':
-            raise ValueError("Perplexity not supported with GPT models")
+        if (self.family_name == 'gpt' or self.family_name == 'claude') and query_mode == 'perplexity':
+            raise ValueError("Perplexity not supported with {} models".format(self.family_name))
         self.query_mode = query_mode
         # if self.query_mode == 'perplexity':
         #     self.perplexities = []
@@ -70,6 +70,10 @@ class Prompter():
         # Store 
         self.raw_responses = raw_responses
         self.prompt_sizes = []
+        if self.family_name == 'claude':
+            self.costs = []
+        else:
+            self.costs = None
         self.outputs_dictionary = outputs_dictionary
         self.counter = len(outputs_dictionary)  # Initialize counter with number of samples tested
         self.n_omitted = 0  # because if we add one to sample_omit_idxs, it messes up the counting
@@ -77,11 +81,14 @@ class Prompter():
     def gpt_authenticate(self,
                           azure,
                           region):
-        self.openai_client = gpt_utils.authenticate(
+        self.client = gpt_utils.authenticate(
             azure=azure,
             region=region)
         informal_log("Created OpenAI client", self.log_path)
-        return self.openai_client
+        return self.client
+    
+    def claude_authenticate(self):
+        self.client = claude_utils.authenticate()
     
     def get_model(self):
         self.device = 'cuda' if torch.cuda.is_available() else 'cpu'
@@ -185,7 +192,7 @@ class Prompter():
                                   # OpenAI params
                                 #   no_gpt,
                                   n_attempts,
-                                #   openai_client,
+                                #   client,
                                   temperature,
                                   sleep_buffer,
                                   ):
@@ -230,7 +237,7 @@ class Prompter():
                 response = gpt_utils.submit_request_multi_tries(
                     n_attempts=n_attempts,
                     messages=message,
-                    client=self.openai_client,
+                    client=self.client,
                     model=self.model_name,
                     temperature=temperature,
                     max_tokens=self.max_tokens_response,
@@ -399,7 +406,7 @@ class Prompter():
                 response = gpt_utils.submit_request_multi_tries(
                     n_attempts=n_attempts,
                         messages=message,
-                        client=self.openai_client,
+                        client=self.client,
                         model=self.model_name,
                         temperature=temperature,
                         max_tokens=self.max_tokens_response,
@@ -698,13 +705,14 @@ class Prompter():
                                     class_subset,
                                     # Anthropic params
                                     n_attempts,
-                                    #   openai_client,
+                                    #   client,
                                     temperature,
-                                    sleep_buffer):
+                                    sleep_buffer,
+                                    max_tokens=250):
         '''
         TODO: Copy over from GPT, but replace with Anthropic related code
         '''
-        message = self._claude_build_message(
+        messages, system_prompt = self._claude_build_message(
             step_idx=step_idx,
             test_sample_prompt=test_sample_prompt,
             test_role_list=test_role_list,
@@ -742,13 +750,14 @@ class Prompter():
             prediction = 'N/A'
         else:
             try:
-                response = gpt_utils.submit_request_multi_tries(
-                    n_attempts=n_attempts,
-                    messages=message,
-                    client=self.openai_client,
+                response = claude_utils.submit_request_multi_tries(
+                    messages=messages,
+                    system_prompt=system_prompt,
                     model=self.model_name,
+                    client=self.client,
                     temperature=temperature,
-                    max_tokens=self.max_tokens_response,
+                    max_tokens=max_tokens
+                    # Multi-attempt params
                     retry_timeout=30,
                     log_path=self.log_path
                 )
@@ -765,10 +774,14 @@ class Prompter():
                 # Reaching here means a different type of error
                 informal_log('{} See log for details.'.format(e), self.log_path)
                 return omit_idxs
+            # How much to sleep between each sample to avoid going over limits
             time.sleep(sleep_buffer)
-            prediction = gpt_utils.get_response_strings(
-                response,
-                gpt_model=self.model_name)[0]
+            prediction = claude_utils.extract_response(response)
+
+            # Count number of tokens
+            self.prompt_sizes.append(claude_utils.count_tokens(response))
+            self.costs.append(claude_utils.get_cost(response))
+
             
         self.raw_responses.append(prediction)
             
@@ -801,7 +814,7 @@ class Prompter():
     #         list[int] : sample idxs that should be omitted due to filtering
     #     '''
     #     if self.family_name == 'gpt':
-    #         assert self.openai_client is not None, "Need to call Prompter.gpt_authenticate()"
+    #         assert self.client is not None, "Need to call Prompter.gpt_authenticate()"
     #         omit_idxs = self._gpt_prompt_single_sample(
     #             **kwargs
     #         )
@@ -815,7 +828,7 @@ class Prompter():
         
     #     '''
     #     if self.family_name == 'gpt':
-    #         assert self.openai_client is not None, "Need to call Prompter.gpt_authenticate()"
+    #         assert self.client is not None, "Need to call Prompter.gpt_authenticate()"
     #         omit_idxs = self._gpt_prompt_batched_samples(
     #             **kwargs
     #         )

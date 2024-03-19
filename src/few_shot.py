@@ -958,5 +958,9 @@ def k_shot_prompting(model_name,
     informal_log("Total number of tokens: {}".format(prompt_size_info['total']), log_path)
     # prompt_size_save_path = os.path.join(log_dir, 'prompt_sizes.json')
     write_file(prompt_size_info, prompt_size_save_path, overwrite=True)
+
+    # If Claude, also log the total cost
+    if model_prompter.costs is not None:
+        informal_log("Claude experiment cost: ${:4f}".format(np.sum(model_prompter.costs)))
     
     return outputs_save_path
