@@ -1,5 +1,9 @@
 import anthropic
-import os
+import os, sys
+import time
+
+sys.path.insert(0, 'src')
+from utils import utils
 
 # Costs per 1e6 tokens (input, output)
 TOKEN_COSTS = {
@@ -53,6 +57,37 @@ def submit_request(messages,
         temperature=temperature)
     
     return response
+
+def submit_request_multi_tries(n_attempts,
+                               messages,
+                               system_prompt,
+                               model,
+                               client,
+                               temperature=0,
+                               max_tokens=250,
+                               retry_timeout=30,
+                               log_path=None):
+    successful_request = False
+    attempt_ctr = 0
+    exception = None
+    while not successful_request and attempt_ctr < n_attempts:
+        attempt_ctr += 1
+        try:
+            response = client.messages.create(
+                model=model,
+                max_tokens=max_tokens,
+                system=system_prompt,
+                messages=messages,
+                temperature=temperature)
+            successful_request = True
+            return response
+        except Exception as e:
+            utils.informal_log("Attempt {}/{} failed. Error: {}".format(attempt_ctr, n_attempts, e))
+            time.sleep(retry_timeout)
+    
+    if not successful_request:
+        raise ValueError("Aborting. {} failed GPT request attempts. Most recent error: '{}'".format(
+            n_attempts, exception))
 
 def extract_response(response):
     '''
