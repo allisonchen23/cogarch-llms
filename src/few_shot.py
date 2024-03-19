@@ -812,13 +812,13 @@ def k_shot_prompting(model_name,
         if n_test_batch is None:
             test_description = test_df[text_column].iloc[step_idx]
             true_test_label = test_df[class_name_column].iloc[step_idx]
-
+            test_role_list = test_roles[step_idx]
             if (sample_idx, test_description) in model_prompter.outputs_dictionary:
                 informal_log("Sample {} ({}/{}) already tested".format(
                     sample_idx, step_idx + 1, n_test), log_path)
                 continue
             if family_name == 'gpt':
-                test_role_list = test_roles[step_idx]
+                # test_role_list = test_roles[step_idx]
                 sample_omit_idxs = model_prompter.gpt_prompt_single_sample(
                     step_idx=step_idx,
                     sample_idx=sample_idx,
@@ -838,8 +838,28 @@ def k_shot_prompting(model_name,
                     n_attempts=n_attempts,
                     temperature=temperature,
                     sleep_buffer=sleep_buffer)
+            elif family_name == 'claude':
+                sample_omit_idxs = model_prompter.claude_prompt_single_sample(
+                    step_idx=step_idx,
+                    sample_idx=sample_idx,
+                    # Building message related
+                    test_sample_prompt=test_sample_prompt,
+                    test_role_list=test_role_list,
+                    test_description=test_description,
+                    high_image_res=high_image_res,
+                    base64_encoding_cache=base64_encoding_cache,
+                    # Label related
+                    true_test_label=true_test_label,
+                    label_dictionary=label_dictionary,
+                    # Subset related
+                    class_subset=class_subset,
+                    # ANthropic params
+                    n_attempts=n_attempts,
+                    temperature=temperature,
+                    sleep_buffer=sleep_buffer
+                )
             elif family_name == 'llama':
-                test_role_list = test_roles[step_idx]
+                # test_role_list = test_roles[step_idx]
                 sample_omit_idxs = model_prompter.llama_prompt_single_sample(
                     step_idx=step_idx,
                     sample_idx=sample_idx,
@@ -850,7 +870,8 @@ def k_shot_prompting(model_name,
                     label_dictionary=label_dictionary,
                     class_subset=class_subset
                 )
-
+            else:
+                raise ValueError("Unbatched prompting for model family {} not yet supported".format(family_name))
             
         else:  # batched
             # Check if the full batch is already tested

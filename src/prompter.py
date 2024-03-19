@@ -7,7 +7,7 @@ import numpy as np
 from transformers import AutoTokenizer, AutoConfig, AutoModelForCausalLM
 # sys.path.insert(0, 'src')
 from constants import FAMILY_MAP
-from utils import gpt_utils
+from utils import gpt_utils, claude_utils
 from utils.model_utils import prepare_device
 from utils.utils import write_file, informal_log
 from utils import perplexity
@@ -200,8 +200,7 @@ class Prompter():
         #     informal_log("Sample {} ({}/{}) already tested".format(
         #         sample_idx, step_idx + 1, self.n_test), self.log_path)
         #     return None
-        print(step_idx, self.counter)
-        print(sample_idx, test_description)
+
         assert step_idx == self.counter - self.n_omitted
         # Get masked label
         try: 
@@ -537,7 +536,8 @@ class Prompter():
                                 step_idx,
                                 test_sample_prompt,
                                 test_role_list,
-                                class_list):
+                                class_list,
+                                normalize=None):
         '''
         Utilize perplexity to obtain the prediction
         '''
@@ -553,16 +553,17 @@ class Prompter():
         # Create prompts from template
         prompts = []
         for class_name in class_list:
-            prompt = prompt_stem + '{}.'.format(class_name)
+            prompt = prompt_stem + '{}'.format(class_name)
             prompts.append(prompt)
 
         # Compute perplexities
-        result = self.model.compute(
-            add_start_token=False,
-            predictions=prompts
-        )
+        if normalize == None: 
+            result = self.model.compute(
+                add_start_token=False,
+                predictions=prompts
+            )
 
-        perplexities = np.array(result['perplexities'])
+            perplexities = np.array(result['perplexities'])
 
         # Select class with lowest perplexity
         prediction_idx = np.argmin(perplexities)
@@ -652,12 +653,35 @@ class Prompter():
 
     def _claude_build_message(self,
                               test_sample_prompt,
-                              test_roles_list):
+                              test_role_list,
+                              step_idx):
         '''
         Given list of strings and roles, build up message and return
-        '''
 
-        return None
+        Arg(s):
+            test_sample_prompt : list[str]
+            test_role_list : list[str]
+            step_idx : int
+
+        Returns:
+            messages : list[dict]
+            system_prompt : str
+        '''
+        if self.use_images:
+            raise ValueError("images with Claude not yet supported")
+        else:
+            messages, system_prompt = claude_utils.build_messages(
+                strings=test_sample_prompt,
+                roles=test_role_list
+            )
+
+        # Save the first prompt
+        if step_idx == 0:
+            save_messages = [{"role": "system", "content": system_prompt}] + messages
+            sample_message_save_path = os.path.join(self.save_dir, 'sample_test_payload.json')
+            write_file(save_messages, sample_message_save_path)
+        return messages, system_prompt
+    
     def claude_prompt_single_sample(self, 
                                     step_idx,
                                     sample_idx,
@@ -680,9 +704,94 @@ class Prompter():
         '''
         TODO: Copy over from GPT, but replace with Anthropic related code
         '''
+        message = self._claude_build_message(
+            step_idx=step_idx,
+            test_sample_prompt=test_sample_prompt,
+            test_role_list=test_role_list,
+            # high_image_res=high_image_res,
+            # base64_encoding_cache=base64_encoding_cache
+        )
+        # if (sample_idx, test_description) in self.outputs_dictionary:
+        #     informal_log("Sample {} ({}/{}) already tested".format(
+        #         sample_idx, step_idx + 1, self.n_test), self.log_path)
+        #     return None
 
+        assert step_idx == self.counter - self.n_omitted
+        # Get masked label
+        try: 
+            masked_test_label = label_dictionary[true_test_label]
+        except:
+            masked_test_label = None
+
+        # Log step
+        if step_idx % self.log_frequency == 0:
+            informal_log('Sample {}/{}: Index {} ({} ({})): {}'.format(
+                self.counter + 1, 
+                self.n_test, 
+                sample_idx, 
+                true_test_label, 
+                masked_test_label, 
+                test_description), self.log_path)
+        # Skip if not part of class subset
+        if class_subset is not None and masked_test_label is None:
+            informal_log('\tLabel {} not part of class subset. Skipping'.format(true_test_label), 
+                         self.log_path)
+            return None
+        
+        if self.no_model:
+            prediction = 'N/A'
+        else:
+            try:
+                response = gpt_utils.submit_request_multi_tries(
+                    n_attempts=n_attempts,
+                    messages=message,
+                    client=self.openai_client,
+                    model=self.model_name,
+                    temperature=temperature,
+                    max_tokens=self.max_tokens_response,
+                    retry_timeout=30,
+                    log_path=self.log_path
+                )
+            except Exception as e:
+                # Prompt filtering error
+                if 'filter' in str(e) and 'modify' in str(e):
+                    print("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
+                        sample_idx, test_sample_prompt)
+                    )
+
+                    # outputs_dictionary = None
+                    omit_idxs = [sample_idx]
+                    self.n_omitted += 1
+                # Reaching here means a different type of error
+                informal_log('{} See log for details.'.format(e), self.log_path)
+                return omit_idxs
+            time.sleep(sleep_buffer)
+            prediction = gpt_utils.get_response_strings(
+                response,
+                gpt_model=self.model_name)[0]
+            
+        self.raw_responses.append(prediction)
+            
+        # self.outputs_dictionary[(sample_idx, test_description)] = {
+        #     'idx': sample_idx,
+        #     'label': masked_test_label,
+        #     'prediction': prediction,
+        # }
+        # self.counter += 1
+
+        self._update_outputs_dictionary(
+            sample_idx=sample_idx,
+            test_description=test_description,
+            masked_test_label=masked_test_label,
+            prediction=prediction
+        )
+
+        omit_idxs = []
+        return omit_idxs
         # If error, response should be a json with 'type': "error". Can use this to check for success or not
-        return
+        
+
+
     # def prompt_single_sample(self,
     #                          **kwargs):
     #     '''
