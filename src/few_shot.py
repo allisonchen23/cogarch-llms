@@ -197,10 +197,17 @@ def calculate_sleep_buffer(sample_messages,
     '''
 
     n_tokens_per_prompt = []
+    if 'gpt-35' in model:
+        tiktoken_model = 'gpt-35-turbo'
+    elif 'claude' in model:
+        tiktoken_model = 'gpt-4'
+    else:
+        tiktoken_model = model
+
     for message in sample_messages:
         n_tokens = gpt_utils.count_messages_token(
             message=message,
-            model='gpt-35-turbo-' if 'gpt-35' in model else model,
+            model=tiktoken_model,
             high_image_res=high_image_res
         )
         n_tokens_per_prompt.append(n_tokens)
@@ -209,7 +216,7 @@ def calculate_sleep_buffer(sample_messages,
     # If Claude model, tends to use more tokens than GPT calculates
     if 'claude' in model:
         mean_tokens_per_prompt *= 1.145  # Calculated by seeing the ratio of Claude:GPT tokens for same input
-        
+
     sleep_buffer = max(0.1, mean_tokens_per_prompt / max_tokens_per_min) # Minimum sleep buffer of 0.1 seconds
     return sleep_buffer
 
@@ -251,6 +258,7 @@ def k_shot_prompting(model_name,
                      n_test,
                      n_test_batch,
                      query_mode,
+                     probability_mode,
                      # GPT parameters
                      azure,
                      region,
@@ -416,7 +424,7 @@ def k_shot_prompting(model_name,
         fake_label_str,  # mask_none, mask_numeric, mask_upper, mask_lower, mask_custom
         'mask_label_{}'.format(mask_string if do_mask_label_in_description else None),
         model_str, # gpt-35-allison, gpt-35-instruct-allison, gpt-4, or 
-        'query_{}'.format(query_mode),
+        'query_{}'.format(query_mode if query_mode != 'probability' else '{}_{}'.format(query_mode, probability_mode)),
         'sample_k_{}'.format('{}_{}'.format(random_sample_k_mode, random_sample_k_seed) if random_sample_k_mode == 'seed' else random_sample_k_mode),
         'shuffle_train_seed_{}'.format(seed_string(shuffle_train_seed)),
         'shuffle_train_labels_seed_{}'.format(seed_string(shuffle_train_labels_seed)),
@@ -790,6 +798,7 @@ def k_shot_prompting(model_name,
         use_images=use_images,
         max_tokens_response=max_tokens_response,
         query_mode=query_mode,
+        probability_mode=probability_mode,
         no_model=no_model,
         # Store outputs
         raw_responses=raw_responses,
@@ -809,6 +818,13 @@ def k_shot_prompting(model_name,
         model_prompter.claude_authenticate()
     elif family_name == 'llama':
         model_prompter.get_model()
+        # if probability_mode == 'DMPCI':
+        #     test_sample_prompt = sample_prompts[0]
+        #     response_stem = test_sample_prompt[-1]
+        #     model_prompter.precompute_conditional(
+        #         response_stem=response_stem,
+        #         class_list=list(sorted(label_dictionary.values()))
+        #     )
 
     for step_idx in range(len(test_prompts)):
         test_sample_prompt = test_prompts[step_idx]
@@ -932,8 +948,6 @@ def k_shot_prompting(model_name,
         if step_idx % save_frequency == 0:
             write_file(model_prompter.outputs_dictionary, outputs_save_path, overwrite=True)
             write_file(model_prompter.raw_responses, raw_responses_save_path, overwrite=True)
-            # if query_mode == 'perplexity':
-            #     write_file(model_prompter.perplexities)
 
         # Stopping condition
         if model_prompter.counter >= n_test:
@@ -943,7 +957,7 @@ def k_shot_prompting(model_name,
     write_file(outputs_dictionary, outputs_save_path, overwrite=True)
     write_file(list(omit_test_idxs), omit_test_idxs_path, overwrite=True)
     write_file(raw_responses, raw_responses_save_path, overwrite=True)
-    informal_log("Completed GPT prompting for {} test samples. Saved outputs to {}".format(n_test, outputs_save_path), log_path)
+    informal_log("Completed {} prompting for {} test samples. Saved outputs to {}".format(model_name, n_test, outputs_save_path), log_path)
     
     prompt_size_save_path = os.path.join(log_dir, 'prompt_sizes.json')
     # Update prompt size info if it already exists, otherwise create from scratch

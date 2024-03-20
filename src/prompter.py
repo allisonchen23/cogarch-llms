@@ -23,6 +23,7 @@ class Prompter():
                  use_images,
                  max_tokens_response,
                  query_mode,
+                 probability_mode, # only relevant for query_mode=probability
                  no_model,
                  # Store outputs
                  outputs_dictionary,
@@ -46,12 +47,16 @@ class Prompter():
         self.tokenizer = None
         self.model = None
 
-        assert query_mode in ['prompt', 'perplexity']
-        if (self.family_name == 'gpt' or self.family_name == 'claude') and query_mode == 'perplexity':
-            raise ValueError("Perplexity not supported with {} models".format(self.family_name))
+        assert query_mode in ['prompt', 'probability']
+        if (self.family_name == 'gpt' or self.family_name == 'claude') and query_mode == 'probability':
+            raise ValueError("Probability not supported with {} models".format(self.family_name))
         self.query_mode = query_mode
-        # if self.query_mode == 'perplexity':
-        #     self.perplexities = []
+        self.probability_mode = probability_mode
+        if self.query_mode == 'probability':
+            assert self.probability_mode is not None, "Must pass in probability mode if using LLaMA and query_mode is probability"
+        else: # If prompting, no probability_mode
+            self.probability_mode = None
+        self.conditionals = None # For DCPMI
 
         # Batching
         self.n_test_batch = n_test_batch
@@ -109,7 +114,7 @@ class Prompter():
                 # self.model.generation_config.temperature = 1.0
                 # self.model.generation_config.top_p = 1.0
             else:
-                self.model = perplexity.Perplexity()
+                self.model = perplexity.ProbabilityPredictor()
                 self.model.load(
                     model_id=self.model_name,
                     device=self.device,
@@ -117,12 +122,29 @@ class Prompter():
         else:
             raise ValueError("Model family {} not supported in Prompter.get_model()".format(self.model_name))
             
+    def _precompute_conditional(self,
+                               response_stem,
+                               class_list):
+        '''
+        Only needs to be called if self.probability_mode == 'DCPMI'
+        '''
+        if self.probability_mode != "DCPMI":
+            return
+        
+        if self.model is None:
+            raise ValueError("Need to call get_model() first")
+        self.conditionals = self.model.compute_avg_log_likelihood(
+            prompt=response_stem,
+            responses=class_list
+        )
+
     def _update_outputs_dictionary(self,
                                    sample_idx,
                                    test_description,
                                    masked_test_label,
                                    prediction,
-                                   perplexity=None):
+                                   probability_outputs=None,
+                                   ):
         '''
         Add sample to outputs_dictionary and update counter if it doesn't already exist
 
@@ -134,8 +156,8 @@ class Prompter():
             'label': masked_test_label,
             'prediction': prediction
         }
-        if perplexity is not None:
-            self.outputs_dictionary[(sample_idx, test_description)]['perplexity'] = perplexity
+        if probability_outputs is not None:
+            self.outputs_dictionary[(sample_idx, test_description)][self.probability_mode] = probability_outputs
 
     '''
     GPT prompters
@@ -539,14 +561,14 @@ class Prompter():
         )
         return prediction
     
-    def _llama_perplexity_query(self,
+    def _llama_probability_query(self,
                                 step_idx,
                                 test_sample_prompt,
                                 test_role_list,
-                                class_list,
-                                normalize=None):
+                                class_list):
+                                # normalize):
         '''
-        Utilize perplexity to obtain the prediction
+        Utilize probability to obtain the prediction
         '''
 
         prompt_stem = self._llama_build_message( 
@@ -564,19 +586,34 @@ class Prompter():
             prompts.append(prompt)
 
         # Compute perplexities
-        if normalize == None: 
-            result = self.model.compute(
+        if self.probability_mode == 'perplexity': 
+            result = self.model.compute_perplexity(
                 add_start_token=False,
                 predictions=prompts
             )
 
-            perplexities = np.array(result['perplexities'])
-
-        # Select class with lowest perplexity
-        prediction_idx = np.argmin(perplexities)
+            probability_outputs = np.array(result['perplexities'])
+            # Select class with lowest perplexity
+            prediction_idx = np.argmin(probability_outputs)
+        elif self.probability_mode == 'avg_log_likelihood':
+            probability_outputs = self.model.compute_avg_log_likelihood(
+                prompt=prompt_stem,
+                responses=class_list
+            )
+            prediction_idx = np.argmax(probability_outputs)
+        elif self.probability_mode == 'DCPMI':
+            if self.conditionals is None:
+                self._precompute_conditional(
+                    response_stem=test_sample_prompt[-1],
+                    class_list=class_list
+                )
+            pass
+        else:
+            raise ValueError("Probability mode mode '{}' not supported".format(self.probability_mode))
+        
         prediction = class_list[prediction_idx]
 
-        return prediction, perplexities
+        return prediction, probability_outputs
 
     
     def llama_prompt_single_sample(self,
@@ -620,23 +657,23 @@ class Prompter():
     
         if self.no_model:
             prediction = 'N/A'
-            perplexities = None
+            probability_outputs = None
         else:
             if self.query_mode == 'prompt':
                 prediction = self._llama_prompt_query(
                     step_idx=step_idx,
                     test_sample_prompt=test_sample_prompt,
                     test_role_list=test_role_list)
-                perplexities = None
-            elif self.query_mode == 'perplexity':
+                probability_outputs = None
+            elif self.query_mode == 'probability':
                 class_list = list(sorted(label_dictionary.values()))
-                prediction, perplexities = self._llama_perplexity_query(
+                prediction, probability_outputs = self._llama_probability_query(
                     step_idx=step_idx,
                     test_sample_prompt=test_sample_prompt,
                     test_role_list=test_role_list,
-                    class_list=class_list
+                    class_list=class_list,
+                    # normalize=self.normalize
                 )
-                # self.perplexities.append(perplexities)
             else:
                 raise ValueError("Query mode {} not supported".format(self.query_mode))
 
@@ -648,7 +685,7 @@ class Prompter():
             test_description=test_description,
             masked_test_label=masked_test_label,
             prediction=prediction,
-            perplexity=perplexities
+            probability_outputs=probability_outputs
         )
         omit_idxs = []
         return omit_idxs

@@ -75,9 +75,13 @@ if __name__ == "__main__":
         help="Name of column to pull text descriptions. Default: 'description'")
     parser.add_argument('--model_name', type=str, default='gpt-35-allison',
         help="Name of GPT model. Choose from ['gpt-35-allison', 'gpt-35-instruct-allison', 'gpt-4']")
-    parser.add_argument('--query_mode', type=str, default='prompt', choices=['prompt', 'perplexity'],
-        help="Mode of obtaining prediction. 'perplexity' only supported with LLaMA family")
+    parser.add_argument('--query_mode', type=str, default='prompt', choices=['prompt', 'probability'],
+        help="Mode of obtaining prediction. 'probability' only supported with LLaMA family")
+    parser.add_argument('--probability_mode', type=str, default=None,
+        help='Mode for probability based querying with LLaMA (e.g. perplexity, avg_log_likelihood)')
     parser.add_argument('--region', type=str, default='australia-east', help='Region for GPT instance to use')
+    parser.add_argument('--sleep_buffer', type=float, default=None, 
+        help='Sleep buffer, if None, will calculate automatically')
     # GPT-4V
     parser.add_argument('--use_images', action='store_true', 
         help='If set, utilize images')
@@ -131,7 +135,7 @@ if __name__ == "__main__":
 
     flag_filtered_content = True
 
-    sleep_buffer = None
+    # sleep_buffer = None
     temperature = 0
 
     # Number of test samples in between logging and saving
@@ -143,7 +147,14 @@ if __name__ == "__main__":
     if args.debug and args.n_test > 10:
         args.n_test = 10
 
-
+    # Manually correct any non-meaningful parameters
+    if args.k == 0 and args.random_sample_k_seed is not None:
+        args.random_sample_k_seed = None
+    if args.k == 0 and args.shuffle_train_seed is not None:
+        args.shuffle_train_seed = None
+    if family_name == 'llama' and args.sleep_buffer is not None:
+        args.sleep_buffer = None
+    
     if args.mode == 'split_data':
         get_data_split(
             csv_path=csv_path,
@@ -190,11 +201,12 @@ if __name__ == "__main__":
             prompt_none=prompt_none,
             # Query parameters
             query_mode=args.query_mode,
+            probability_mode=args.probability_mode,
             # GPT parameters
             azure=azure,
             region=args.region,
             model_name=args.model_name,
-            sleep_buffer=sleep_buffer,
+            sleep_buffer=args.sleep_buffer,
             temperature=temperature,
             log_frequency=log_frequency,
             save_frequency=save_frequency,
@@ -258,11 +270,12 @@ if __name__ == "__main__":
                     prompt_none=prompt_none,
                     # Query parameters
                     query_mode=args.query_mode,
+                    probability_mode=args.probability_mode,
                     # GPT parameters
                     azure=azure,
                     region=args.region,
                     model_name=args.model_name,
-                    sleep_buffer=sleep_buffer,
+                    sleep_buffer=args.sleep_buffer,
                     temperature=temperature,
                     log_frequency=log_frequency,
                     save_frequency=save_frequency,

@@ -13,7 +13,7 @@ class PromptEngineer():
                  # Test data related
                  n_test,
                  n_test_batch):
-                #  use_perplexity):
+                
         self.model_name = model_name
         self.use_images = use_images
         self.k = k
@@ -23,11 +23,6 @@ class PromptEngineer():
 
         assert model_name in FAMILY_MAP.keys()
         self.model_family = FAMILY_MAP[self.model_name]
-        # self.use_perplexity = use_perplexity
-
-        # if self.model_family == 'gpt' and self.use_perplexity:
-        #     raise ValueError("Parameter use_perplexity is not valid with gpt family.")
-
     '''
     GPT prompt functions
     '''
@@ -249,7 +244,7 @@ class PromptEngineer():
                 else:
                     instructions += "When given an image, respond with only ONE word: the most probable category label exactly as it appeared in the list above. Do not include additional text. "
             else:
-                if query_mode == 'perplexity':
+                if query_mode == 'probability':
                     instructions = ""
                     # instructions = 'You are a helpful assistant classifying text descriptions into one of the following {} categories: {}.'.format(n_classes, class_list)
                 else:
@@ -327,9 +322,6 @@ class PromptEngineer():
             test_roles : list[list[str]]
             test_sample_idxss : list[int]
         '''
-
-        # if self.use_perplexity:
-        #     assert class_list is not None, "class_list cannot be None if using perplexity"
         test_role = 'user'
 
         test_prompts = []
@@ -345,7 +337,7 @@ class PromptEngineer():
                     #     'Image: ', filename
                     # ]]
                 else:
-                    if query_mode == 'perplexity':
+                    if query_mode == 'probability':
                         test_prompt = train_strings + [
                             "What is the category label for this description: '{}'?".format(test_sample[text_column]), 
                             "The most likely category label is " if prompt_response else "" 

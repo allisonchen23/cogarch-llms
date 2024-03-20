@@ -90,7 +90,7 @@ from tqdm import tqdm
 
 # @evaluate.utils.file_utils.add_start_docstrings(_DESCRIPTION, _KWARGS_DESCRIPTION)
 # class Perplexity(evaluate.Metric):
-class Perplexity():
+class ProbabilityPredictor():
     # def _info(self):
     #     return evaluate.MetricInfo(
     #         module_type="metric",
@@ -126,7 +126,7 @@ class Perplexity():
     def load(self, model_id, device=None):
         self._load(model_id, device)
     
-    def _compute(self, 
+    def _compute_perplexity(self, 
                  predictions, 
                 #  model_id, 
                  batch_size: int = 16, 
@@ -221,12 +221,10 @@ class Perplexity():
 
         return {"perplexities": ppls, "mean_perplexity": np.mean(ppls)}
     
-    def compute(self, 
+    def compute_perplexity(self, 
                  predictions, 
-                #  model_id, 
                  batch_size: int = 16, 
                  add_start_token: bool = True, 
-                #  device=None, 
                  max_length=None):
         return self._compute(
             predictions=predictions,
@@ -235,12 +233,12 @@ class Perplexity():
             max_length=max_length
         )
 
-    def avg_log_likelihood(self,
-                           prompt,
-                           responses,
-                           batch_size: int = 16,
-                           add_start_token: bool = True,
-                           max_length = None):
+    def compute_avg_log_likelihood(self,
+                                   prompt,
+                                   responses,
+                                   batch_size: int = 16,
+                                   add_start_token: bool = True,
+                                   max_length = None):
         '''
         Returns mean log-likelihood of response for the batch
 
@@ -270,9 +268,11 @@ class Perplexity():
 
 
         # Get strings for prompt + responses
+        prompt = prompt.strip() # Remove whitespaces
         prompt_with_responses = []
         for response in responses:
-            prompt_with_responses.append(prompt + response)
+            prompt_with_responses.append(prompt + ' ' + response) # Add back white space between words
+
         # Encode prompt without responses to get token length
         prompt_encodings = self.tokenizer(
             prompt,
@@ -285,7 +285,7 @@ class Perplexity():
         ).to(self.device)
         prompt_input_tokens = prompt_encodings['input_ids']  # 1 x L_prompt
         prompt_attention_mask = prompt_encodings['attention_mask']  # 1 x L_prompt
-
+        
         # Batch encode prompt WITH responses 
         encodings = self.tokenizer(
             prompt_with_responses,
@@ -299,8 +299,6 @@ class Perplexity():
 
         input_tokens = encodings['input_ids']  # N x L_max
         input_attention_mask = encodings['attention_mask']  # N x L_max
-        # print(prompt_input_ids)
-        # print(prompt_attention_masks)
 
         if add_start_token:
             # Add input token to prompt for consistency
@@ -315,8 +313,8 @@ class Perplexity():
             )
 
         # Obtain mask for response
-        n_tokens_prompt = prompt_input_tokens.shape[-1]
-        max_token_length = input_tokens.shape[-1]
+        n_tokens_prompt = prompt_input_tokens.shape[-1]  # length of prompt
+        max_token_length = input_tokens.shape[-1]  # maximum length of prompt + responses
         n_samples = input_tokens.shape[0]
         # Mask out tokens that belong to the prompt
         non_prompt_mask = torch.cat([torch.zeros([n_samples, n_tokens_prompt]), 
@@ -332,28 +330,18 @@ class Perplexity():
         labels = labels[:, 1:]
         response_attn_mask = response_attn_mask[:, 1:]
 
-        # print("original attention mask:\n{}".format(input_attention_mask))
-        # print("response attention mask:\n{}".format(response_mask))
-        
-        # labels = input_tokens[..., 1:]
-        # print("label shape: {}".format(labels.shape))
         mean_lls = []
-
         # Iterate in batches
         for start_index in tqdm(range(0, n_samples, batch_size)):
-
-            # Obtain variables for this batch
+            # Obtain tokens, attention masks, labels, response attention masks for this batch
             end_index = min(start_index + batch_size, n_samples)
             input_tokens_batch = input_tokens[start_index:end_index]  # B x L_max-1
             input_attention_mask_batch = input_attention_mask[start_index:end_index] # B x L_max-1
             labels_batch = labels[start_index:end_index] # B x L_max-1
             response_attn_mask_batch = response_attn_mask[start_index:end_index] # B x L_max-1
-            
-            # labels_batch = input_tokens_batch
-            # response_mask_batch = 
         
+            # Forward tokens + attention mask through model
             with torch.no_grad():
-                # Forward tokens + attention mask through model
                 logits = self.model(
                     input_tokens_batch, 
                     attention_mask=input_attention_mask_batch).logits.float()  # B x L_max x V
@@ -361,19 +349,16 @@ class Perplexity():
             # Cut off last token from logits
             logits = logits[:, :-1, :] # B x L_max-1 x V
             # Compute log-probs using softmax
-            log_probs = logits.log_softmax(dim=-1) # B x L_max-1
-            print(log_probs.shape, labels_batch.shape)
+            log_probs = logits.log_softmax(dim=-1) # B x L_max-1 x V
+            
             assert log_probs.shape[:-1] == labels_batch.shape
             # Compute log likelihood of the true token in the sentence
-            log_likelihood = torch.gather(log_probs, -1, labels_batch.unsqueeze(-1)).squeeze(-1) # B x L_max
+            log_likelihood = torch.gather(log_probs, -1, labels_batch.unsqueeze(-1)).squeeze(-1) # B x L_max-1
         
             # Mask out non-response tokens
             masked_log_likelihood = log_likelihood * response_attn_mask_batch # B x L_max-1 array
-            print("log likelihood shape: {} values: {}".format(masked_log_likelihood.shape, masked_log_likelihood))
             # Take mean likelihood over response tokens
             mean_log_likelihood = torch.sum(masked_log_likelihood, dim=-1) / torch.sum(response_attn_mask_batch, dim=-1).clamp(min=1) # B-dim vector
-            print("Mean: {}".format(mean_log_likelihood))
-            print("sum: {}".format(torch.sum(masked_log_likelihood, dim=-1)))
             mean_lls.append(mean_log_likelihood)
 
         # Concatenate along batch dimension
