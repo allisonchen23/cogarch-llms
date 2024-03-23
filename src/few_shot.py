@@ -581,7 +581,7 @@ def k_shot_prompting(model_name,
     '''
     Load GPT-4V Encoding Caches
     '''
-    if use_images and 'gpt-4v' in model_name:
+    if use_images:
         encoding_cache_dir = os.path.join(data_split_dir, 'base64_caches')
         ensure_dir(encoding_cache_dir)
         train_encoding_cache_path = os.path.join(encoding_cache_dir, 'train_cache.pickle')
@@ -872,7 +872,7 @@ def k_shot_prompting(model_name,
                     test_sample_prompt=test_sample_prompt,
                     test_role_list=test_role_list,
                     test_description=test_description,
-                    high_image_res=high_image_res,
+                    # use_images=use_images,
                     base64_encoding_cache=base64_encoding_cache,
                     # Label related
                     true_test_label=true_test_label,

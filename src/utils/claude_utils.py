@@ -15,22 +15,60 @@ def authenticate():
     return client
 
 def build_messages(strings,
-                   roles):
+                   roles,
+                   use_images=False,
+                   encoding_cache=None):
     '''
     Given list of strings and roles, return messages between user and assistant as an object then return system prompt separately
     '''
-
-    system_prompt = None
-    messages = []
-    for string, role in zip(strings, roles):
-        if role == 'system':
-            assert system_prompt is None, "Received 2 system prompts"
-            system_prompt = string
-        else:
-            messages.append({
-                "role": role,
-                "content": string
-            })
+    if not use_images:
+        system_prompt = None
+        messages = []
+        for string, role in zip(strings, roles):
+            if role == 'system':
+                assert system_prompt is None, "Received 2 system prompts"
+                system_prompt = string
+            else:
+                messages.append({
+                    "role": role,
+                    "content": string
+                })
+    else:
+        assert encoding_cache is not None, "Cannot use images without encoding_cache"
+        system_prompt = None
+        messages = []
+        for content, role in zip(strings, roles):
+            if role == 'system':
+                assert system_prompt is None, "Received 2 system prompts"
+                system_prompt = content
+            else:
+                if type(content) == str:
+                    messages.append({
+                        "role": role,
+                        "content": content
+                    })
+                elif type(content) == list:
+                    message = []
+                    for element in content:
+                        if element in encoding_cache: # it is an image
+                            message.append({
+                                "type": "image",
+                                "source": {
+                                    "type": "base64",
+                                    "media_type": "image/jpeg",
+                                    "data": encoding_cache[element]
+                                }
+                            })
+                        else:  # it is text
+                            message.append({
+                                "type": "text",
+                                "text": element
+                            })
+                    messages.append({
+                        "role": role,
+                        "content": message
+                    })
+    assert len(messages) == len(strings) - 1 # subtract 1 because system prompt
     
     return messages, system_prompt
 
