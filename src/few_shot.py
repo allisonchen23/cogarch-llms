@@ -217,7 +217,9 @@ def calculate_sleep_buffer(sample_messages,
     if 'claude' in model:
         mean_tokens_per_prompt *= 1.145  # Calculated by seeing the ratio of Claude:GPT tokens for same input
 
-    sleep_buffer = max(0.1, mean_tokens_per_prompt / max_tokens_per_min) # Minimum sleep buffer of 0.1 seconds
+    sleep_buffer = max(
+        0.1,  # Minimum sleep buffer of 0.1 seconds
+        mean_tokens_per_prompt / max_tokens_per_min * 60) # Multiply by 60 for 60 seconds / min
     return sleep_buffer
 
 def k_shot_prompting(model_name,
@@ -726,6 +728,8 @@ def k_shot_prompting(model_name,
             max_tokens_response = 10
         else:
             max_tokens_response = 10 * n_test_batch
+    elif family_name == 'claude' and n_test_batch is not None:
+        max_tokens_response = 10 * n_test_batch
     else:
         max_tokens_response = None
 
@@ -828,13 +832,13 @@ def k_shot_prompting(model_name,
 
     for step_idx in range(len(test_prompts)):
         test_sample_prompt = test_prompts[step_idx]
-
-
+        test_role_list = test_roles[step_idx]
         sample_idx = test_sample_idxss[step_idx]  # if n_test_batch is None, this is an int. Otherwise list[int]
+        
         if n_test_batch is None:
             test_description = test_df[text_column].iloc[step_idx]
             true_test_label = test_df[class_name_column].iloc[step_idx]
-            test_role_list = test_roles[step_idx]
+            
             if (sample_idx, test_description) in model_prompter.outputs_dictionary:
                 informal_log("Sample {} ({}/{}) already tested".format(
                     sample_idx, step_idx + 1, n_test), log_path)
@@ -915,26 +919,47 @@ def k_shot_prompting(model_name,
             true_test_labels = true_test_labels[:n_batch]
             assert (true_test_labels.index == test_descriptions.index).all()
             
-            sample_omit_idxs = model_prompter.prompt_batched_samples(
-                step_idx=step_idx,
-                # Building message
-                sample_idxs=sample_idxs,
-                test_sample_prompt=test_sample_prompt,
-                test_role_list=test_role_list,
-                high_image_res=high_image_res,
-                base64_encoding_cache=base64_encoding_cache,
-                # Descriptions and labels
-                test_descriptions=test_descriptions,
-                true_test_labels=true_test_labels,
-                label_dictionary=label_dictionary,
-                # OpenAI parameters
-                # no_model=no_model,
-                n_attempts=n_attempts,
-                temperature=temperature,
-                sleep_buffer=sleep_buffer,
-                flag_filtered_content=flag_filtered_content
-            )
-        
+            if family_name == 'gpt':
+                sample_omit_idxs = model_prompter.gpt_prompt_batched_samples(
+                    step_idx=step_idx,
+                    sample_idxs=sample_idxs,
+                    # Building message related
+                    test_sample_prompt=test_sample_prompt,
+                    test_role_list=test_role_list,
+                    high_image_res=high_image_res,
+                    base64_encoding_cache=base64_encoding_cache,
+                    test_descriptions=test_descriptions,
+                    # Label related
+                    true_test_labels=true_test_labels,
+                    label_dictionary=label_dictionary,
+                    # OpenAI params
+                    n_attempts=n_attempts,
+                    temperature=temperature,
+                    sleep_buffer=sleep_buffer,
+                    flag_filtered_content=flag_filtered_content)
+            elif family_name == 'claude':
+                sample_omit_idxs = model_prompter.claude_prompt_batched_samples(
+                    step_idx=step_idx,
+                    sample_idxs=sample_idxs,
+                    # Building message related
+                    test_sample_prompt=test_sample_prompt,
+                    test_role_list=test_role_list,
+                    high_image_res=high_image_res,
+                    base64_encoding_cache=base64_encoding_cache,
+                    test_descriptions=test_descriptions,
+                    # Label related
+                    true_test_labels=true_test_labels,
+                    label_dictionary=label_dictionary,
+                    # Anthropic params
+                    n_attempts=n_attempts,
+                    temperature=temperature,
+                    sleep_buffer=sleep_buffer,
+                    flag_filtered_content=flag_filtered_content,
+                    max_tokens=max_tokens_response
+                )
+
+            else:
+                raise ValueError("Family {} not supported for batched prompting".format(family_name))
         # None means didn't even run the sample because already tested
         if sample_omit_idxs is None:
             continue
@@ -981,6 +1006,6 @@ def k_shot_prompting(model_name,
 
     # If Claude, also log the total cost
     if model_prompter.costs is not None:
-        informal_log("Claude experiment cost: ${:4f}".format(np.sum(model_prompter.costs)))
+        informal_log("Claude experiment cost: ${:4f}".format(np.sum(model_prompter.costs)), log_path)
     
     return outputs_save_path
