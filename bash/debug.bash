@@ -9,12 +9,12 @@
 #SBATCH -e slurm_logs/%j_%x_err.txt         # send stderr to errfile
 #SBATCH -t 72:00:00           # time requested in hour:minute:second
 
-python run_gpt_few_shot.py \
+python run_few_shot.py \
 --mode prompt \
 --csv_path data/imagenet_captions/clean_filter_lang/hierarchy/86_classes/c0_2-c1_9-c2_22-c3_86-12_19_2023.csv \
 --k 0 \
 --text_column tags \
---gpt_model gpt-4-1106-preview \
+--model claude-3-sonnet-20240229 \
 --experiment_id imagenet_captions/ \
 --n_test 10 \
 --class_name_column category3 \
@@ -24,7 +24,6 @@ python run_gpt_few_shot.py \
 --shuffle_test_seed 0 \
 --mask_label_in_description \
 --mask_string [OMIT] \
---region australia-east \
 --debug
 # --class_subset_id 0 \
 # --gpt_model gpt-35-allison gpt-4 \

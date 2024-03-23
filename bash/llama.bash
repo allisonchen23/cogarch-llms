@@ -3,14 +3,14 @@
 #SBATCH --nodes=1             # nodes requested
 #SBATCH --ntasks=1            # tasks requested
 #SBATCH --cpus-per-task=8    # Specify the number of CPUs your task will need.
-#SBATCH --gres=gpu:l40:1          # the number of GPUs requested
+#SBATCH --gres=gpu:l40:2          # the number of GPUs requested
 #SBATCH --mem=50G             # memory
 #SBATCH -o slurm_logs/%j_%x_out.txt         # send stdout to outfile
 #SBATCH -e slurm_logs/%j_%x_err.txt         # send stderr to errfile
 #SBATCH -t 72:00:00           # time requested in hour:minute:second
 #SBATCH --mail-user=allisonchen@princeton.edu
 #SBATCH --mail-type=ALL
-#SBATCH --array=1%1
+#SBATCH --array=0-3%1
 
 python run_few_shot.py \
 --mode prompt \
@@ -28,5 +28,7 @@ python run_few_shot.py \
 --shuffle_test_seed 0 \
 --mask_label_in_description \
 --mask_string [OMIT] \
---query_mode prompt \
-
+--query_mode probability \
+--probability_mode DCPMI \
+--prompt_response \
+--fake_label_mode spaces \
