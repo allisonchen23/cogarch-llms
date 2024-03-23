@@ -131,7 +131,8 @@ if __name__ == "__main__":
     if family_name == 'gpt':
         assert args.model_name in GPT_DEPLOYMENTS[args.region], "Unrecognized model deployment, try one of {}".format(GPT_DEPLOYMENTS[args.region])
     if args.use_images:
-        assert args.model_name == 'gpt-4-vision-preview', "Cannot run vision capabilities if model != 'gpt-4-vision'"
+        assert args.model_name == 'gpt-4-vision-preview' or family_name == 'claude', \
+              "Cannot run vision capabilities if model != 'gpt-4-vision' or is not part of claude family"
 
     flag_filtered_content = True
 
@@ -154,6 +155,10 @@ if __name__ == "__main__":
         args.shuffle_train_seed = None
     if family_name == 'llama' and args.sleep_buffer is not None:
         args.sleep_buffer = None
+    if args.use_images:
+        args.mask_label_in_description = False
+        args.mask_string = None
+        args.shuffle_tags_seed = None
     
     if args.mode == 'split_data':
         get_data_split(

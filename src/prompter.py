@@ -742,7 +742,9 @@ class Prompter():
     def _claude_build_message(self,
                               test_sample_prompt,
                               test_role_list,
-                              step_idx):
+                              step_idx,
+                            #   use_images=False,
+                              encoding_cache=None):
         '''
         Given list of strings and roles, build up message and return
 
@@ -755,19 +757,20 @@ class Prompter():
             messages : list[dict]
             system_prompt : str
         '''
-        if self.use_images:
-            raise ValueError("images with Claude not yet supported")
-        else:
-            messages, system_prompt = claude_utils.build_messages(
-                strings=test_sample_prompt,
-                roles=test_role_list
-            )
+
+        messages, system_prompt = claude_utils.build_messages(
+            strings=test_sample_prompt,
+            roles=test_role_list,
+            use_images=self.use_images,
+            encoding_cache=encoding_cache
+        )
 
         # Save the first prompt
         if step_idx == 0:
             save_messages = [{"role": "system", "content": system_prompt}] + messages
             sample_message_save_path = os.path.join(self.save_dir, 'sample_test_payload.json')
             write_file(save_messages, sample_message_save_path)
+
         return messages, system_prompt
     
     def claude_prompt_single_sample(self, 
@@ -777,7 +780,8 @@ class Prompter():
                                     test_sample_prompt,
                                     test_role_list,
                                     test_description,
-                                    high_image_res,
+                                    # high_image_res,
+                                    # use_images,
                                     base64_encoding_cache,
                                     # Label related
                                     true_test_label,
@@ -797,8 +801,9 @@ class Prompter():
             step_idx=step_idx,
             test_sample_prompt=test_sample_prompt,
             test_role_list=test_role_list,
+            # use_images=use_images,
             # high_image_res=high_image_res,
-            # base64_encoding_cache=base64_encoding_cache
+            encoding_cache=base64_encoding_cache
         )
 
         assert step_idx == self.counter - self.n_omitted
