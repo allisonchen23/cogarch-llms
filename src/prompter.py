@@ -1010,8 +1010,7 @@ class Prompter():
                     masked_test_label=masked_label,
                     prediction=prediction
                 )
-
-                
+ 
             omit_idxs = []
 
         # self.counter += len(test_descriptions)
