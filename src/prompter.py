@@ -56,7 +56,7 @@ class Prompter():
             assert self.probability_mode is not None, "Must pass in probability mode if using LLaMA and query_mode is probability"
         else: # If prompting, no probability_mode
             self.probability_mode = None
-        self.conditionals = None # For DCPMI
+        self.conditional_lls = None # For DCPMI
 
         # Batching
         self.n_test_batch = n_test_batch
@@ -128,15 +128,31 @@ class Prompter():
         '''
         Only needs to be called if self.probability_mode == 'DCPMI'
         '''
-        if self.probability_mode != "DCPMI":
+        if "DCPMI" not in self.probability_mode:
             return
         
         if self.model is None:
             raise ValueError("Need to call get_model() first")
-        self.conditionals = self.model.compute_avg_log_likelihood(
-            prompt=response_stem,
-            responses=class_list
-        )
+        if 'mean' in self.probability_mode:
+            self.conditional_lls = self.model.compute_avg_log_likelihood(
+                prompt=response_stem,
+                responses=class_list
+            )
+        else: 
+            # Save masked log-likelihoods
+            conditional_lls = self.model.compute_response_log_likelihood(
+                prompt=response_stem,
+                responses=class_list
+            )
+            self.conditional_lls = []
+            
+            # Save a list of the log-likelihoods of response tokens for each input
+            for conditional_ll in conditional_lls:
+                response_conditional_lls = []
+                nonzero_idxs = torch.nonzero(conditional_ll).squeeze(dim=-1)
+                response_conditional_lls = conditional_ll[nonzero_idxs]
+                self.conditional_lls.append(torch.tensor(response_conditional_lls))
+
 
     def _update_outputs_dictionary(self,
                                    sample_idx,
@@ -360,10 +376,10 @@ class Prompter():
                 processed_predictions.append(response_string)  # Append the whole darn response?
         return processed_predictions
     
-    def _gpt_prompt_batched_samples(self,
+    def gpt_prompt_batched_samples(self,
                                    step_idx,
                                    sample_idxs,
-                                   # Building mesage related
+                                   # Building message related
                                    test_sample_prompt,
                                    test_role_list,
                                    high_image_res,
@@ -600,14 +616,42 @@ class Prompter():
                 prompt=prompt_stem,
                 responses=class_list
             )
-            prediction_idx = np.argmax(probability_outputs)
-        elif self.probability_mode == 'DCPMI':
-            if self.conditionals is None:
+            prediction_idx = np.argmax(probability_outputs.cpu())
+        elif 'DCPMI' in self.probability_mode:
+            if self.conditional_lls is None:
                 self._precompute_conditional(
                     response_stem=test_sample_prompt[-1],
                     class_list=class_list
                 )
-            pass
+
+            if self.probability_mode == 'DCPMI-mean':
+                hypothesis_lls = self.model.compute_avg_log_likelihood(
+                    prompt=prompt_stem,
+                    responses=class_list
+                )
+
+                probability_outputs = hypothesis_lls - self.conditional_lls
+                prediction_idx = np.argmax(probability_outputs.cpu())
+            elif self.probability_mode == 'DCPMI': # Conditionals will be list of tensors -- compute log diff for each response position then take mean
+                masked_hypothesis_lls = self.model.compute_response_log_likelihood(
+                    prompt=prompt_stem,
+                    responses=class_list
+                )
+                hypothesis_lls = []
+                
+                for masked_hypothesis_ll in masked_hypothesis_lls:
+                    nonzero_idxs = torch.nonzero(masked_hypothesis_ll).squeeze(dim=-1)
+                    response_hypothesis_ll = masked_hypothesis_ll[nonzero_idxs]
+                    hypothesis_lls.append(torch.tensor(response_hypothesis_ll))
+
+                probability_outputs = []
+
+                # Divide hypothesis log-likelihoods by domain conditioned log likelihoods & take average
+                for hypothesis_ll, conditional_ll in zip(hypothesis_lls, self.conditional_lls):
+                    probability_outputs.append(torch.mean(hypothesis_ll - conditional_ll))
+                probability_outputs = torch.tensor(probability_outputs).cpu().numpy()
+                # Get prediction by taking argmax
+                prediction_idx = np.argmax(probability_outputs)
         else:
             raise ValueError("Probability mode mode '{}' not supported".format(self.probability_mode))
         
@@ -747,7 +791,7 @@ class Prompter():
                                     sleep_buffer,
                                     max_tokens=250):
         '''
-        TODO: Copy over from GPT, but replace with Anthropic related code
+        
         '''
         messages, system_prompt = self._claude_build_message(
             step_idx=step_idx,
@@ -756,10 +800,6 @@ class Prompter():
             # high_image_res=high_image_res,
             # base64_encoding_cache=base64_encoding_cache
         )
-        # if (sample_idx, test_description) in self.outputs_dictionary:
-        #     informal_log("Sample {} ({}/{}) already tested".format(
-        #         sample_idx, step_idx + 1, self.n_test), self.log_path)
-        #     return None
 
         assert step_idx == self.counter - self.n_omitted
         # Get masked label
@@ -842,7 +882,142 @@ class Prompter():
         # If error, response should be a json with 'type': "error". Can use this to check for success or not
         
 
+    def claude_prompt_batched_samples(self,
+                                   step_idx,
+                                   sample_idxs,
+                                   # Building message related
+                                   test_sample_prompt,
+                                   test_role_list,
+                                   high_image_res,
+                                   base64_encoding_cache,
+                                   test_descriptions,
+                                   # Label related
+                                   true_test_labels,
+                                   label_dictionary,
+                                   # Anthropic params
+                                   n_attempts,
+                                   temperature,
+                                   sleep_buffer,
+                                   flag_filtered_content,
+                                   max_tokens):
+        
+        messages, system_prompt = self._claude_build_message(
+            step_idx=step_idx,
+            test_sample_prompt=test_sample_prompt,
+            test_role_list=test_role_list
+        )
+        assert step_idx == self.counter // self.n_test_batch, "Incongruency with step_idx ({}), self.counter ({}), and self.n_test_batch ({})".format(step_idx, self.counter, self.n_test_batch)
+        print(step_idx, self.n_test_batch, self.counter)
+        # Get Masked Labels
+        true_test_labels = true_test_labels.to_list()
+        masked_test_labels = []
+        for true_label in true_test_labels:
+            try:
+                masked_test_labels.append(label_dictionary[true_label])
+            except:
+                masked_test_labels.append(None)
 
+        # Logging
+        if step_idx % self.log_frequency == 0:
+            informal_log("Step {}/{}: Testing sample idxs {}".format(
+                step_idx + 1,
+                self.n_batches,
+                sample_idxs
+            ), self.log_path)
+            # Log each sample in the batch
+            for sample_idx, true_label, masked_label, description in zip(
+                sample_idxs, true_test_labels, masked_test_labels, test_descriptions
+            ):
+                informal_log("Index {} ({} ({})) {}".format(
+                    sample_idx,
+                    true_label,
+                    masked_label,
+                    description
+                ), self.log_path)
+            # This print statement is here for easier looking at the batching outputs
+            informal_log("Recap Step {}/{}: Testing sample idxs {}".format(
+                step_idx + 1,
+                self.n_batches,
+                sample_idxs
+            ), self.log_path)
+
+        if self.no_model:
+            predictions = ['N/A' for _ in range(len(sample_idxs))]
+            response_string = None
+        else:
+            assert type(test_sample_prompt) == list
+            try:
+                response = claude_utils.submit_request_multi_tries(
+                    messages=messages,
+                    system_prompt=system_prompt,
+                    model=self.model_name,
+                    client=self.client,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    # Multi attempt params
+                    n_attempts=n_attempts,
+                    retry_timeout=30,
+                    log_path=self.log_path
+                )
+                # response = gpt_utils.submit_request_multi_tries(
+                #     n_attempts=n_attempts,
+                #         messages=message,
+                #         client=self.client,
+                #         model=self.model_name,
+                #         temperature=temperature,
+                #         max_tokens=self.max_tokens_response,
+                #         retry_timeout=30,
+                #         log_path=self.log_path
+                #     )
+            except Exception as e:
+                # Prompt filtering error
+                # if 'filter' in str(e) and 'modify' in str(e):
+                informal_log("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
+                    sample_idx, test_sample_prompt), self.log_path
+                )
+                # If flag_filtered_content is set, don't let it cause an exception, treat as if predicted 'content_filtered'
+                if flag_filtered_content:
+                    outputs_dictionary = {}
+                    for sample_idx, description, masked_label in zip(sample_idxs, test_descriptions, masked_test_labels):
+                        outputs_dictionary[(sample_idx, description)] = {
+                            'idx': sample_idx,
+                            'label': masked_label,
+                            'prediction': 'content_filtered'
+                        }
+                    omit_idxs = []
+                    return omit_idxs
+                omit_idxs = None # TODO: Not sure how to handle this yet--omit all of them?
+                # Reaching here means a different type of error
+                informal_log('{} See log for details.'.format(e), self.log_path)
+                return e
+            time.sleep(sleep_buffer)
+
+            # Store prompt sizes and costs so far
+            self.prompt_sizes.append(claude_utils.count_tokens(response))
+            self.costs.append(claude_utils.get_cost(response))
+
+            # Extract response string
+            response_string = claude_utils.extract_response(response)
+            predictions = self._gpt_extract_batched_predictions(
+                response_string=response_string,
+                prompt=test_sample_prompt)
+            
+            # Add outputs to outputs_dictionary, but only those with descriptions/labels in case batch is cut short
+            for sample_idx, description, masked_label, prediction in zip(sample_idxs, test_descriptions, masked_test_labels, predictions):
+                self._update_outputs_dictionary(
+                    sample_idx=sample_idx,
+                    test_description=description,
+                    masked_test_label=masked_label,
+                    prediction=prediction
+                )
+
+                
+            omit_idxs = []
+
+        # self.counter += len(test_descriptions)
+        self.raw_responses.append(response_string)
+            
+        return omit_idxs
     # def prompt_single_sample(self,
     #                          **kwargs):
     #     '''
