@@ -4,13 +4,7 @@ import time
 
 sys.path.insert(0, 'src')
 from utils import utils
-
-# Costs per 1e6 tokens (input, output)
-TOKEN_COSTS = {
-    'claude-3-opus-20240229': (15, 75),
-    'claude-3-sonnet-20240229': (3, 15),
-    'claude-2.1': (8, 24)
-}
+from constants import TOKEN_COSTS
 
 def authenticate():
     api_key_path = os.path.expanduser(os.path.join("~/.ssh", "anthropic"))
@@ -84,9 +78,10 @@ def submit_request_multi_tries(n_attempts,
         except Exception as e:
             utils.informal_log("Attempt {}/{} failed. Error: {}".format(attempt_ctr, n_attempts, e))
             time.sleep(retry_timeout)
+            exception = e
     
     if not successful_request:
-        raise ValueError("Aborting. {} failed GPT request attempts. Most recent error: '{}'".format(
+        raise ValueError("Aborting. {} failed Claude request attempts. Most recent error: '{}'".format(
             n_attempts, exception))
 
 def extract_response(response):
@@ -113,7 +108,7 @@ def get_cost(response,
     '''
 
     input_cost = response.usage.input_tokens * TOKEN_COSTS[response.model][0] / 1e6
-    output_cost = response.usage.input_tokens * TOKEN_COSTS[response.model][1] / 1e6
+    output_cost = response.usage.output_tokens * TOKEN_COSTS[response.model][1] / 1e6
     total = input_cost + output_cost
     
     if not return_breakdown:

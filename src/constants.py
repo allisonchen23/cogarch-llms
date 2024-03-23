@@ -20,6 +20,12 @@ TOKEN_LIMITS = {
     'claude-2.1': 25000
 }
 
+TOKEN_COSTS = {
+    'claude-3-opus-20240229': (15, 75),
+    'claude-3-sonnet-20240229': (3, 15),
+    'claude-2.1': (8, 24)
+}
+
 FAMILY_MAP = {
     'gpt-4': 'gpt',
     'gpt-4-32k':'gpt',
