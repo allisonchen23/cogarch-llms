@@ -133,25 +133,26 @@ class Prompter():
         
         if self.model is None:
             raise ValueError("Need to call get_model() first")
-        if 'mean' in self.probability_mode:
-            self.conditional_lls = self.model.compute_avg_log_likelihood(
-                prompt=response_stem,
-                responses=class_list
-            )
-        else: 
-            # Save masked log-likelihoods
-            conditional_lls = self.model.compute_response_log_likelihood(
-                prompt=response_stem,
-                responses=class_list
-            )
-            self.conditional_lls = []
+        # if 'mean' in self.probability_mode:
+        self.conditional_lls = self.model.compute_avg_log_likelihood(
+            prompt=response_stem,
+            responses=class_list
+        )
+        # else: 
+        #     # Save masked log-likelihoods
+        #     conditional_lls = self.model.compute_response_log_likelihood(
+        #         prompt=response_stem,
+        #         responses=class_list,
+        #         add_eos_token=True
+        #     )
+        #     self.conditional_lls = []
             
-            # Save a list of the log-likelihoods of response tokens for each input
-            for conditional_ll in conditional_lls:
-                response_conditional_lls = []
-                nonzero_idxs = torch.nonzero(conditional_ll).squeeze(dim=-1)
-                response_conditional_lls = conditional_ll[nonzero_idxs]
-                self.conditional_lls.append(torch.tensor(response_conditional_lls))
+        #     # Save a list of the log-likelihoods of response tokens for each input
+        #     for conditional_ll in conditional_lls:
+        #         # response_conditional_lls = []
+        #         nonzero_idxs = torch.nonzero(conditional_ll).squeeze(dim=-1)
+        #         response_conditional_lls = conditional_ll[nonzero_idxs]
+        #         self.conditional_lls.append(response_conditional_lls.clone().detach())
 
 
     def _update_outputs_dictionary(self,
@@ -285,8 +286,8 @@ class Prompter():
             except Exception as e:
                 # Prompt filtering error
                 if 'filter' in str(e) and 'modify' in str(e):
-                    print("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
-                        sample_idx, test_sample_prompt)
+                    informal_log("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
+                        sample_idx, test_sample_prompt), self.log_path
                     )
 
                     # outputs_dictionary = None
@@ -527,7 +528,7 @@ class Prompter():
             conversation = get_conversation_template(self.model_name)
 
             conversation.system_message = system_message
-            for role, message in zip(test_role_list[0:], test_sample_prompt[0:]):
+            for role, message in zip(test_role_list[1:], test_sample_prompt[1:]):
                 conversation.append_message(role, message)
 
             message_string = conversation.get_prompt()
@@ -595,14 +596,16 @@ class Prompter():
             sample_message_save_path = os.path.join(self.save_dir, 'sample_test_payload.json')
             write_file(prompt_stem, sample_message_save_path)
 
-        # Create prompts from template
-        prompts = []
-        for class_name in class_list:
-            prompt = prompt_stem + '{}'.format(class_name)
-            prompts.append(prompt)
+        
 
         # Compute perplexities
         if self.probability_mode == 'perplexity': 
+            # Create prompts from template
+            prompts = []
+            for class_name in class_list:
+                prompt = prompt_stem + "{}".format(class_name)
+                prompts.append(prompt)
+                
             result = self.model.compute_perplexity(
                 add_start_token=False,
                 predictions=prompts
@@ -619,41 +622,54 @@ class Prompter():
             prediction_idx = np.argmax(probability_outputs.cpu())
         elif 'DCPMI' in self.probability_mode:
             if self.conditional_lls is None:
+                llm_response_stem = test_sample_prompt[-1] if test_sample_prompt[-1] is not None else ""
+                if test_sample_prompt[0] == "":
+                    response_stem = llm_response_stem
+                else:
+                    response_stem = self._llama_build_message(
+                        test_sample_prompt=[test_sample_prompt[0], llm_response_stem], # Instructions + response_stem
+                        test_role_list=[test_role_list[0], test_role_list[-1]],
+                    )
+                
                 self._precompute_conditional(
-                    response_stem=test_sample_prompt[-1],
+                    response_stem=response_stem,  # stem is the start to LLM response (+instructions if applicable)
                     class_list=class_list
                 )
 
-            if self.probability_mode == 'DCPMI-mean':
-                hypothesis_lls = self.model.compute_avg_log_likelihood(
-                    prompt=prompt_stem,
-                    responses=class_list
-                )
+            # if self.probability_mode == 'DCPMI-mean':
 
-                probability_outputs = hypothesis_lls - self.conditional_lls
-                prediction_idx = np.argmax(probability_outputs.cpu())
-            elif self.probability_mode == 'DCPMI': # Conditionals will be list of tensors -- compute log diff for each response position then take mean
-                masked_hypothesis_lls = self.model.compute_response_log_likelihood(
-                    prompt=prompt_stem,
-                    responses=class_list
-                )
-                hypothesis_lls = []
-                
-                for masked_hypothesis_ll in masked_hypothesis_lls:
-                    nonzero_idxs = torch.nonzero(masked_hypothesis_ll).squeeze(dim=-1)
-                    response_hypothesis_ll = masked_hypothesis_ll[nonzero_idxs]
-                    hypothesis_lls.append(torch.tensor(response_hypothesis_ll))
+            # Returns 1 number for each category name
+            hypothesis_lls = self.model.compute_avg_log_likelihood(
+                prompt=prompt_stem,
+                responses=class_list
+            )
 
-                probability_outputs = []
+            probability_outputs = hypothesis_lls - self.conditional_lls
+            prediction_idx = np.argmax(probability_outputs.cpu())
+            # elif self.probability_mode == 'DCPMI': 
+            # Conditionals will be list of tensors -- compute log diff for each response position then take mean
+            # masked_hypothesis_lls = self.model.compute_response_log_likelihood(
+            #     prompt=prompt_stem,
+            #     responses=class_list
+            # )
+            # hypothesis_lls = []
+            
+            # # List of tensors of different lengths
+            # for masked_hypothesis_ll in masked_hypothesis_lls:
+            #     nonzero_idxs = torch.nonzero(masked_hypothesis_ll).squeeze(dim=-1)
+            #     response_hypothesis_ll = masked_hypothesis_ll[nonzero_idxs]
+            #     hypothesis_lls.append(torch.tensor(response_hypothesis_ll))
 
-                # Divide hypothesis log-likelihoods by domain conditioned log likelihoods & take average
-                for hypothesis_ll, conditional_ll in zip(hypothesis_lls, self.conditional_lls):
-                    probability_outputs.append(torch.mean(hypothesis_ll - conditional_ll))
-                probability_outputs = torch.tensor(probability_outputs).cpu().numpy()
-                # Get prediction by taking argmax
-                prediction_idx = np.argmax(probability_outputs)
+            # probability_outputs = []
+
+            # # Subtract hypothesis log-likelihoods by domain conditioned log likelihoods & take average
+            # for hypothesis_ll, conditional_ll in zip(hypothesis_lls, self.conditional_lls):
+            #     probability_outputs.append(torch.mean(hypothesis_ll - conditional_ll))
+            # probability_outputs = torch.tensor(probability_outputs).cpu().numpy()
+            # # Get prediction by taking argmax
+            # prediction_idx = np.argmax(probability_outputs)
         else:
-            raise ValueError("Probability mode mode '{}' not supported".format(self.probability_mode))
+            raise ValueError("Probability mode '{}' not supported".format(self.probability_mode))
         
         prediction = class_list[prediction_idx]
 
@@ -847,8 +863,8 @@ class Prompter():
             except Exception as e:
                 # Prompt filtering error
                 if 'filter' in str(e) and 'modify' in str(e):
-                    print("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
-                        sample_idx, test_sample_prompt)
+                    informal_log("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
+                        sample_idx, test_sample_prompt), self.log_path
                     )
 
                     # outputs_dictionary = None

@@ -593,7 +593,7 @@ if __name__ == "__main__":
     drop_content_filtered = False
 
     pickle_outputs_paths = [
-        'saved_val/0_shot/imagenet_captions/clean_filter_lang/hierarchy/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/claude/claude-3-sonnet-20240229/query_prompt/sample_k_seed_None/shuffle_train_seed_None/shuffle_train_labels_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40/claude_outputs.pickle'
+        'saved_val/0_shot/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_spaces/mask_label_[OMIT]/llama/lmsys-vicuna-13b-v1.5/query_prompt/sample_k_seed_None/shuffle_train_seed_None/shuffle_train_labels_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40/llama_outputs.pickle'
     ]
     
 
