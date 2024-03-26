@@ -23,6 +23,35 @@ class PromptEngineer():
 
         assert model_name in FAMILY_MAP.keys()
         self.model_family = FAMILY_MAP[self.model_name]
+
+    '''
+    Shared helpers
+    '''
+    def _make_text_train_samples(self,
+                                 train_samples_df,
+                                 class_name_column,
+                                 text_column, 
+                                 label_dictionary):
+        '''
+        Helper function that takes the training samples dataframe and outputs list of strings and roles
+
+        Arg(s):
+
+        Returns: 
+            strings, roles : list[str], list[str]
+        '''
+        strings = []
+        roles = []
+        for _, row in train_samples_df.iterrows():
+            description = 'Description: {}'.format(row[text_column])
+            class_name = row[class_name_column]
+            strings.append(description)
+            roles.append('user')
+            # Add the (masked) class label
+            strings.append(label_dictionary[class_name])
+            roles.append('assistant')
+
+        return strings, roles
     '''
     GPT prompt functions
     '''
@@ -33,51 +62,62 @@ class PromptEngineer():
                                 train_samples_df,
                                 class_name_column,
                                 do_mask_label_in_description):
-        if self.k == 0:
-            if self.use_images:
+        if not self.use_images:
+            instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
+                n_classes, class_list)
+            if do_mask_label_in_description:
+                instructions += "Instances of the true category label in the description will be replaced with '[OMIT]'. "
+            if self.n_test_batch is not None:
+                instructions += "When given new descriptions, respond with only the most probable class label for each description exactly as it appeared in the list above. Each description will be numbered and your response should be formatted by the description's number, followed by a colon and space, then your response. Answer in order of the descriptions provided and separate responses by a new line. "
+            else:
+                instructions += "When given a description, respond with only the most probable category label exactly as it appeared in the list above. "
+            instructions += "If you are unsure, output the word 'None'."
+        else:
+            if self.k == 0:
+            # if self.use_images:
                 instructions = 'You will be shown images from one of the following {} categories: {}. '.format(
                     n_classes, class_list)
                 if self.n_test_batch is not None:
                     instructions += "When given new images, respond with only the most probable class label for each image exactly as it appeared in the list above. Each image will be numbered and your response should be formatted by the image's number, followed by a colon and space, then your response. Answer in order of the images provided and separate responses by a new line. "
                 else:
                     instructions += "When given an image, respond with only the most probable category label exactly as it appeared in the list above. "
-            else:
-                instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
-                    n_classes, class_list)
-                if do_mask_label_in_description:
-                    instructions += "Instances of the true class name in the description will be replaced with '[OMIT]'. "
-                if self.n_test_batch is not None:
-                    instructions += "When given new descriptions, respond with only the most probable class label for each description exactly as it appeared in the list above. Each description will be numbered and your response should be formatted by the description's number, followed by a colon and space, then your response. Answer in order of the descriptions provided and separate responses by a new line. "
-                else:
-                    instructions += "When given a description, respond with only the most probable category label exactly as it appeared in the list above. "
+            # else:
+            #     instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
+            #         n_classes, class_list)
+            #     if do_mask_label_in_description:
+            #         instructions += "Instances of the true category label in the description will be replaced with '[OMIT]'. "
+            #     if self.n_test_batch is not None:
+            #         instructions += "When given new descriptions, respond with only the most probable class label for each description exactly as it appeared in the list above. Each description will be numbered and your response should be formatted by the description's number, followed by a colon and space, then your response. Answer in order of the descriptions provided and separate responses by a new line. "
+            #     else:
+            #         instructions += "When given a description, respond with only the most probable category label exactly as it appeared in the list above. "
             
-            instructions += "If you are unsure, output the word 'None'."
-        elif self.k > 0:
-            # Assert same number of samples per class
-            for class_name in label_dictionary.keys():
-                n_rows = len(train_samples_df[train_samples_df[class_name_column] == class_name])
-                if n_rows != self.k:
-                    raise AssertionError("Class {} has {} rows. Expected {}".format(class_name, n_rows, self.k))
+            # instructions += "If you are unsure, output the word 'None'."
+            elif self.k > 0:
+                # Assert same number of samples per class
+                for class_name in label_dictionary.keys():
+                    n_rows = len(train_samples_df[train_samples_df[class_name_column] == class_name])
+                    if n_rows != self.k:
+                        raise AssertionError("Class {} has {} rows. Expected {}".format(class_name, n_rows, self.k))
 
-            # Build instructions
-            if self.use_images:
-                instructions = 'You will be shown images and their correct class labels in one of the following {} categories: {}. '.format(
-                    n_classes, class_list) 
-                if self.n_test_batch is None:
-                    instructions += 'When presented with a new image, predict the most probable category label exactly as it appeared in the list above. '
-                else:
-                    instructions += "Images will be numbered and separated by new lines. When given a set of new images, respond with only the most probable class label for each image, numbering the responses and separating them by a new line. Write the appropriate class label exactly how it appears in the list above. "
-            else:
-                instructions = 'You will be shown text descriptions and correct class labels corresponding to images in one of the following {} categories: {}. '.format(
-                    n_classes, class_list) 
-                if do_mask_label_in_description:
-                    instructions += "Instances of the true class name in the description will be replaced with '[OMIT]'. "
-                if self.n_test_batch is None:
-                    instructions += 'When presented with a new image description, predict the most probable category label exactly as it appeared in the list above. '
-                else:
-                    instructions += "Descriptions will be numbered and separated by new lines. When given a set of new descriptions, respond with the most probable class label for each description, numbering the responses and separating them by a new line. Write the appropriate class label exactly how it appears in the list above. "
+                # Build instructions
+                if self.use_images:
+                    instructions = 'You will be shown images and their correct class labels in one of the following {} categories: {}. '.format(
+                        n_classes, class_list) 
+                    if self.n_test_batch is None:
+                        instructions += 'When presented with a new image, predict the most probable category label exactly as it appeared in the list above. '
+                    else:
+                        instructions += "Images will be numbered and separated by new lines. When given a set of new images, respond with only the most probable class label for each image, numbering the responses and separating them by a new line. Write the appropriate class label exactly how it appears in the list above. "
+            # else:
+            #     instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
+            #         n_classes, class_list)
+            #     if do_mask_label_in_description:
+            #         instructions += "Instances of the true category label in the description will be replaced with '[OMIT]'. "
+            #     if self.n_test_batch is not None:
+            #         instructions += "When given new descriptions, respond with only the most probable class label for each description exactly as it appeared in the list above. Each description will be numbered and your response should be formatted by the description's number, followed by a colon and space, then your response. Answer in order of the descriptions provided and separate responses by a new line. "
+            #     else:
+            #         instructions += "When given a description, respond with only the most probable category label exactly as it appeared in the list above. "
                 
-            instructions += "If you are unsure, output the word 'None' in place of the category name."
+            # instructions += "If you are unsure, output the word 'None' in place of the category name."
     
         return instructions
     
@@ -87,10 +127,10 @@ class PromptEngineer():
                                    text_column,
                                    label_dictionary):
         n_train_samples = len(train_samples_df)
-
         strings = []
         roles = []
         if self.k > 0:
+            
             # Add training samples (in order that they are in train_samples_df). If shuffling desired, done outside this function
             if self.n_test_batch is None:
                 '''
@@ -110,15 +150,13 @@ class PromptEngineer():
                         strings.append(label_dictionary[class_name])
                         roles.append('assistant')
                 else:
-                    for _, row in train_samples_df.iterrows():
-                        description = 'Description: {}'.format(row[text_column])
-                        class_name = row[class_name_column]
-                        strings.append(description)
-                        roles.append('user')
-                        # Add the (masked) class label
-                        strings.append(label_dictionary[class_name])
-                        roles.append('assistant')
-            else:
+                    strings, roles = self._make_text_train_samples(
+                        train_samples_df=train_samples_df,
+                        class_name_column=class_name_column,
+                        text_column=text_column,
+                        label_dictionary=label_dictionary
+                    )
+            else:  # batching
                 '''
                 Put all descriptions in one string and all labels in one string
                 '''
@@ -235,37 +273,30 @@ class PromptEngineer():
                                       do_mask_label_in_description,
                                       query_mode,
                                       prompt_response=False):
-        if self.k == 0:
-            if self.use_images:
-                instructions = 'You will be shown images from one of the following {} categories: {}. '.format(
-                    n_classes, class_list)
-                if self.n_test_batch is not None:
-                    instructions += "When given new images, respond with only the most probable class label for each image exactly as it appeared in the list above. Each image will be numbered and your response should be formatted by the image's number, followed by a colon and space, then your response. Answer in order of the images provided and separate responses by a new line. Do not include additional text. "
-                else:
-                    instructions += "When given an image, respond with only ONE word: the most probable category label exactly as it appeared in the list above. Do not include additional text. "
+        # if self.k == 0:
+        if self.use_images:
+            raise ValueError("Images with LLaMA not yet supported")
+            # instructions = 'You will be shown images from one of the following {} categories: {}. '.format(
+            #     n_classes, class_list)
+            # if self.n_test_batch is not None:
+            #     instructions += "When given new images, respond with only the most probable class label for each image exactly as it appeared in the list above. Each image will be numbered and your response should be formatted by the image's number, followed by a colon and space, then your response. Answer in order of the images provided and separate responses by a new line. Do not include additional text. "
+            # else:
+            #     instructions += "When given an image, respond with only ONE word: the most probable category label exactly as it appeared in the list above. Do not include additional text. "
+        else:
+            instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
+                n_classes, class_list)
+            if do_mask_label_in_description:
+                instructions += "Instances of the true category name in the description will be replaced with '[OMIT]'. "
+            if self.n_test_batch is not None:
+                instructions += "When given new descriptions, respond with only the most probable category label for each description exactly as it appeared in the list above. Each description will be numbered and your response should be formatted by the description's number, followed by a colon and space, then your response. Answer in order of the descriptions provided and separate responses by a new line. Do not include additional text. "
             else:
-                if query_mode == 'probability':
-                    instructions = ""
-                    # instructions = 'You are a helpful assistant classifying text descriptions into one of the following {} categories: {}.'.format(n_classes, class_list)
-                else:
-                    instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
-                        n_classes, class_list)
-                    # instructions = 'You will be shown text descriptions corresponding to one of the following {} categories: {}. '.format(n_classes, class_list)
-                    if do_mask_label_in_description:
-                        instructions += "Instances of the true class name in the description will be replaced with '[OMIT]'. "
-                    if self.n_test_batch is not None:
-                        instructions += "When given new descriptions, respond with only the most probable class label for each description exactly as it appeared in the list above. Each description will be numbered and your response should be formatted by the description's number, followed by a colon and space, then your response. Answer in order of the descriptions provided and separate responses by a new line. Do not include additional text. "
-                    else:
-                        instructions += "When given a description, respond with "
-                        # if not prompt_response:
-                        #     instructions += "only ONE word: "
-                        instructions += "the most probable category label exactly as it appeared in the list above. "
-                        if not prompt_response: 
-                            instructions += "Do not include additional text. "
-            
-            # instructions += "If you are unsure, output the word 'None'."
-        elif self.k > 0:
-            raise ValueError("K>0 shot prompting not yet supported for LLaMA")
+                instructions += "When given a description, respond with the most probable category label exactly as it appeared in the list above. "
+                if not prompt_response: 
+                    instructions += "Do not include additional text. "
+        
+        # instructions += "If you are unsure, output the word 'None'."
+        # elif self.k > 0:
+        #     raise ValueError("K>0 shot prompting not yet supported for LLaMA")
             # Assert same number of samples per class
             # for class_name in label_dictionary.keys():
             #     n_rows = len(train_samples_df[train_samples_df[class_name_column] == class_name])
@@ -299,12 +330,31 @@ class PromptEngineer():
                                      class_name_column,
                                      text_column,
                                      label_dictionary):
-        training_string = ''
-        if self.k > 0:
-            raise ValueError("Greater than 0-shot not yet supported for LLaMA prompts")
-        return training_string
-    
+        '''
+        Create conversation for training examples
 
+        Arg(s):
+
+        Returns:
+            conv : fastchat.model.Conversation
+        '''
+        # conv = get_conversation_template(self.model_name)
+        strings = []
+        roles = []
+        if self.n_test_batch is None:
+            if self.use_images:
+                raise ValueError("Images not yet supported with LLaMA family")
+            else:
+                strings, roles = self._make_text_train_samples(
+                    train_samples_df=train_samples_df,
+                    class_name_column=class_name_column,
+                    text_column=text_column,
+                    label_dictionary=label_dictionary)
+        else:
+            raise ValueError("Batching for k-shot not yet supported for LLaMA")
+
+        return strings, roles
+    
     def _make_llama_test_prompts(self,
                                train_strings,
                                train_roles,
@@ -315,7 +365,6 @@ class PromptEngineer():
                                prompt_response=False):
                             #    class_list=None):
         '''
-        As of 2/26/2024 This is a copy of self._make_gpt_test_prompts
 
         Returns:
             test_prompts : list[list[str]]
@@ -460,18 +509,20 @@ class PromptEngineer():
             )
             strings = [instructions_text]
             roles = ['system']
-            train_sample_string = self._make_llama_training_samples(
-                train_samples_df=train_samples_df,
-                class_name_column=class_name_column,
-                text_column=text_column,
-                label_dictionary=label_dictionary
-            )
-
+            if self.k > 0:
+                train_sample_strings, train_sample_roles = self._make_llama_training_samples(
+                    train_samples_df=train_samples_df,
+                    class_name_column=class_name_column,
+                    text_column=text_column,
+                    label_dictionary=label_dictionary
+                )
+                strings += train_sample_strings
+                roles += train_sample_roles
             # train_prompt = instructions_text + train_sample_string
 
             test_prompts, test_roless, test_sample_idxss = self._make_llama_test_prompts(
-                train_strings=strings, #instructions_text,
-                train_roles=roles, # [], 
+                train_strings=strings, 
+                train_roles=roles,
                 n_training=n_training,
                 test_samples_df=test_samples_df,
                 text_column=text_column,

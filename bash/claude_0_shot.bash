@@ -11,7 +11,7 @@
 #SBATCH --mail-type=BEGIN
 #SBATCH --mail-type=END
 #SBATCH --mail-type=FAIL
-#SBATCH --array=2%1
+#SBATCH --array=3%1
 
 python run_few_shot.py \
 --mode prompt \
@@ -27,6 +27,6 @@ python run_few_shot.py \
 --shuffle_test_seed 0 \
 --mask_label_in_description \
 --mask_string [OMIT] \
---sleep_buffer 10 \
+--fake_label_mode spaces \
 
 

@@ -16,12 +16,16 @@
 
 """Perplexity Metric."""
 
+import sys
 import datasets
 import numpy as np
 import torch
 from torch.nn import CrossEntropyLoss
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from tqdm import tqdm
+
+sys.path.insert(0, 'src')
+from constants import TOKEN_LIMITS
 
 # import evaluate
 # from evaluate import logging
@@ -87,6 +91,20 @@ from tqdm import tqdm
 #         889.28
 # """
 
+def under_token_limit(n_tokens, model_name):
+    '''
+    Given the inputs tokens, check if the length is less than token limit for specific model
+
+    Arg(s):
+        n_tokens : int
+        model_name : str
+
+    Returns:
+        bool
+    '''
+    assert model_name in TOKEN_LIMITS
+    return n_tokens <= TOKEN_LIMITS[model_name]
+
 
 # @evaluate.utils.file_utils.add_start_docstrings(_DESCRIPTION, _KWARGS_DESCRIPTION)
 # class Perplexity(evaluate.Metric):
@@ -124,6 +142,7 @@ class ProbabilityPredictor():
         self.tokenizer = AutoTokenizer.from_pretrained(model_id)
 
     def load(self, model_id, device=None):
+        self.model_id = model_id
         self._load(model_id, device)
     
     def _compute_perplexity(self, 
@@ -178,8 +197,13 @@ class ProbabilityPredictor():
         ).to(self.device)
 
         encoded_texts = encodings["input_ids"]
+        n_tokens = encoded_texts.shape[-1]
         attn_masks = encodings["attention_mask"]
 
+        if not under_token_limit(n_tokens, self.model_id):
+            raise ValueError("Input length {} exceeds {} token limit ({})".format(
+                n_tokens, self.model_id, TOKEN_LIMITS[self.model_id]
+            ))
         # check that each input is long enough:
         if add_start_token:
             assert torch.all(torch.ge(attn_masks.sum(1), 1)), "Each input text must be at least one token long."
@@ -238,6 +262,7 @@ class ProbabilityPredictor():
                                         responses,
                                         batch_size: int = 16,
                                         add_start_token: bool = True,
+                                        add_eos_token: bool = True,
                                         max_length = None):
         # Copy checks from _compute()
         if self.tokenizer.pad_token is None and batch_size > 1:
@@ -262,10 +287,19 @@ class ProbabilityPredictor():
 
         # Get strings for prompt + responses
         prompt = prompt.strip() # Remove whitespaces
+        if prompt.endswith('</s>'):
+            prompt = prompt.split('</s>')[0]
+            prompt = prompt.strip()
         prompt_with_responses = []
         for response in responses:
-            prompt_with_responses.append(prompt + ' ' + response) # Add back white space between words
-
+            # Add back white space between words and end of sequence denotation
+            
+            if add_eos_token:
+                prompt_with_responses.append(prompt + ' ' + response + '</s>')
+            else: 
+                prompt_with_responses.append(prompt + ' ' + response)
+        # print(prompt)
+        # print(prompt_with_responses)
         # Encode prompt without responses to get token length
         prompt_encodings = self.tokenizer(
             prompt,
@@ -291,8 +325,15 @@ class ProbabilityPredictor():
         ).to(self.device)
 
         input_tokens = encodings['input_ids']  # N x L_max
+        n_tokens = input_tokens.shape[-1]
         input_attention_mask = encodings['attention_mask']  # N x L_max
 
+        # Check that we do not exceed token limit
+        if not under_token_limit(n_tokens, self.model_id):
+            raise ValueError("Input length {} exceeds {} token limit ({})".format(
+                n_tokens, self.model_id, TOKEN_LIMITS[self.model_id]
+            ))
+        
         if add_start_token:
             # Add input token to prompt for consistency
             bos_tokens_tensor = torch.tensor([[self.tokenizer.bos_token_id]] * prompt_input_tokens.size(dim=0)).to(self.device)
@@ -364,132 +405,14 @@ class ProbabilityPredictor():
                                    responses,
                                    batch_size: int = 16,
                                    add_start_token: bool = True,
-                                   max_length = None,
-                                   return_mean: bool = True):
+                                   max_length = None):
+                                #    return_mean: bool = True):
         '''
         Returns mean log-likelihood of response for the batch
 
         Returns:
-            mean_lls : torch.Tensor
+            mean_lls : torch.Tensor of shape len(responses)
         '''
-
-        # # Copy checks from _compute()
-        # if self.tokenizer.pad_token is None and batch_size > 1:
-        #     existing_special_tokens = list(self.tokenizer.special_tokens_map_extended.values())
-        #     # check that the model already has at least one special token defined
-        #     assert (
-        #         len(existing_special_tokens) > 0
-        #     ), "If batch_size > 1, model must have at least one special token to use for padding. Please use a different model or set batch_size=1."
-        #     # assign one of the special tokens to also be the pad token
-        #     self.tokenizer.add_special_tokens({"pad_token": existing_special_tokens[0]})
-
-
-        # if add_start_token and max_length:
-        #     # leave room for <BOS> token to be added:
-        #     assert (
-        #         self.tokenizer.bos_token is not None
-        #     ), "Input model must already have a BOS token if using add_start_token=True. Please use a different model, or set add_start_token=False"
-        #     max_tokenized_len = max_length - 1
-        # else:
-        #     max_tokenized_len = max_length
-
-
-        # # Get strings for prompt + responses
-        # prompt = prompt.strip() # Remove whitespaces
-        # prompt_with_responses = []
-        # for response in responses:
-        #     prompt_with_responses.append(prompt + ' ' + response) # Add back white space between words
-
-        # # Encode prompt without responses to get token length
-        # prompt_encodings = self.tokenizer(
-        #     prompt,
-        #     add_special_tokens=False,
-        #     padding=True,
-        #     truncation=True if max_tokenized_len else False,
-        #     max_length=max_tokenized_len,
-        #     return_tensors="pt",
-        #     return_attention_mask=True,
-        # ).to(self.device)
-        # prompt_input_tokens = prompt_encodings['input_ids']  # 1 x L_prompt
-        # prompt_attention_mask = prompt_encodings['attention_mask']  # 1 x L_prompt
-        
-        # # Batch encode prompt WITH responses 
-        # encodings = self.tokenizer(
-        #     prompt_with_responses,
-        #     add_special_tokens=False,
-        #     padding=True,
-        #     truncation=True if max_tokenized_len else False,
-        #     max_length=max_tokenized_len,
-        #     return_tensors="pt",
-        #     return_attention_mask=True,
-        # ).to(self.device)
-
-        # input_tokens = encodings['input_ids']  # N x L_max
-        # input_attention_mask = encodings['attention_mask']  # N x L_max
-
-        # if add_start_token:
-        #     # Add input token to prompt for consistency
-        #     bos_tokens_tensor = torch.tensor([[self.tokenizer.bos_token_id]] * prompt_input_tokens.size(dim=0)).to(self.device)
-        #     prompt_input_tokens = torch.cat([bos_tokens_tensor, prompt_input_tokens], dim=1)
-        #     prompt_attention_mask = torch.cat([bos_tokens_tensor, prompt_attention_mask], dim=1)
-        #     # Add input tokens to prompt WITH response
-        #     bos_tokens_tensor = torch.tensor([[self.tokenizer.bos_token_id]] * input_tokens.size(dim=0)).to(self.device)
-        #     input_tokens = torch.cat([bos_tokens_tensor, input_tokens], dim=1)
-        #     input_attention_mask = torch.cat(
-        #         [torch.ones(bos_tokens_tensor.size(), dtype=torch.int64).to(self.device), input_attention_mask], dim=1
-        #     )
-
-        # # Obtain mask for response
-        # n_tokens_prompt = prompt_input_tokens.shape[-1]  # length of prompt
-        # max_token_length = input_tokens.shape[-1]  # maximum length of prompt + responses
-        # n_samples = input_tokens.shape[0]
-        # # Mask out tokens that belong to the prompt
-        # non_prompt_mask = torch.cat([torch.zeros([n_samples, n_tokens_prompt]), 
-        #                              torch.ones([n_samples, max_token_length - n_tokens_prompt])],
-        #                              dim=1).to(self.device)
-        # # Mask tokens that are not part of the response
-        # response_attn_mask = (input_attention_mask * non_prompt_mask).to(self.device)
-
-        # # Assign labels
-        # labels = input_tokens  # N x L_max
-
-        # # Shift labels and response_mask
-        # labels = labels[:, 1:]
-        # response_attn_mask = response_attn_mask[:, 1:]
-
-        # mean_lls = []
-        # # Iterate in batches
-        # for start_index in tqdm(range(0, n_samples, batch_size)):
-        #     # Obtain tokens, attention masks, labels, response attention masks for this batch
-        #     end_index = min(start_index + batch_size, n_samples)
-        #     input_tokens_batch = input_tokens[start_index:end_index]  # B x L_max-1
-        #     input_attention_mask_batch = input_attention_mask[start_index:end_index] # B x L_max-1
-        #     labels_batch = labels[start_index:end_index] # B x L_max-1
-        #     response_attn_mask_batch = response_attn_mask[start_index:end_index] # B x L_max-1
-        
-        #     # Forward tokens + attention mask through model
-        #     with torch.no_grad():
-        #         logits = self.model(
-        #             input_tokens_batch, 
-        #             attention_mask=input_attention_mask_batch).logits.float()  # B x L_max x V
-
-        #     # Cut off last token from logits
-        #     logits = logits[:, :-1, :] # B x L_max-1 x V
-        #     # Compute log-probs using softmax
-        #     log_probs = logits.log_softmax(dim=-1) # B x L_max-1 x V
-            
-        #     assert log_probs.shape[:-1] == labels_batch.shape
-        #     # Compute log likelihood of the true token in the sentence
-        #     log_likelihood = torch.gather(log_probs, -1, labels_batch.unsqueeze(-1)).squeeze(-1) # B x L_max-1
-        
-        #     # Mask out non-response tokens
-        #     masked_log_likelihood = log_likelihood * response_attn_mask_batch # B x L_max-1 array
-        #     # Take mean likelihood over response tokens
-        #     mean_log_likelihood = torch.sum(masked_log_likelihood, dim=-1) / torch.sum(response_attn_mask_batch, dim=-1).clamp(min=1) # B-dim vector
-        #     mean_lls.append(mean_log_likelihood)
-
-        # # Concatenate along batch dimension
-        # mean_lls = torch.cat(mean_lls, dim=0)
 
         masked_log_likelihoods = self.compute_response_log_likelihood(
             prompt=prompt,
@@ -497,7 +420,7 @@ class ProbabilityPredictor():
             batch_size=batch_size,
             add_start_token=add_start_token,
             max_length=max_length
-        )
+        ) # len(responses) x max_token_length tensor
 
         # mean_lls = torch.sum(masked_log_likelihoods, dim=-1) / torch.sum(response_attention_mask, dim=-1).clamp(min=1) # B-dim vector
         mean_lls = torch.sum(masked_log_likelihoods, dim=-1) / torch.count_nonzero(masked_log_likelihoods, dim=-1).clamp(min=1) # B-dim vector

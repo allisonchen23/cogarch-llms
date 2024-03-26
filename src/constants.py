@@ -15,6 +15,7 @@ TOKEN_LIMITS = {
     'gpt-4-1106-preview': 80000,
     'lmsys/vicuna-7b-v1.5': None,
     'lmsys/vicuna-13b-v1.5': None,
+    'lmsys/vicuna-13b-v1.5-16k': None,
     'claude-3-opus-20240229': 25000,
     'claude-3-sonnet-20240229': 25000,
     'claude-2.1': 25000
@@ -26,6 +27,12 @@ TOKEN_COSTS = {
     'claude-2.1': (8, 24)
 }
 
+TOKEN_LIMITS = {
+    'lmsys/vicuna-7b-v1.5': 4096,
+    'lmsys/vicuna-13b-v1.5': 4096,
+    'lmsys/vicuna-13b-v1.5-16k': 16000,
+}
+
 FAMILY_MAP = {
     'gpt-4': 'gpt',
     'gpt-4-32k':'gpt',
@@ -34,6 +41,7 @@ FAMILY_MAP = {
     'gpt-4-1106-preview': 'gpt',
     'lmsys/vicuna-7b-v1.5': 'llama',
     'lmsys/vicuna-13b-v1.5': 'llama',
+    'lmsys/vicuna-13b-v1.5-16k': 'llama',
     'liuhaotian/llava-1.5-7b': 'llama', # According to https://github.com/haotian-liu/LLaVA/blob/main/docs/MODEL_ZOO.md, base is Vicuna-1.5
     'claude-3-opus-20240229': 'claude',
     'claude-3-sonnet-20240229': 'claude',

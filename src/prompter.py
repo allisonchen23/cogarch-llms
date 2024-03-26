@@ -6,16 +6,17 @@ import torch
 import numpy as np
 from transformers import AutoTokenizer, AutoConfig, AutoModelForCausalLM
 # sys.path.insert(0, 'src')
-from constants import FAMILY_MAP
+from constants import FAMILY_MAP, TOKEN_LIMITS
 from utils import gpt_utils, claude_utils
 from utils.model_utils import prepare_device
 from utils.utils import write_file, informal_log
-from utils import perplexity
+from utils import llama_utils
 
 
 class Prompter():
     def __init__(self,
                  model_name,
+                 k,
                  n_test,
                  n_test_batch,
                  class_name_column,
@@ -33,6 +34,7 @@ class Prompter():
                  log_frequency):
         self.model_name = model_name
         self.family_name = FAMILY_MAP[model_name]
+        self.k = k
         self.n_test = n_test
         self.class_name_column = class_name_column
         self.class_subset = class_subset
@@ -106,15 +108,16 @@ class Prompter():
                 self.model, self.tokenizer = load_model(
                     model_path=self.model_name,
                     device=self.device,
-                    num_gpus=n_gpu
+                    num_gpus=n_gpu,
+                    max_gpu_memory="48GiB"
                 )
                 # self.tokenizer = AutoTokenizer.from_pretrained(self.model_name, padding_side='left')
                 # self.model = AutoModelForCausalLM.from_pretrained(self.model_name).to(self.device)
                 # Default values are 1.0 to avoid warnings about setting do_sample and temperature
-                # self.model.generation_config.temperature = 1.0
-                # self.model.generation_config.top_p = 1.0
+                self.model.generation_config.temperature = 0.0
+                self.model.generation_config.top_p = 1.0
             else:
-                self.model = perplexity.ProbabilityPredictor()
+                self.model = llama_utils.ProbabilityPredictor()
                 self.model.load(
                     model_id=self.model_name,
                     device=self.device,
@@ -133,25 +136,26 @@ class Prompter():
         
         if self.model is None:
             raise ValueError("Need to call get_model() first")
-        if 'mean' in self.probability_mode:
-            self.conditional_lls = self.model.compute_avg_log_likelihood(
-                prompt=response_stem,
-                responses=class_list
-            )
-        else: 
-            # Save masked log-likelihoods
-            conditional_lls = self.model.compute_response_log_likelihood(
-                prompt=response_stem,
-                responses=class_list
-            )
-            self.conditional_lls = []
+        # if 'mean' in self.probability_mode:
+        self.conditional_lls = self.model.compute_avg_log_likelihood(
+            prompt=response_stem,
+            responses=class_list
+        )
+        # else: 
+        #     # Save masked log-likelihoods
+        #     conditional_lls = self.model.compute_response_log_likelihood(
+        #         prompt=response_stem,
+        #         responses=class_list,
+        #         add_eos_token=True
+        #     )
+        #     self.conditional_lls = []
             
-            # Save a list of the log-likelihoods of response tokens for each input
-            for conditional_ll in conditional_lls:
-                response_conditional_lls = []
-                nonzero_idxs = torch.nonzero(conditional_ll).squeeze(dim=-1)
-                response_conditional_lls = conditional_ll[nonzero_idxs]
-                self.conditional_lls.append(torch.tensor(response_conditional_lls))
+        #     # Save a list of the log-likelihoods of response tokens for each input
+        #     for conditional_ll in conditional_lls:
+        #         # response_conditional_lls = []
+        #         nonzero_idxs = torch.nonzero(conditional_ll).squeeze(dim=-1)
+        #         response_conditional_lls = conditional_ll[nonzero_idxs]
+        #         self.conditional_lls.append(response_conditional_lls.clone().detach())
 
 
     def _update_outputs_dictionary(self,
@@ -173,7 +177,7 @@ class Prompter():
             'prediction': prediction
         }
         if probability_outputs is not None:
-            self.outputs_dictionary[(sample_idx, test_description)][self.probability_mode] = probability_outputs
+            self.outputs_dictionary[(sample_idx, test_description)][self.probability_mode] = probability_outputs.cpu()
 
     '''
     GPT prompters
@@ -285,8 +289,8 @@ class Prompter():
             except Exception as e:
                 # Prompt filtering error
                 if 'filter' in str(e) and 'modify' in str(e):
-                    print("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
-                        sample_idx, test_sample_prompt)
+                    informal_log("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
+                        sample_idx, test_sample_prompt), self.log_path
                     )
 
                     # outputs_dictionary = None
@@ -527,7 +531,7 @@ class Prompter():
             conversation = get_conversation_template(self.model_name)
 
             conversation.system_message = system_message
-            for role, message in zip(test_role_list[0:], test_sample_prompt[0:]):
+            for role, message in zip(test_role_list[1:], test_sample_prompt[1:]):
                 conversation.append_message(role, message)
 
             message_string = conversation.get_prompt()
@@ -558,17 +562,26 @@ class Prompter():
 
         inputs = self.tokenizer(message, return_tensors='pt', padding=True)
         inputs = inputs.to(self.device)
+        input_tokens = inputs['input_ids']
+        n_tokens = input_tokens.shape[-1]
 
+        # Check that the token length is under the limit
+        if not llama_utils.under_token_limit(n_tokens, self.model_name):
+            raise ValueError("Input length {} exceeds {} token limit ({})".format(
+                n_tokens, self.model_name, TOKEN_LIMITS[self.model_name]
+            ))
+        informal_log("Token length: {}".format(n_tokens), self.log_path)
         
+        self.prompt_sizes.append(n_tokens)
 
-        self.prompt_sizes.append(inputs['input_ids'].shape[-1])
-
+    
         output_ids = self.model.generate(
             **inputs,
             do_sample=False,
             # temperature=False,
             # top_p=False,
         )
+
 
         prediction = self.tokenizer.decode(
             output_ids[0][len(inputs['input_ids'][0]):],
@@ -581,31 +594,31 @@ class Prompter():
                                 step_idx,
                                 test_sample_prompt,
                                 test_role_list,
-                                class_list):
-                                # normalize):
+                                class_list,
+                                batch_size):
         '''
         Utilize probability to obtain the prediction
         '''
 
         prompt_stem = self._llama_build_message( 
-            # step_idx=step_idx,
             test_sample_prompt=test_sample_prompt,
             test_role_list=test_role_list)
         if step_idx == 0:
             sample_message_save_path = os.path.join(self.save_dir, 'sample_test_payload.json')
             write_file(prompt_stem, sample_message_save_path)
 
-        # Create prompts from template
-        prompts = []
-        for class_name in class_list:
-            prompt = prompt_stem + '{}'.format(class_name)
-            prompts.append(prompt)
-
         # Compute perplexities
         if self.probability_mode == 'perplexity': 
+            # Create prompts from template
+            prompts = []
+            for class_name in class_list:
+                prompt = prompt_stem + "{}".format(class_name)
+                prompts.append(prompt)
+                
             result = self.model.compute_perplexity(
                 add_start_token=False,
-                predictions=prompts
+                predictions=prompts,
+                batch_size=batch_size
             )
 
             probability_outputs = np.array(result['perplexities'])
@@ -614,46 +627,37 @@ class Prompter():
         elif self.probability_mode == 'avg_log_likelihood':
             probability_outputs = self.model.compute_avg_log_likelihood(
                 prompt=prompt_stem,
-                responses=class_list
+                responses=class_list,
+                batch_size=batch_size
             )
             prediction_idx = np.argmax(probability_outputs.cpu())
         elif 'DCPMI' in self.probability_mode:
             if self.conditional_lls is None:
+                llm_response_stem = test_sample_prompt[-1] if test_sample_prompt[-1] is not None else ""
+                if test_sample_prompt[0] == "":
+                    response_stem = llm_response_stem
+                else:
+                    response_stem = self._llama_build_message(
+                        test_sample_prompt=[test_sample_prompt[0], llm_response_stem], # Instructions + response_stem
+                        test_role_list=[test_role_list[0], test_role_list[-1]],
+                    )
+                
                 self._precompute_conditional(
-                    response_stem=test_sample_prompt[-1],
+                    response_stem=response_stem,  # stem is the start to LLM response (+instructions if applicable)
                     class_list=class_list
                 )
 
-            if self.probability_mode == 'DCPMI-mean':
-                hypothesis_lls = self.model.compute_avg_log_likelihood(
-                    prompt=prompt_stem,
-                    responses=class_list
-                )
+            # Returns 1 number for each category name
+            hypothesis_lls = self.model.compute_avg_log_likelihood(
+                prompt=prompt_stem,
+                responses=class_list,
+                batch_size=batch_size
+            )
 
-                probability_outputs = hypothesis_lls - self.conditional_lls
-                prediction_idx = np.argmax(probability_outputs.cpu())
-            elif self.probability_mode == 'DCPMI': # Conditionals will be list of tensors -- compute log diff for each response position then take mean
-                masked_hypothesis_lls = self.model.compute_response_log_likelihood(
-                    prompt=prompt_stem,
-                    responses=class_list
-                )
-                hypothesis_lls = []
-                
-                for masked_hypothesis_ll in masked_hypothesis_lls:
-                    nonzero_idxs = torch.nonzero(masked_hypothesis_ll).squeeze(dim=-1)
-                    response_hypothesis_ll = masked_hypothesis_ll[nonzero_idxs]
-                    hypothesis_lls.append(torch.tensor(response_hypothesis_ll))
-
-                probability_outputs = []
-
-                # Divide hypothesis log-likelihoods by domain conditioned log likelihoods & take average
-                for hypothesis_ll, conditional_ll in zip(hypothesis_lls, self.conditional_lls):
-                    probability_outputs.append(torch.mean(hypothesis_ll - conditional_ll))
-                probability_outputs = torch.tensor(probability_outputs).cpu().numpy()
-                # Get prediction by taking argmax
-                prediction_idx = np.argmax(probability_outputs)
+            probability_outputs = hypothesis_lls - self.conditional_lls
+            prediction_idx = np.argmax(probability_outputs.cpu())
         else:
-            raise ValueError("Probability mode mode '{}' not supported".format(self.probability_mode))
+            raise ValueError("Probability mode '{}' not supported".format(self.probability_mode))
         
         prediction = class_list[prediction_idx]
 
@@ -709,15 +713,34 @@ class Prompter():
                     test_sample_prompt=test_sample_prompt,
                     test_role_list=test_role_list)
                 probability_outputs = None
-            elif self.query_mode == 'probability':
+            elif self.query_mode == 'probability': 
                 class_list = list(sorted(label_dictionary.values()))
-                prediction, probability_outputs = self._llama_probability_query(
-                    step_idx=step_idx,
-                    test_sample_prompt=test_sample_prompt,
-                    test_role_list=test_role_list,
-                    class_list=class_list,
-                    # normalize=self.normalize
-                )
+                # Determine batch size by number of examples in prompt
+                if self.k * len(class_list) > 30:
+                    batch_size = 2
+                else:
+                    batch_size = 16
+                success = False
+                # Reduce batch size in half if out of memory error until batch size is too small
+                while not success:
+                    try: 
+                        prediction, probability_outputs = self._llama_probability_query(
+                            step_idx=step_idx,
+                            test_sample_prompt=test_sample_prompt,
+                            test_role_list=test_role_list,
+                            class_list=class_list,
+                            batch_size=batch_size,
+                            # normalize=self.normalize
+                        )
+                        success = True
+                    except Exception as e:
+                        if batch_size > 1 and 'OutOfMemoryError' in str(e):
+                            batch_size /= 2
+                            informal_log("Ran out of memory, reducing batch_size to 1 and trying again", self.log_path)
+                        else:
+                            informal_log(e, self.log_path)
+                            raise Exception(e)
+                            break
             else:
                 raise ValueError("Query mode {} not supported".format(self.query_mode))
 
@@ -847,8 +870,8 @@ class Prompter():
             except Exception as e:
                 # Prompt filtering error
                 if 'filter' in str(e) and 'modify' in str(e):
-                    print("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
-                        sample_idx, test_sample_prompt)
+                    informal_log("Encountered prompt filtering error with test sample {} with prompt '{}'.".format(
+                        sample_idx, test_sample_prompt), self.log_path
                     )
 
                     # outputs_dictionary = None
