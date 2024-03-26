@@ -10,7 +10,8 @@
 #SBATCH -t 72:00:00           # time requested in hour:minute:second
 #SBATCH --mail-user=allisonchen@princeton.edu
 #SBATCH --mail-type=ALL
-#SBATCH --array=1
+#SBATCH --array=2%1
+#SBATCH -w node402
 
 python run_few_shot.py \
 --mode prompt \
@@ -22,12 +23,12 @@ python run_few_shot.py \
 --experiment_id "" \
 --n_test 50 \
 --class_name_column category${SLURM_ARRAY_TASK_ID} \
---random_sample_k_seed 0 \
 --shuffle_class_list_seed 0 \
---shuffle_train_seed 0 \
 --shuffle_test_seed 0 \
 --mask_label_in_description \
 --mask_string [OMIT] \
---query_mode perplexity \
---fake_label_mode spaces \
+--query_mode probability \
+--probability_mode DCPMI \
 --prompt_response \
+--fake_label_mode spaces \
+--debug \

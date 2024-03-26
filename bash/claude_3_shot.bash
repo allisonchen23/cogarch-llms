@@ -22,12 +22,11 @@ python run_few_shot.py \
 --model claude-3-sonnet-20240229 \
 --experiment_id imagenet_captions/clean_filter_lang/hierarchy \
 --n_test 100 \
+--n_test_batch 32 \
 --class_name_column category${SLURM_ARRAY_TASK_ID} \
 --random_sample_k_seed 0 \
 --shuffle_train_seed 0 \
 --shuffle_test_seed 0 \
 --mask_label_in_description \
 --mask_string [OMIT] \
---sleep_buffer 10 \
-
 
