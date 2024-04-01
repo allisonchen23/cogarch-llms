@@ -313,7 +313,10 @@ class PromptEngineer():
                                      class_name_column,
                                      text_column,
                                      label_dictionary,
-                                     prompt_response=False):
+                                     description_template,
+                                     response_template,
+                                    #  prompt_response=False
+                                     ):
         '''
         Create conversation for training examples
 
@@ -330,11 +333,11 @@ class PromptEngineer():
             if self.use_images:
                 raise ValueError("Images not yet supported with LLaMA family")
             else:
-                description_template = "What is the category label for this description: '{}'?"
-                if prompt_response:
-                    response_template = "The most likely category label is {}"
-                else:
-                    response_template = None
+                # description_template = "What is the category label for this description: '{}'?"
+                # if prompt_response:
+                #     response_template = "The most likely category label is {}"
+                # else:
+                #     response_template = None
                 strings, roles = self._make_text_train_samples(
                     train_samples_df=train_samples_df,
                     class_name_column=class_name_column,
@@ -356,7 +359,8 @@ class PromptEngineer():
                                query_mode,
                                description_template,
                                response_template,
-                               prompt_response=False):
+                            #    prompt_response=False
+                               ):
                             #    class_list=None):
         '''
 
@@ -390,12 +394,12 @@ class PromptEngineer():
                             response_template.replace('{}', '') if type(response_template) == str else ""
                         ]
                     else:  # prompt
-                        test_prompt = train_strings + [
-                            # "What is the category of '{}'?".format(test_sample[text_column]),
-                            "What is the category label for this description: '{}'?".format(test_sample[text_column]), # Row 9 prompt
-                            # "The most probable category is" if prompt_response else None
-                            "The most likely category label is " if prompt_response else None # Row 9 prompt
-                            ]
+                        # test_prompt = train_strings + [
+                        #     # "What is the category of '{}'?".format(test_sample[text_column]),
+                        #     "What is the category label for this description: '{}'?".format(test_sample[text_column]), # Row 9 prompt
+                        #     # "The most probable category is" if prompt_response else None
+                        #     "The most likely category label is " if prompt_response else None # Row 9 prompt
+                        #     ]
                         test_prompt = train_strings + [
                             description_template.format(test_sample[text_column]),
                             response_template.replace('{}', '') if type(response_template) == str else None
@@ -604,12 +608,21 @@ class PromptEngineer():
             )
             strings = [instructions_text]
             roles = ['system']
+
+            # Description and response templates
+            description_template = "What is the category label for this description: '{}'?"
+            if prompt_response:
+                response_template = "The most likely category label is {}"
+            else:
+                response_template = None
             if self.k > 0:
                 train_sample_strings, train_sample_roles = self._make_llama_training_samples(
                     train_samples_df=train_samples_df,
                     class_name_column=class_name_column,
                     text_column=text_column,
-                    label_dictionary=label_dictionary
+                    label_dictionary=label_dictionary,
+                    description_template=description_template,
+                    response_template=response_template
                 )
                 strings += train_sample_strings
                 roles += train_sample_roles
@@ -621,7 +634,9 @@ class PromptEngineer():
                 n_training=n_training,
                 test_samples_df=test_samples_df,
                 text_column=text_column,
-                prompt_response=prompt_response,
+                # prompt_response=prompt_response,
+                description_template=description_template,
+                response_template=response_template,
                 query_mode=query_mode)
         elif self.model_family == 'mistral':
             instructions_text = self._make_mistral_instructions_text(
@@ -636,6 +651,7 @@ class PromptEngineer():
             )
             strings = [instructions_text]
             roles = ['system']
+            raise ValueError("Didn't updated code beyond here. STOP")
             if self.k > 0:
                 train_sample_strings, train_sample_roles = self._make_llama_training_samples(
                     train_samples_df=train_samples_df,
