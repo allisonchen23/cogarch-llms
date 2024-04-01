@@ -5,6 +5,7 @@ import os, sys
 import pandas as pd
 import re
 from textblob import Word
+import torch
 
 
 sys.path.insert(0, 'src')
@@ -505,3 +506,14 @@ def get_image_paths(file_names,
                     data_dir='data/ILSVRC2012/train'):
     assert type(file_names) == list
     return [get_image_path(f, data_dir=data_dir) for f in file_names]
+
+def save_to_cpu(path, key='DCPMI'):
+    if not torch.cuda.is_available():
+        raise ValueError("Must run on device with GPU")
+    
+    data = read_file(path)
+    for item in data.values():
+        item[key] = item[key].cpu()
+
+    write_file(data, path, overwrite=True)
+    return data

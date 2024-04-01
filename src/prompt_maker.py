@@ -273,33 +273,30 @@ class PromptEngineer():
                                       do_mask_label_in_description,
                                       query_mode,
                                       prompt_response=False):
-        if self.k == 0:
-            if self.use_images:
-                instructions = 'You will be shown images from one of the following {} categories: {}. '.format(
-                    n_classes, class_list)
-                if self.n_test_batch is not None:
-                    instructions += "When given new images, respond with only the most probable class label for each image exactly as it appeared in the list above. Each image will be numbered and your response should be formatted by the image's number, followed by a colon and space, then your response. Answer in order of the images provided and separate responses by a new line. Do not include additional text. "
-                else:
-                    instructions += "When given an image, respond with only ONE word: the most probable category label exactly as it appeared in the list above. Do not include additional text. "
+        # if self.k == 0:
+        if self.use_images:
+            raise ValueError("Images with LLaMA not yet supported")
+            # instructions = 'You will be shown images from one of the following {} categories: {}. '.format(
+            #     n_classes, class_list)
+            # if self.n_test_batch is not None:
+            #     instructions += "When given new images, respond with only the most probable class label for each image exactly as it appeared in the list above. Each image will be numbered and your response should be formatted by the image's number, followed by a colon and space, then your response. Answer in order of the images provided and separate responses by a new line. Do not include additional text. "
+            # else:
+            #     instructions += "When given an image, respond with only ONE word: the most probable category label exactly as it appeared in the list above. Do not include additional text. "
+        else:
+            instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
+                n_classes, class_list)
+            if do_mask_label_in_description:
+                instructions += "Instances of the true category name in the description will be replaced with '[OMIT]'. "
+            if self.n_test_batch is not None:
+                instructions += "When given new descriptions, respond with only the most probable category label for each description exactly as it appeared in the list above. Each description will be numbered and your response should be formatted by the description's number, followed by a colon and space, then your response. Answer in order of the descriptions provided and separate responses by a new line. Do not include additional text. "
             else:
-                # if query_mode == 'probability':
-                #     instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
-                #         n_classes, class_list)
-                # else:
-                instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
-                    n_classes, class_list)
-                if do_mask_label_in_description:
-                    instructions += "Instances of the true class name in the description will be replaced with '[OMIT]'. "
-                if self.n_test_batch is not None:
-                    instructions += "When given new descriptions, respond with only the most probable class label for each description exactly as it appeared in the list above. Each description will be numbered and your response should be formatted by the description's number, followed by a colon and space, then your response. Answer in order of the descriptions provided and separate responses by a new line. Do not include additional text. "
-                else:
-                    instructions += "When given a description, respond with the most probable category label exactly as it appeared in the list above. "
-                    if not prompt_response: 
-                        instructions += "Do not include additional text. "
-            
-            # instructions += "If you are unsure, output the word 'None'."
-        elif self.k > 0:
-            raise ValueError("K>0 shot prompting not yet supported for LLaMA")
+                instructions += "When given a description, respond with the most probable category label exactly as it appeared in the list above. "
+                if not prompt_response: 
+                    instructions += "Do not include additional text. "
+        
+        # instructions += "If you are unsure, output the word 'None'."
+        # elif self.k > 0:
+        #     raise ValueError("K>0 shot prompting not yet supported for LLaMA")
             # Assert same number of samples per class
             # for class_name in label_dictionary.keys():
             #     n_rows = len(train_samples_df[train_samples_df[class_name_column] == class_name])
@@ -359,9 +356,8 @@ class PromptEngineer():
         return strings, roles
     
     def _make_llama_test_prompts(self,
-                                 train_conv,
-                            #    train_strings,
-                            #    train_roles,
+                               train_strings,
+                               train_roles,
                                n_training,
                                test_samples_df,
                                text_column,
@@ -369,7 +365,6 @@ class PromptEngineer():
                                prompt_response=False):
                             #    class_list=None):
         '''
-        As of 2/26/2024 This is a copy of self._make_gpt_test_prompts
 
         Returns:
             test_prompts : list[list[str]]
@@ -394,7 +389,7 @@ class PromptEngineer():
                     if query_mode == 'probability':
                         test_prompt = train_strings + [
                             "What is the category label for this description: '{}'?".format(test_sample[text_column]), 
-                            "The category label for this description is " if prompt_response else "" 
+                            "The most likely category label is " if prompt_response else "" 
                         ]
                     else:
                         test_prompt = train_strings + [
@@ -514,14 +509,15 @@ class PromptEngineer():
             )
             strings = [instructions_text]
             roles = ['system']
-            train_sample_strings, train_sample_roles = self._make_llama_training_samples(
-                train_samples_df=train_samples_df,
-                class_name_column=class_name_column,
-                text_column=text_column,
-                label_dictionary=label_dictionary
-            )
-            strings += train_sample_strings
-            roles += train_sample_roles
+            if self.k > 0:
+                train_sample_strings, train_sample_roles = self._make_llama_training_samples(
+                    train_samples_df=train_samples_df,
+                    class_name_column=class_name_column,
+                    text_column=text_column,
+                    label_dictionary=label_dictionary
+                )
+                strings += train_sample_strings
+                roles += train_sample_roles
             # train_prompt = instructions_text + train_sample_string
 
             test_prompts, test_roless, test_sample_idxss = self._make_llama_test_prompts(

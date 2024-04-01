@@ -795,6 +795,7 @@ def k_shot_prompting(model_name,
     # Set up prompter
     model_prompter = Prompter(
         model_name=model_name,
+        k=k,
         n_test=n_test,
         n_test_batch=n_test_batch,
         class_name_column=class_name_column,
@@ -886,18 +887,22 @@ def k_shot_prompting(model_name,
                 )
             elif family_name == 'llama':
                 # test_role_list = test_roles[step_idx]
-                sample_omit_idxs = model_prompter.llama_prompt_single_sample(
-                    step_idx=step_idx,
-                    sample_idx=sample_idx,
-                    test_sample_prompt=test_sample_prompt,
-                    test_role_list=test_role_list,
-                    test_description=test_description,
-                    true_test_label=true_test_label,
-                    label_dictionary=label_dictionary,
-                    class_subset=class_subset
-                )
+                try:
+                    sample_omit_idxs = model_prompter.llama_prompt_single_sample(
+                        step_idx=step_idx,
+                        sample_idx=sample_idx,
+                        test_sample_prompt=test_sample_prompt,
+                        test_role_list=test_role_list,
+                        test_description=test_description,
+                        true_test_label=true_test_label,
+                        label_dictionary=label_dictionary,
+                        class_subset=class_subset
+                    )
+                except Exception as e:
+                    informal_log(e, log_path)
+                    raise Exception(e)
             else:
-                raise ValueError("Unbatched prompting for model family {} not yet supported".format(family_name))
+                raise ValueError("batched prompting for model family {} not yet supported".format(family_name))
             
         else:  # batched
             # Check if the full batch is already tested

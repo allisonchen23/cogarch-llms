@@ -16,6 +16,7 @@ from utils import perplexity
 class Prompter():
     def __init__(self,
                  model_name,
+                 k,
                  n_test,
                  n_test_batch,
                  class_name_column,
@@ -33,6 +34,7 @@ class Prompter():
                  log_frequency):
         self.model_name = model_name
         self.family_name = FAMILY_MAP[model_name]
+        self.k = k
         self.n_test = n_test
         self.class_name_column = class_name_column
         self.class_subset = class_subset
@@ -106,13 +108,14 @@ class Prompter():
                 self.model, self.tokenizer = load_model(
                     model_path=self.model_name,
                     device=self.device,
-                    num_gpus=n_gpu
+                    num_gpus=n_gpu,
+                    max_gpu_memory="48GiB"
                 )
                 # self.tokenizer = AutoTokenizer.from_pretrained(self.model_name, padding_side='left')
                 # self.model = AutoModelForCausalLM.from_pretrained(self.model_name).to(self.device)
                 # Default values are 1.0 to avoid warnings about setting do_sample and temperature
-                # self.model.generation_config.temperature = 1.0
-                # self.model.generation_config.top_p = 1.0
+                self.model.generation_config.temperature = 0.0
+                self.model.generation_config.top_p = 1.0
             else:
                 self.model = perplexity.ProbabilityPredictor()
                 self.model.load(
@@ -174,7 +177,7 @@ class Prompter():
             'prediction': prediction
         }
         if probability_outputs is not None:
-            self.outputs_dictionary[(sample_idx, test_description)][self.probability_mode] = probability_outputs
+            self.outputs_dictionary[(sample_idx, test_description)][self.probability_mode] = probability_outputs.cpu()
 
     '''
     GPT prompters
@@ -560,16 +563,18 @@ class Prompter():
         inputs = self.tokenizer(message, return_tensors='pt', padding=True)
         inputs = inputs.to(self.device)
 
-        
+        n_tokens = inputs['input_ids'].shape[-1]
+        informal_log("Token length: {}".format(n_tokens), self.log_path)
+        self.prompt_sizes.append(n_tokens)
 
-        self.prompt_sizes.append(inputs['input_ids'].shape[-1])
-
+    
         output_ids = self.model.generate(
             **inputs,
             do_sample=False,
             # temperature=False,
             # top_p=False,
         )
+
 
         prediction = self.tokenizer.decode(
             output_ids[0][len(inputs['input_ids'][0]):],
@@ -582,21 +587,19 @@ class Prompter():
                                 step_idx,
                                 test_sample_prompt,
                                 test_role_list,
-                                class_list):
+                                class_list,
+                                batch_size):
                                 # normalize):
         '''
         Utilize probability to obtain the prediction
         '''
 
         prompt_stem = self._llama_build_message( 
-            # step_idx=step_idx,
             test_sample_prompt=test_sample_prompt,
             test_role_list=test_role_list)
         if step_idx == 0:
             sample_message_save_path = os.path.join(self.save_dir, 'sample_test_payload.json')
             write_file(prompt_stem, sample_message_save_path)
-
-        
 
         # Compute perplexities
         if self.probability_mode == 'perplexity': 
@@ -608,7 +611,8 @@ class Prompter():
                 
             result = self.model.compute_perplexity(
                 add_start_token=False,
-                predictions=prompts
+                predictions=prompts,
+                batch_size=batch_size
             )
 
             probability_outputs = np.array(result['perplexities'])
@@ -617,7 +621,8 @@ class Prompter():
         elif self.probability_mode == 'avg_log_likelihood':
             probability_outputs = self.model.compute_avg_log_likelihood(
                 prompt=prompt_stem,
-                responses=class_list
+                responses=class_list,
+                batch_size=batch_size
             )
             prediction_idx = np.argmax(probability_outputs.cpu())
         elif 'DCPMI' in self.probability_mode:
@@ -641,7 +646,8 @@ class Prompter():
             # Returns 1 number for each category name
             hypothesis_lls = self.model.compute_avg_log_likelihood(
                 prompt=prompt_stem,
-                responses=class_list
+                responses=class_list,
+                batch_size=batch_size
             )
 
             probability_outputs = hypothesis_lls - self.conditional_lls
@@ -725,15 +731,34 @@ class Prompter():
                     test_sample_prompt=test_sample_prompt,
                     test_role_list=test_role_list)
                 probability_outputs = None
-            elif self.query_mode == 'probability':
+            elif self.query_mode == 'probability': 
                 class_list = list(sorted(label_dictionary.values()))
-                prediction, probability_outputs = self._llama_probability_query(
-                    step_idx=step_idx,
-                    test_sample_prompt=test_sample_prompt,
-                    test_role_list=test_role_list,
-                    class_list=class_list,
-                    # normalize=self.normalize
-                )
+                # Determine batch size by number of examples in prompt
+                if self.k * len(class_list) > 30:
+                    batch_size = 2
+                else:
+                    batch_size = 16
+                success = False
+                # Reduce batch size in half if out of memory error until batch size is too small
+                while not success:
+                    try: 
+                        prediction, probability_outputs = self._llama_probability_query(
+                            step_idx=step_idx,
+                            test_sample_prompt=test_sample_prompt,
+                            test_role_list=test_role_list,
+                            class_list=class_list,
+                            batch_size=batch_size,
+                            # normalize=self.normalize
+                        )
+                        success = True
+                    except Exception as e:
+                        if batch_size > 1 and 'OutOfMemoryError' in str(e):
+                            batch_size /= 2
+                            informal_log("Ran out of memory, reducing batch_size to 1 and trying again", self.log_path)
+                        else:
+                            informal_log(e, self.log_path)
+                            raise Exception(e)
+                            break
             else:
                 raise ValueError("Query mode {} not supported".format(self.query_mode))
 

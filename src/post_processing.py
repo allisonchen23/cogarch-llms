@@ -37,7 +37,9 @@ def _string_to_probability_array(string, n_classes):
 
 def _make_output_df(outputs_path,
                     save_path=None):
+
     outputs = read_file(outputs_path)
+
     df_data = []
     for (sample_idx, description), metadata in outputs.items():
         metadata['description'] = description
@@ -119,12 +121,19 @@ def patch_dirty_outputs(output_df,
                     to_replace=prediction,
                     value='None'
                 )
+            # If prediction starts with "The category label..", remove it
+            if prediction.startswith("The category label for this description is"):
+                cleaned_prediction = prediction[len("The category label for this description is"):]
+            else:
+                cleaned_prediction = cleaned_prediction
             # Clean prediction by 1) removing whitespace, 2) making lowercase, 3) replacing single quotes and \_
-            cleaned_prediction = prediction.strip()
+            cleaned_prediction = cleaned_prediction.strip()
             # Remove numbers followed by . or )
             cleaned_prediction = re.sub(r'\d+\.\s+|\d+\)\s+', '', cleaned_prediction)
             cleaned_prediction = cleaned_prediction.lower()
             cleaned_prediction = cleaned_prediction.replace("'", "")
+            cleaned_prediction = cleaned_prediction.replace("'", "")
+            cleaned_prediction = cleaned_prediction.replace("\"", "")
             cleaned_prediction = cleaned_prediction.replace("\_", "_")
 
             if cleaned_prediction in class_set:
@@ -589,11 +598,11 @@ def process(pickle_outputs_path,
 
 if __name__ == "__main__":
     data_dir = None 
-    n_analyze = None
+    n_analyze = 100
     drop_content_filtered = False
 
     pickle_outputs_paths = [
-        'saved_val/0_shot/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_spaces/mask_label_[OMIT]/llama/lmsys-vicuna-13b-v1.5/query_prompt/sample_k_seed_None/shuffle_train_seed_None/shuffle_train_labels_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40/llama_outputs.pickle'
+        'saved_val/3_shot/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/9_classes/class_col_category1/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/llama/lmsys-vicuna-13b-v1.5/query_probability_DCPMI/sample_k_seed_0/shuffle_train_seed_0/shuffle_train_labels_seed_None/shuffle_class_list_0/shuffle_tags_None/shuffle_test_seed_0/50_10_40/llama_outputs.pickle'
     ]
     
 

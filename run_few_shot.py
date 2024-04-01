@@ -159,6 +159,9 @@ if __name__ == "__main__":
         args.mask_label_in_description = False
         args.mask_string = None
         args.shuffle_tags_seed = None
+
+    if args.probability_mode == 'dcpmi':
+        args.probability_mode = "DCPMI"
     
     if args.mode == 'split_data':
         get_data_split(
