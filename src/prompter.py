@@ -6,7 +6,7 @@ import torch
 import numpy as np
 from transformers import AutoTokenizer, AutoConfig, AutoModelForCausalLM
 # sys.path.insert(0, 'src')
-from constants import FAMILY_MAP, TOKEN_LIMITS
+from constants import FAMILY_MAP, CONTEXT_WINDOW_SIZE
 from utils import gpt_utils, claude_utils
 from utils.model_utils import prepare_device
 from utils.utils import write_file, informal_log
@@ -122,6 +122,12 @@ class Prompter():
                     model_id=self.model_name,
                     device=self.device,
                 )
+        elif self.family_name == 'mistral':
+            self.model = AutoModelForCausalLM.from_pretrained(
+                self.model_name,
+                device_map='auto'
+            )
+            self.tokenizer = AutoTokenizer.from_pretrained(self.model_name)
         else:
             raise ValueError("Model family {} not supported in Prompter.get_model()".format(self.model_name))
             
@@ -511,7 +517,7 @@ class Prompter():
         return omit_idxs
     
     '''
-    LLaVA/LLaMA prompters
+    LLaVA/LLaMA & Mistral prompters
     '''
 
     def _llama_build_message(self, 
@@ -542,6 +548,54 @@ class Prompter():
         #     write_file(message_string, sample_message_save_path)
         return message_string
     
+    def _mistral_build_message(self,
+                               test_sample_prompt,
+                               test_role_list):
+        '''
+        Given tokenizer, strings and roles, generate correct prompting format
+
+        Returns:
+            message_string : str
+        '''
+        messages = []
+        
+        # No system message support (despite https://github.com/chujiezheng/chat_templates/blob/main/README.md)
+        if test_role_list[0] == 'system':
+            system_message = test_sample_prompt[0].strip() + '\n\n'
+            test_role_list = test_role_list[1:]
+            test_sample_prompt = test_sample_prompt[1:]
+        else:
+            system_message = ''
+        
+        # Remove None from last message and use "generation_prompt" instead
+        
+        if test_sample_prompt[-1] == None:
+            test_sample_prompt = test_sample_prompt[:-1]
+            test_role_list = test_role_list[:-1]
+            add_generation_prompt = True
+        else:
+            add_generation_prompt = False
+        for idx, (role, content) in enumerate(zip(test_role_list, test_sample_prompt)):
+            if idx == 0:
+                messages.append({
+                    'role': role,
+                    'content': system_message + content
+                })
+            else:
+                messages.append({
+                    'role': role,
+                    'content': content
+                })
+            
+
+        message_string = self.tokenizer.apply_chat_template(
+            messages,
+            tokenize=False,
+            add_generation_prompt=add_generation_prompt,
+        )
+
+        return message_string
+    
     def _llama_prompt_query(self,
                             step_idx,
                             test_sample_prompt,
@@ -552,15 +606,21 @@ class Prompter():
         Returns:
             prediction : str
         '''
-        message = self._llama_build_message( 
-            # step_idx=step_idx,
-            test_sample_prompt=test_sample_prompt,
-            test_role_list=test_role_list)
+        if self.family_name == 'llama':
+            message = self._llama_build_message( 
+                # step_idx=step_idx,
+                test_sample_prompt=test_sample_prompt,
+                test_role_list=test_role_list)
+        elif self.family_name == 'mistral':
+            message = self._mistral_build_message(
+                test_sample_prompt=test_sample_prompt,
+                test_role_list=test_role_list)
+            
         if step_idx == 0:
             sample_message_save_path = os.path.join(self.save_dir, 'sample_test_payload.json')
             write_file(message, sample_message_save_path)
 
-        inputs = self.tokenizer(message, return_tensors='pt', padding=True)
+        inputs = self.tokenizer(message, return_tensors='pt', padding=False)
         inputs = inputs.to(self.device)
         input_tokens = inputs['input_ids']
         n_tokens = input_tokens.shape[-1]
@@ -568,7 +628,7 @@ class Prompter():
         # Check that the token length is under the limit
         if not llama_utils.under_token_limit(n_tokens, self.model_name):
             raise ValueError("Input length {} exceeds {} token limit ({})".format(
-                n_tokens, self.model_name, TOKEN_LIMITS[self.model_name]
+                n_tokens, self.model_name, CONTEXT_WINDOW_SIZE[self.model_name]
             ))
         informal_log("Token length: {}".format(n_tokens), self.log_path)
         
@@ -578,6 +638,7 @@ class Prompter():
         output_ids = self.model.generate(
             **inputs,
             do_sample=False,
+            max_new_tokens=250
             # temperature=False,
             # top_p=False,
         )

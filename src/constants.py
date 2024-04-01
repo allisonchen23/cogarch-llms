@@ -13,24 +13,28 @@ TOKEN_LIMITS = {
     # 'gpt-35-16k-allison': 240000,
     'gpt-4-vision-preview': 10000,
     'gpt-4-1106-preview': 80000,
+    'claude-3-opus-20240229': 25000,
+    'claude-3-sonnet-20240229': 25000,
+    'claude-2.1': 25000,
+    # Non API models
     'lmsys/vicuna-7b-v1.5': None,
     'lmsys/vicuna-13b-v1.5': None,
     'lmsys/vicuna-13b-v1.5-16k': None,
-    'claude-3-opus-20240229': 25000,
-    'claude-3-sonnet-20240229': 25000,
-    'claude-2.1': 25000
+    'mistralai/Mistral-7B-Instruct-v0.2': None,
 }
 
+# (Input, Output) in $
 TOKEN_COSTS = {
     'claude-3-opus-20240229': (15, 75),
     'claude-3-sonnet-20240229': (3, 15),
     'claude-2.1': (8, 24)
 }
 
-TOKEN_LIMITS = {
+CONTEXT_WINDOW_SIZE = {
     'lmsys/vicuna-7b-v1.5': 4096,
     'lmsys/vicuna-13b-v1.5': 4096,
     'lmsys/vicuna-13b-v1.5-16k': 16000,
+    'mistralai/Mistral-7B-Instruct-v0.2': 32000,
 }
 
 FAMILY_MAP = {
@@ -45,5 +49,6 @@ FAMILY_MAP = {
     'liuhaotian/llava-1.5-7b': 'llama', # According to https://github.com/haotian-liu/LLaVA/blob/main/docs/MODEL_ZOO.md, base is Vicuna-1.5
     'claude-3-opus-20240229': 'claude',
     'claude-3-sonnet-20240229': 'claude',
-    'claude-2.1': 'claude'
+    'claude-2.1': 'claude',
+    'mistralai/Mistral-7B-Instruct-v0.2': 'mistral'   
 }

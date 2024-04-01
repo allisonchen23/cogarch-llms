@@ -821,7 +821,7 @@ def k_shot_prompting(model_name,
         )
     elif family_name == 'claude':
         model_prompter.claude_authenticate()
-    elif family_name == 'llama':
+    elif family_name == 'llama' or family_name == 'mistral':
         model_prompter.get_model()
         # if probability_mode == 'DMPCI':
         #     test_sample_prompt = sample_prompts[0]
@@ -885,7 +885,7 @@ def k_shot_prompting(model_name,
                     temperature=temperature,
                     sleep_buffer=sleep_buffer
                 )
-            elif family_name == 'llama':
+            elif family_name == 'llama' or family_name == 'mistral':
                 # test_role_list = test_roles[step_idx]
                 try:
                     sample_omit_idxs = model_prompter.llama_prompt_single_sample(
