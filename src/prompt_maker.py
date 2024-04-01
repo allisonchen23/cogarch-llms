@@ -495,7 +495,7 @@ class PromptEngineer():
                 test_samples_df=test_samples_df,
                 text_column=text_column
             )
-        elif self.model_family == 'llama':
+        elif self.model_family == 'llama' or self.model_family == 'mistral':
 
             instructions_text = self._make_llama_instructions_text(
                 n_classes=n_classes,

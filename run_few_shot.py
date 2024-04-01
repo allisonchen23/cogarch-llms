@@ -162,6 +162,8 @@ if __name__ == "__main__":
 
     if args.probability_mode == 'dcpmi':
         args.probability_mode = "DCPMI"
+    if args.query_mode == 'prompt':
+        args.probability_mode = None
     
     if args.mode == 'split_data':
         get_data_split(

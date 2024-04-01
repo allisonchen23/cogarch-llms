@@ -25,7 +25,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 from tqdm import tqdm
 
 sys.path.insert(0, 'src')
-from constants import TOKEN_LIMITS
+from constants import CONTEXT_WINDOW_SIZE
 
 # import evaluate
 # from evaluate import logging
@@ -102,8 +102,8 @@ def under_token_limit(n_tokens, model_name):
     Returns:
         bool
     '''
-    assert model_name in TOKEN_LIMITS
-    return n_tokens <= TOKEN_LIMITS[model_name]
+    assert model_name in CONTEXT_WINDOW_SIZE
+    return n_tokens <= CONTEXT_WINDOW_SIZE[model_name]
 
 
 # @evaluate.utils.file_utils.add_start_docstrings(_DESCRIPTION, _KWARGS_DESCRIPTION)
@@ -202,7 +202,7 @@ class ProbabilityPredictor():
 
         if not under_token_limit(n_tokens, self.model_id):
             raise ValueError("Input length {} exceeds {} token limit ({})".format(
-                n_tokens, self.model_id, TOKEN_LIMITS[self.model_id]
+                n_tokens, self.model_id, CONTEXT_WINDOW_SIZE[self.model_id]
             ))
         # check that each input is long enough:
         if add_start_token:
@@ -331,7 +331,7 @@ class ProbabilityPredictor():
         # Check that we do not exceed token limit
         if not under_token_limit(n_tokens, self.model_id):
             raise ValueError("Input length {} exceeds {} token limit ({})".format(
-                n_tokens, self.model_id, TOKEN_LIMITS[self.model_id]
+                n_tokens, self.model_id, CONTEXT_WINDOW_SIZE[self.model_id]
             ))
         
         if add_start_token:
