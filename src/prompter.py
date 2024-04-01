@@ -562,8 +562,8 @@ class Prompter():
 
         inputs = self.tokenizer(message, return_tensors='pt', padding=True)
         inputs = inputs.to(self.device)
-        input_tokens = input_tokens['input_ids']
-        n_tokens = inputs['input_ids'].shape[-1]
+        input_tokens = inputs['input_ids']
+        n_tokens = input_tokens.shape[-1]
 
         # Check that the token length is under the limit
         if not llama_utils.under_token_limit(n_tokens, self.model_name):
