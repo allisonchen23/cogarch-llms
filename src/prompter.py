@@ -6,11 +6,11 @@ import torch
 import numpy as np
 from transformers import AutoTokenizer, AutoConfig, AutoModelForCausalLM
 # sys.path.insert(0, 'src')
-from constants import FAMILY_MAP
+from constants import FAMILY_MAP, TOKEN_LIMITS
 from utils import gpt_utils, claude_utils
 from utils.model_utils import prepare_device
 from utils.utils import write_file, informal_log
-from utils import perplexity
+from utils import llama_utils
 
 
 class Prompter():
@@ -117,7 +117,7 @@ class Prompter():
                 self.model.generation_config.temperature = 0.0
                 self.model.generation_config.top_p = 1.0
             else:
-                self.model = perplexity.ProbabilityPredictor()
+                self.model = llama_utils.ProbabilityPredictor()
                 self.model.load(
                     model_id=self.model_name,
                     device=self.device,
@@ -562,9 +562,16 @@ class Prompter():
 
         inputs = self.tokenizer(message, return_tensors='pt', padding=True)
         inputs = inputs.to(self.device)
-
+        input_tokens = input_tokens['input_ids']
         n_tokens = inputs['input_ids'].shape[-1]
+
+        # Check that the token length is under the limit
+        if not llama_utils.under_token_limit(n_tokens, self.model_name):
+            raise ValueError("Input length {} exceeds {} token limit ({})".format(
+                n_tokens, self.model_name, TOKEN_LIMITS[self.model_name]
+            ))
         informal_log("Token length: {}".format(n_tokens), self.log_path)
+        
         self.prompt_sizes.append(n_tokens)
 
     
@@ -589,7 +596,6 @@ class Prompter():
                                 test_role_list,
                                 class_list,
                                 batch_size):
-                                # normalize):
         '''
         Utilize probability to obtain the prediction
         '''
@@ -641,8 +647,6 @@ class Prompter():
                     class_list=class_list
                 )
 
-            # if self.probability_mode == 'DCPMI-mean':
-
             # Returns 1 number for each category name
             hypothesis_lls = self.model.compute_avg_log_likelihood(
                 prompt=prompt_stem,
@@ -652,28 +656,6 @@ class Prompter():
 
             probability_outputs = hypothesis_lls - self.conditional_lls
             prediction_idx = np.argmax(probability_outputs.cpu())
-            # elif self.probability_mode == 'DCPMI': 
-            # Conditionals will be list of tensors -- compute log diff for each response position then take mean
-            # masked_hypothesis_lls = self.model.compute_response_log_likelihood(
-            #     prompt=prompt_stem,
-            #     responses=class_list
-            # )
-            # hypothesis_lls = []
-            
-            # # List of tensors of different lengths
-            # for masked_hypothesis_ll in masked_hypothesis_lls:
-            #     nonzero_idxs = torch.nonzero(masked_hypothesis_ll).squeeze(dim=-1)
-            #     response_hypothesis_ll = masked_hypothesis_ll[nonzero_idxs]
-            #     hypothesis_lls.append(torch.tensor(response_hypothesis_ll))
-
-            # probability_outputs = []
-
-            # # Subtract hypothesis log-likelihoods by domain conditioned log likelihoods & take average
-            # for hypothesis_ll, conditional_ll in zip(hypothesis_lls, self.conditional_lls):
-            #     probability_outputs.append(torch.mean(hypothesis_ll - conditional_ll))
-            # probability_outputs = torch.tensor(probability_outputs).cpu().numpy()
-            # # Get prediction by taking argmax
-            # prediction_idx = np.argmax(probability_outputs)
         else:
             raise ValueError("Probability mode '{}' not supported".format(self.probability_mode))
         

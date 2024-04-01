@@ -27,6 +27,12 @@ TOKEN_COSTS = {
     'claude-2.1': (8, 24)
 }
 
+TOKEN_LIMITS = {
+    'lmsys/vicuna-7b-v1.5': 4096,
+    'lmsys/vicuna-13b-v1.5': 4096,
+    'lmsys/vicuna-13b-v1.5-16k': 16000,
+}
+
 FAMILY_MAP = {
     'gpt-4': 'gpt',
     'gpt-4-32k':'gpt',

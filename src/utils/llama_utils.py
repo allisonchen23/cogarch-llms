@@ -16,12 +16,16 @@
 
 """Perplexity Metric."""
 
+import sys
 import datasets
 import numpy as np
 import torch
 from torch.nn import CrossEntropyLoss
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from tqdm import tqdm
+
+sys.path.insert(0, 'src')
+from constants import TOKEN_LIMITS
 
 # import evaluate
 # from evaluate import logging
@@ -87,6 +91,20 @@ from tqdm import tqdm
 #         889.28
 # """
 
+def under_token_limit(n_tokens, model_name):
+    '''
+    Given the inputs tokens, check if the length is less than token limit for specific model
+
+    Arg(s):
+        n_tokens : int
+        model_name : str
+
+    Returns:
+        bool
+    '''
+    assert model_name in TOKEN_LIMITS
+    return n_tokens <= TOKEN_LIMITS[model_name]
+
 
 # @evaluate.utils.file_utils.add_start_docstrings(_DESCRIPTION, _KWARGS_DESCRIPTION)
 # class Perplexity(evaluate.Metric):
@@ -124,6 +142,7 @@ class ProbabilityPredictor():
         self.tokenizer = AutoTokenizer.from_pretrained(model_id)
 
     def load(self, model_id, device=None):
+        self.model_id = model_id
         self._load(model_id, device)
     
     def _compute_perplexity(self, 
@@ -178,8 +197,13 @@ class ProbabilityPredictor():
         ).to(self.device)
 
         encoded_texts = encodings["input_ids"]
+        n_tokens = encoded_texts.shape[-1]
         attn_masks = encodings["attention_mask"]
 
+        if not under_token_limit(n_tokens, self.model_id):
+            raise ValueError("Input length {} exceeds {} token limit ({})".format(
+                n_tokens, self.model_id, TOKEN_LIMITS[self.model_id]
+            ))
         # check that each input is long enough:
         if add_start_token:
             assert torch.all(torch.ge(attn_masks.sum(1), 1)), "Each input text must be at least one token long."
@@ -301,8 +325,15 @@ class ProbabilityPredictor():
         ).to(self.device)
 
         input_tokens = encodings['input_ids']  # N x L_max
+        n_tokens = input_tokens.shape[-1]
         input_attention_mask = encodings['attention_mask']  # N x L_max
 
+        # Check that we do not exceed token limit
+        if not under_token_limit(n_tokens, self.model_id):
+            raise ValueError("Input length {} exceeds {} token limit ({})".format(
+                n_tokens, self.model_id, TOKEN_LIMITS[self.model_id]
+            ))
+        
         if add_start_token:
             # Add input token to prompt for consistency
             bos_tokens_tensor = torch.tensor([[self.tokenizer.bos_token_id]] * prompt_input_tokens.size(dim=0)).to(self.device)
