@@ -346,7 +346,10 @@ def k_shot_prompting(model_name,
     # Assert class_subset in unique_class_names
     if class_subset is not None:
         set_class_subset = set(class_subset)
-        assert set_class_subset.intersection(set(unique_class_names)) == set_class_subset
+        assert set_class_subset.intersection(set(unique_class_names)) == set_class_subset, "intersection: {} subset: {}".format(
+            set_class_subset.intersection(set(unique_class_names)),
+            set_class_subset
+        )
     
     # Get list of bad test and train idxs (e.g. GPT rejects description, masking at some level results in no tags left)
     data_split_dir = get_data_split_dir(
@@ -650,7 +653,14 @@ def k_shot_prompting(model_name,
         write_file(test_df, os.path.join(csv_save_dir, 'test_split.csv'))
     write_file(k_shot_train_df, os.path.join(csv_save_dir, '{}_shot_train_df.csv'.format(k)))
 
-    test_idxs = test_df['index'].to_list()
+    if custom_test_path is None:
+        index_col_name = 'index'
+        # test_idxs = test_df['index'].to_list()
+    else:
+        index_col_name = 'test_split_idx'
+        # test_idxs = test_df['test_split_idx'].to_list()
+        # test_df = test_df.set_index('test_split_idx', drop=False)
+    test_idxs = test_df[index_col_name].to_list()
 
 
     # Shuffle test samples
@@ -660,11 +670,16 @@ def k_shot_prompting(model_name,
         else:
             rng = np.random.RandomState(None)
         rng.shuffle(test_idxs)
-    test_df = test_df.loc[test_idxs]
+        if custom_test_path is None:
+            test_df = test_df.loc[test_idxs]
+        else:
+            test_df = test_df[test_df[index_col_name].isin(test_idxs)]
 
     # Drop omit_test_idxs from test_idxs. Only doing this after shuffling in order to maintain the test sample selection so that N=50 is a subset of N=100
-    test_idxs = list(filter(lambda x: x not in omit_test_idxs, test_idxs))
-    test_df = test_df.drop(omit_test_idxs, axis=0)
+    # Only drop if there are indices to drop
+    if len(set(test_df[index_col_name]).intersection(set(omit_test_idxs))) > 0:
+        test_idxs = list(filter(lambda x: x not in omit_test_idxs, test_idxs))
+        test_df = test_df.drop(omit_test_idxs, axis=0)
 
 
     # Make GPT prompts for testing data
@@ -688,6 +703,7 @@ def k_shot_prompting(model_name,
         text_column=text_column,
         do_mask_label_in_description=do_mask_label_in_description,
         query_mode=query_mode,
+        index_col_name=index_col_name,
         prompt_response=prompt_response
     )
 

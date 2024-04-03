@@ -68,12 +68,15 @@ if __name__ == "__main__":
         help='If set, mask out class name in prompts')
     parser.add_argument('--fake_label_seed', type=int, default=None, 
         help='Seed for selecting fake labels. >=0 sets seed, <0 is no seed (random), None is select in order')
-    parser.add_argument('--prompt_response', action='store_true', help='If set, prompt response for model to fill in')
+    parser.add_argument('--prompt_response', action='store_true', 
+        help='If set, prompt response for model to fill in')
     # Data and prompting parameters
     parser.add_argument('--class_name_column', type=str, default='class_name',
         help="Name of column to pull class names. Default: 'class_name'")
     parser.add_argument('--class_subset_id', type=str, default=None, 
         help='Value of subset ID in the class_subset_dict_path')
+    parser.add_argument('--class_subset_path', type=str, default=None, 
+        help='Path to list of newline delimited classes')
     parser.add_argument('--text_column', type=str, default='description',
         help="Name of column to pull text descriptions. Default: 'description'")
     parser.add_argument('--model_name', type=str, default='gpt-35-allison',
@@ -103,11 +106,14 @@ if __name__ == "__main__":
 
     # Obtain class subset
     if args.class_subset_id is not None:
+        assert args.class_subset_path is None, "Cannot pass in value for class_subset_id and class_subset_path"
         subset_dict_path = os.path.join(os.path.dirname(args.csv_path), 'subset_dict.json')
         if not os.path.exists(subset_dict_path):
             raise ValueError("Subset dictionary not found at {}".format(subset_dict_path))
         subset_dict = utils.read_file(subset_dict_path)
         class_subset = subset_dict[args.class_subset_id][args.class_name_column]
+    elif args.class_subset_path is not None:
+        class_subset = utils.read_file(args.class_subset_path)
     else:
         class_subset = None
     class_name_extraction_fn = None
@@ -148,7 +154,7 @@ if __name__ == "__main__":
 
 
     experiment_id = args.experiment_id
-    if args.debug and args.n_test > 10:
+    if args.debug and (args.n_test is None or args.n_test > 10):
         args.n_test = 10
 
     # Manually correct any non-meaningful parameters
