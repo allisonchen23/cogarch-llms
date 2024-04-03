@@ -226,12 +226,12 @@ def k_shot_prompting(model_name,
                      csv_path,
                      split_percents,
                      use_val,
+                     custom_test_path,
                      class_name_column,
                      class_name_extraction_fn,
                      class_subset,
                      text_column,
                      k,
-                     
                      # minimum tag filtering
                      min_n_tags,
                      subset_n_tags,
@@ -240,8 +240,8 @@ def k_shot_prompting(model_name,
                      random_sample_k_mode,
                      random_sample_k_seed,
                      dataset_id,
-                     gpt_prompt_mode,
-                     gpt_response_type,
+                    #  gpt_prompt_mode,
+                    #  gpt_response_type,
                      prompt_none,
                      # Fake labels and masking strings
                      do_mask_label_in_description,
@@ -303,12 +303,8 @@ def k_shot_prompting(model_name,
             whether to shuffle training prompts or not
         shuffle_test_mode : str or None
             how to shuffle test data ['random', 'seed', None]
-        gpt_prompt_mode : str
-            Choose from 'single_class' or 'multi_class' referring to how many classes consist appear in train part of prompt
         # description_mode : str
         #     'combined' or 'separate'. Whether the descriptions are single captions or combined for a single stimulus
-        gpt_response_type : str
-            Type of response to get if multi_class gpt_prompt_mode. Choose from 'prediction' and 'probability_array'
         model_name : str
             model type
         sleep_buffer : int
@@ -337,16 +333,23 @@ def k_shot_prompting(model_name,
         seed=seed,
         overwrite=False)
     
-    # Validation set
+    # Validation set or custom_test_path
     if use_val:
+        assert custom_test_path is None, "Cannot set use_val=True and pass a custom_test_path"
         test_df = val_df
+    # Overwrite test set
+    elif custom_test_path is not None:
+        test_df = read_file(custom_test_path)
 
     n_classes = len(unique_class_names)
 
     # Assert class_subset in unique_class_names
     if class_subset is not None:
         set_class_subset = set(class_subset)
-        assert set_class_subset.intersection(set(unique_class_names)) == set_class_subset
+        assert set_class_subset.intersection(set(unique_class_names)) == set_class_subset, "intersection: {} subset: {}".format(
+            set_class_subset.intersection(set(unique_class_names)),
+            set_class_subset
+        )
     
     # Get list of bad test and train idxs (e.g. GPT rejects description, masking at some level results in no tags left)
     data_split_dir = get_data_split_dir(
@@ -371,8 +374,6 @@ def k_shot_prompting(model_name,
         omit_train_idxs = set([int(i) for i in omit_train_idxs])
     else:    
         omit_train_idxs = set()
-
-    # Create separate omit_test_idx paths if filtering tags
 
     # Drop elements from train_df that should be omitted
     train_df = train_df.drop(omit_train_idxs, axis=0)    
@@ -415,6 +416,7 @@ def k_shot_prompting(model_name,
         '{}_shot'.format(k),
         experiment_id,  # user defined additional strings
         dataset_id,  # name of CSV file
+        'custom_test' if custom_test_path is not None else '',
         '{}_column'.format(text_column),
         '{}_classes'.format(n_classes),
         'class_col_{}'.format(class_name_column),
@@ -651,7 +653,14 @@ def k_shot_prompting(model_name,
         write_file(test_df, os.path.join(csv_save_dir, 'test_split.csv'))
     write_file(k_shot_train_df, os.path.join(csv_save_dir, '{}_shot_train_df.csv'.format(k)))
 
-    test_idxs = test_df['index'].to_list()
+    if custom_test_path is None:
+        index_col_name = 'index'
+        # test_idxs = test_df['index'].to_list()
+    else:
+        index_col_name = 'test_split_idx'
+        # test_idxs = test_df['test_split_idx'].to_list()
+        # test_df = test_df.set_index('test_split_idx', drop=False)
+    test_idxs = test_df[index_col_name].to_list()
 
 
     # Shuffle test samples
@@ -661,11 +670,16 @@ def k_shot_prompting(model_name,
         else:
             rng = np.random.RandomState(None)
         rng.shuffle(test_idxs)
-    test_df = test_df.loc[test_idxs]
+        if custom_test_path is None:
+            test_df = test_df.loc[test_idxs]
+        else:
+            test_df = test_df[test_df[index_col_name].isin(test_idxs)]
 
     # Drop omit_test_idxs from test_idxs. Only doing this after shuffling in order to maintain the test sample selection so that N=50 is a subset of N=100
-    test_idxs = list(filter(lambda x: x not in omit_test_idxs, test_idxs))
-    test_df = test_df.drop(omit_test_idxs, axis=0)
+    # Only drop if there are indices to drop
+    if len(set(test_df[index_col_name]).intersection(set(omit_test_idxs))) > 0:
+        test_idxs = list(filter(lambda x: x not in omit_test_idxs, test_idxs))
+        test_df = test_df.drop(omit_test_idxs, axis=0)
 
 
     # Make GPT prompts for testing data
@@ -689,6 +703,7 @@ def k_shot_prompting(model_name,
         text_column=text_column,
         do_mask_label_in_description=do_mask_label_in_description,
         query_mode=query_mode,
+        index_col_name=index_col_name,
         prompt_response=prompt_response
     )
 

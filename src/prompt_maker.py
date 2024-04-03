@@ -223,7 +223,8 @@ class PromptEngineer():
                                n_training,
                                test_samples_df,
                                text_column,
-                               description_template):
+                               description_template,
+                               index_col_name='index'):
         test_role = 'user'
 
         test_prompts = []
@@ -244,7 +245,7 @@ class PromptEngineer():
                 # Append to list of prompts per test sample
                 test_prompts.append(test_prompt)
                 test_roless.append(test_roles)
-                test_sample_idxss.append(test_sample['index'])
+                test_sample_idxss.append(test_sample[index_col_name])
         else:
             # Calculate number of batches
             n_batches = self.n_test // self.n_test_batch
@@ -278,7 +279,7 @@ class PromptEngineer():
                 test_roless.append(batch_roles)
 
                 # Get sample idxs
-                batch_sample_idxs = batch_rows['index'].to_list()
+                batch_sample_idxs = batch_rows[index_col_name].to_list()
                 test_sample_idxss.append(batch_sample_idxs)
         return test_prompts, test_roless, test_sample_idxss
 
@@ -359,6 +360,7 @@ class PromptEngineer():
                                query_mode,
                                description_template,
                                response_template,
+                               index_col_name
                             #    prompt_response=False
                                ):
                             #    class_list=None):
@@ -410,7 +412,7 @@ class PromptEngineer():
                 # Append to list of prompts per test sample
                 test_prompts.append(test_prompt)
                 test_roless.append(test_roles)
-                test_sample_idxss.append(test_sample['index'])
+                test_sample_idxss.append(test_sample[index_col_name])
         else:
             raise ValueError("Batches not yet supported with LLaMA")
         return test_prompts, test_roless, test_sample_idxss
@@ -490,6 +492,7 @@ class PromptEngineer():
                                test_samples_df,
                                text_column,
                                query_mode,
+                               index_col_name='index',
                                prompt_response=False):
                             #    class_list=None):
         '''
@@ -532,7 +535,7 @@ class PromptEngineer():
                 # Append to list of prompts per test sample
                 test_prompts.append(test_prompt)
                 test_roless.append(test_roles)
-                test_sample_idxss.append(test_sample['index'])
+                test_sample_idxss.append(test_sample[index_col_name])
         else:
             raise ValueError("Batches not yet supported with LLaMA")
         return test_prompts, test_roless, test_sample_idxss
@@ -545,6 +548,7 @@ class PromptEngineer():
                     text_column,
                     do_mask_label_in_description,
                     query_mode,
+                    index_col_name='index',
                     prompt_response=False):
         
         n_classes = len(label_dictionary)
@@ -593,7 +597,8 @@ class PromptEngineer():
                 n_training=n_training,
                 test_samples_df=test_samples_df,
                 text_column=text_column,
-                description_template=description_template
+                description_template=description_template,
+                index_col_name=index_col_name
             )
         elif self.model_family == 'llama':
             instructions_text = self._make_llama_instructions_text(
@@ -637,7 +642,8 @@ class PromptEngineer():
                 # prompt_response=prompt_response,
                 description_template=description_template,
                 response_template=response_template,
-                query_mode=query_mode)
+                query_mode=query_mode,
+                index_col_name=index_col_name)
         elif self.model_family == 'mistral':
             instructions_text = self._make_mistral_instructions_text(
                 n_classes=n_classes,

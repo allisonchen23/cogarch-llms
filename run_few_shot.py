@@ -23,12 +23,15 @@ GPT_DEPLOYMENTS = {
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
 
-    # General information
+    # Data information
     parser.add_argument('--mode', type=str, default='prompt', help="Choose one of 'prompt' or 'split_data'")
     parser.add_argument('--csv_path', type=str, required=True, help='Path to CSV')
+    parser.add_argument('--use_val', action='store_true', help='If set, use validation instead of test set')
+    parser.add_argument('--custom_test_path', default=None,
+        help='Path to custom test CSV. Not compatible with use_val')
     parser.add_argument('--k', type=int, default=3, help='Number of samples per class in prompting')
     parser.add_argument('--n_test', type=int, default=None, help='Number of samples to prompt GPT with')
-    parser.add_argument('--use_val', action='store_true', help='If set, use validation instead of test set')
+    
 
     parser.add_argument('--seed', type=int, default=0, help='Seed for reproducibility')
     parser.add_argument('--experiment_id', type=str, default='',
@@ -65,12 +68,15 @@ if __name__ == "__main__":
         help='If set, mask out class name in prompts')
     parser.add_argument('--fake_label_seed', type=int, default=None, 
         help='Seed for selecting fake labels. >=0 sets seed, <0 is no seed (random), None is select in order')
-    parser.add_argument('--prompt_response', action='store_true', help='If set, prompt response for model to fill in')
+    parser.add_argument('--prompt_response', action='store_true', 
+        help='If set, prompt response for model to fill in')
     # Data and prompting parameters
     parser.add_argument('--class_name_column', type=str, default='class_name',
         help="Name of column to pull class names. Default: 'class_name'")
     parser.add_argument('--class_subset_id', type=str, default=None, 
         help='Value of subset ID in the class_subset_dict_path')
+    parser.add_argument('--class_subset_path', type=str, default=None, 
+        help='Path to list of newline delimited classes')
     parser.add_argument('--text_column', type=str, default='description',
         help="Name of column to pull text descriptions. Default: 'description'")
     parser.add_argument('--model_name', type=str, default='gpt-35-allison',
@@ -100,18 +106,21 @@ if __name__ == "__main__":
 
     # Obtain class subset
     if args.class_subset_id is not None:
+        assert args.class_subset_path is None, "Cannot pass in value for class_subset_id and class_subset_path"
         subset_dict_path = os.path.join(os.path.dirname(args.csv_path), 'subset_dict.json')
         if not os.path.exists(subset_dict_path):
             raise ValueError("Subset dictionary not found at {}".format(subset_dict_path))
         subset_dict = utils.read_file(subset_dict_path)
         class_subset = subset_dict[args.class_subset_id][args.class_name_column]
+    elif args.class_subset_path is not None:
+        class_subset = utils.read_file(args.class_subset_path)
     else:
         class_subset = None
     class_name_extraction_fn = None
 
     # These parameters haven't changed in months
-    gpt_response_type = 'prediction'
-    gpt_prompt_mode = 'multi_class'
+    # gpt_response_type = 'prediction'
+    # gpt_prompt_mode = 'multi_class'
 
     # k-shot, batching, & randomness parameters
     assert args.k >= 0
@@ -145,7 +154,7 @@ if __name__ == "__main__":
 
 
     experiment_id = args.experiment_id
-    if args.debug and args.n_test > 10:
+    if args.debug and (args.n_test is None or args.n_test > 10):
         args.n_test = 10
 
     # Manually correct any non-meaningful parameters
@@ -179,6 +188,7 @@ if __name__ == "__main__":
         outputs_save_path = k_shot_prompting(
             csv_path=csv_path,
             use_val=args.use_val,
+            custom_test_path=args.custom_test_path,
             split_percents=split_percents,
             class_name_column=args.class_name_column,
             class_name_extraction_fn=class_name_extraction_fn,
@@ -206,8 +216,8 @@ if __name__ == "__main__":
             shuffle_train_seed=args.shuffle_train_seed,
             shuffle_train_labels_seed=args.shuffle_train_labels_seed,
             shuffle_test_seed=args.shuffle_test_seed,
-            gpt_prompt_mode=gpt_prompt_mode,
-            gpt_response_type=gpt_response_type,
+            # gpt_prompt_mode=gpt_prompt_mode,
+            # gpt_response_type=gpt_response_type,
             prompt_none=prompt_none,
             # Query parameters
             query_mode=args.query_mode,
@@ -248,6 +258,7 @@ if __name__ == "__main__":
                 outputs_save_path = k_shot_prompting(
                     csv_path=csv_path,
                     use_val=args.use_val,
+                    custom_test_path=args.custom_test_path,
                     split_percents=split_percents,
                     class_name_column=args.class_name_column,
                     class_name_extraction_fn=class_name_extraction_fn,
@@ -275,8 +286,8 @@ if __name__ == "__main__":
                     shuffle_train_seed=args.shuffle_train_seed,
                     shuffle_train_labels_seed=args.shuffle_train_labels_seed,
                     shuffle_test_seed=args.shuffle_test_seed,
-                    gpt_prompt_mode=gpt_prompt_mode,
-                    gpt_response_type=gpt_response_type,
+                    # gpt_prompt_mode=gpt_prompt_mode,
+                    # gpt_response_type=gpt_response_type,
                     prompt_none=prompt_none,
                     # Query parameters
                     query_mode=args.query_mode,
