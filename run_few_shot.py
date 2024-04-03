@@ -23,12 +23,15 @@ GPT_DEPLOYMENTS = {
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
 
-    # General information
+    # Data information
     parser.add_argument('--mode', type=str, default='prompt', help="Choose one of 'prompt' or 'split_data'")
     parser.add_argument('--csv_path', type=str, required=True, help='Path to CSV')
+    parser.add_argument('--use_val', action='store_true', help='If set, use validation instead of test set')
+    parser.add_argument('--custom_test_path', default=None,
+        help='Path to custom test CSV. Not compatible with use_val')
     parser.add_argument('--k', type=int, default=3, help='Number of samples per class in prompting')
     parser.add_argument('--n_test', type=int, default=None, help='Number of samples to prompt GPT with')
-    parser.add_argument('--use_val', action='store_true', help='If set, use validation instead of test set')
+    
 
     parser.add_argument('--seed', type=int, default=0, help='Seed for reproducibility')
     parser.add_argument('--experiment_id', type=str, default='',
@@ -110,8 +113,8 @@ if __name__ == "__main__":
     class_name_extraction_fn = None
 
     # These parameters haven't changed in months
-    gpt_response_type = 'prediction'
-    gpt_prompt_mode = 'multi_class'
+    # gpt_response_type = 'prediction'
+    # gpt_prompt_mode = 'multi_class'
 
     # k-shot, batching, & randomness parameters
     assert args.k >= 0
@@ -179,6 +182,7 @@ if __name__ == "__main__":
         outputs_save_path = k_shot_prompting(
             csv_path=csv_path,
             use_val=args.use_val,
+            custom_test_path=args.custom_test_path,
             split_percents=split_percents,
             class_name_column=args.class_name_column,
             class_name_extraction_fn=class_name_extraction_fn,
@@ -206,8 +210,8 @@ if __name__ == "__main__":
             shuffle_train_seed=args.shuffle_train_seed,
             shuffle_train_labels_seed=args.shuffle_train_labels_seed,
             shuffle_test_seed=args.shuffle_test_seed,
-            gpt_prompt_mode=gpt_prompt_mode,
-            gpt_response_type=gpt_response_type,
+            # gpt_prompt_mode=gpt_prompt_mode,
+            # gpt_response_type=gpt_response_type,
             prompt_none=prompt_none,
             # Query parameters
             query_mode=args.query_mode,
@@ -248,6 +252,7 @@ if __name__ == "__main__":
                 outputs_save_path = k_shot_prompting(
                     csv_path=csv_path,
                     use_val=args.use_val,
+                    custom_test_path=args.custom_test_path,
                     split_percents=split_percents,
                     class_name_column=args.class_name_column,
                     class_name_extraction_fn=class_name_extraction_fn,
@@ -275,8 +280,8 @@ if __name__ == "__main__":
                     shuffle_train_seed=args.shuffle_train_seed,
                     shuffle_train_labels_seed=args.shuffle_train_labels_seed,
                     shuffle_test_seed=args.shuffle_test_seed,
-                    gpt_prompt_mode=gpt_prompt_mode,
-                    gpt_response_type=gpt_response_type,
+                    # gpt_prompt_mode=gpt_prompt_mode,
+                    # gpt_response_type=gpt_response_type,
                     prompt_none=prompt_none,
                     # Query parameters
                     query_mode=args.query_mode,
