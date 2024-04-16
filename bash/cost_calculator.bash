@@ -11,11 +11,11 @@
 python run_few_shot.py \
 --mode prompt \
 --csv_path data/imagenet_captions/clean_filter_lang/hierarchy/86_classes/c0_2-c1_9-c2_22-c3_86-12_19_2023.csv \
---k 3 \
+--k 0 \
 --text_column tags \
---model_name gpt-4-1106-preview \
+--model_name gpt-4-vision-preview \
 --experiment_id "imagenet_captions/clean_filter_lang/hierarchy" \
---n_test 1500 \
+--n_test 2500 \
 --class_name_column category3 \
 --random_sample_k_seed 0 \
 --shuffle_train_seed 0 \

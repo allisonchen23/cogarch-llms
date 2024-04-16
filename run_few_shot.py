@@ -144,6 +144,8 @@ if __name__ == "__main__":
             or family_name == 'claude'\
             or 'llava' in args.model_name, \
               "Cannot run vision capabilities if model != 'gpt-4-vision', is not part of claude family, or is not LLaVA"
+        if 'llava' in args.model_name:
+            assert args.k == 0, "LLaVA does not support k-shot"
 
     flag_filtered_content = True
 
