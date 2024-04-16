@@ -1,13 +1,26 @@
 
 from fastchat.model import load_model, get_conversation_template
+from llava.conversation import conv_templates as llava_conv_templates
+from llava.constants import (
+    IMAGE_TOKEN_INDEX,
+    DEFAULT_IMAGE_TOKEN,
+    DEFAULT_IM_START_TOKEN,
+    DEFAULT_IM_END_TOKEN,
+    IMAGE_PLACEHOLDER,
+)
+from llava.model.builder import load_pretrained_model
+from llava.mm_utils import get_model_name_from_path, tokenizer_image_token
+
+import numpy as np
 import os, sys
+import re
 import time
 import torch
-import numpy as np
+
 from transformers import AutoTokenizer, AutoConfig, AutoModelForCausalLM
 # sys.path.insert(0, 'src')
 from constants import FAMILY_MAP, CONTEXT_WINDOW_SIZE
-from utils import gpt_utils, claude_utils
+from utils import gpt_utils, claude_utils, llama_utils
 from utils.model_utils import prepare_device
 from utils.utils import write_file, informal_log
 from utils import llama_utils
@@ -105,12 +118,20 @@ class Prompter():
         
         if self.family_name == 'llama':
             if self.query_mode == 'prompt':
-                self.model, self.tokenizer = load_model(
-                    model_path=self.model_name,
-                    device=self.device,
-                    num_gpus=n_gpu,
-                    max_gpu_memory="48GiB"
-                )
+                if 'llava' in self.model_name:
+                    self.tokenizer, self.model, self.image_processor, self.context_length = load_pretrained_model(
+                        model_path=self.model_name,
+                        model_base=None,
+                        model_name=get_model_name_from_path(self.model_name),
+                        device=self.device
+                    )
+                else:
+                    self.model, self.tokenizer = load_model(
+                        model_path=self.model_name,
+                        device=self.device,
+                        num_gpus=n_gpu,
+                        max_gpu_memory="48GiB"
+                    )
                 # self.tokenizer = AutoTokenizer.from_pretrained(self.model_name, padding_side='left')
                 # self.model = AutoModelForCausalLM.from_pretrained(self.model_name).to(self.device)
                 # Default values are 1.0 to avoid warnings about setting do_sample and temperature
@@ -535,13 +556,36 @@ class Prompter():
             test_role_list : list[str]
         '''
         if 'vicuna' in self.model_name:
-            system_message = test_sample_prompt[0]
+            if test_role_list[0] == 'SYSTEM':
+                system_message = test_sample_prompt[0]
+                start_idx = 1
+            else:
+                system_message = ""
+                start_idx = 0
             test_role_list = [role.upper() for role in test_role_list]
-            
-            conversation = get_conversation_template(self.model_name)
+            if 'llava' in self.model_name:
+                conversation_mode = llama_utils.get_conversation_mode(self.model_name)
+                conversation = llava_conv_templates[conversation_mode].copy()
+                conversation.system = system_message
+            else:
+                conversation = get_conversation_template(self.model_name)
+                conversation.system_message = system_message
 
-            conversation.system_message = system_message
-            for role, message in zip(test_role_list[1:], test_sample_prompt[1:]):
+            has_image = False
+            for role, message in zip(test_role_list[start_idx:], test_sample_prompt[start_idx:]):
+                # Check if image place holder exists and replace with appropriate tokens
+                # https://github.com/haotian-liu/LLaVA/blob/main/llava/eval/run_llava.py#L61-L65
+                if message is not None and IMAGE_PLACEHOLDER in message:
+                    assert self.use_images, "Flag self.use_images is False but found image token in prompt"
+                    if not has_image:
+                        if self.model.config.mm_use_im_start_end:
+                            image_token_replacement = DEFAULT_IM_START_TOKEN + DEFAULT_IMAGE_TOKEN + DEFAULT_IM_END_TOKEN
+                            message = re.sub(IMAGE_PLACEHOLDER, image_token_replacement, message)
+                        else:
+                            message = re.sub(IMAGE_PLACEHOLDER, DEFAULT_IMAGE_TOKEN, message)
+                        has_image = True
+                    else:
+                        raise ValueError("LLaVA does not support multiple images")
                 conversation.append_message(role, message)
 
             message_string = conversation.get_prompt()
@@ -623,11 +667,25 @@ class Prompter():
         if step_idx == 0:
             sample_message_save_path = os.path.join(self.save_dir, 'sample_test_payload.json')
             write_file(message, sample_message_save_path)
-
-        inputs = self.tokenizer(message, return_tensors='pt', padding=False)
-        inputs = inputs.to(self.device)
-        input_tokens = inputs['input_ids']
-        n_tokens = input_tokens.shape[-1]
+        if 'llava' in self.model_name:
+            input_ids = (tokenizer_image_token(
+                prompt=message,
+                tokenizer=self.tokenizer,
+                image_token_index=IMAGE_TOKEN_INDEX,
+                return_tensors='pt').unsqueeze(0).cuda()
+            )
+            if self.use_images:
+                raise ValueError("Images not yet supported with LLaVA (it's IP)")
+            else:
+                images = None
+                image_sizes = None
+            n_tokens = input_ids.shape[-1]
+        else:
+            inputs = self.tokenizer(message, return_tensors='pt', padding=False)
+            inputs = inputs.to(self.device)
+            input_tokens = inputs['input_ids']
+            n_tokens = input_tokens.shape[-1]
+            
 
         # Check that the token length is under the limit
         if not llama_utils.under_token_limit(n_tokens, self.model_name):
@@ -639,23 +697,41 @@ class Prompter():
         self.prompt_sizes.append(n_tokens)
 
         try:
-            output_ids = self.model.generate(
-                **inputs,
-                do_sample=False,
-                max_new_tokens=self.max_tokens_response,
-                # temperature=False,
-                # top_p=False,
-            )
+            with torch.inference_mode():
+                if 'llava' in self.model_name:
+                    output_ids = self.model.generate(
+                        inputs=input_ids,
+                        images=images,
+                        image_sizes=image_sizes,
+                        do_sample=False,
+                        max_new_tokens=self.max_tokens_response,
+                        use_cache=True
+                        # temperature=False,
+                        # top_p=False,
+                    )
+                    output_start_idx = 0
+                else:
+                    output_ids = self.model.generate(
+                        **inputs,
+                        do_sample=False,
+                        max_new_tokens=self.max_tokens_response,
+                        # temperature=False,
+                        # top_p=False,
+                    )
+                    output_start_idx = n_tokens
+                    
+
+                    
         except Exception as e:
             if "CUDA out of memory" in str(e):
                 informal_log("Token count: {}".format(n_tokens))
             raise Exception(e)
-
         prediction = self.tokenizer.decode(
-            output_ids[0][len(inputs['input_ids'][0]):],
+            output_ids[0][output_start_idx:],
             skip_special_tokens=True,
             spaces_between_special_tokens=False
         )
+        
         return prediction
     
     def _llama_probability_query(self,

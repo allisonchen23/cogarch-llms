@@ -20,6 +20,7 @@ import sys
 import datasets
 import numpy as np
 import torch
+from llava.mm_utils import get_model_name_from_path
 from torch.nn import CrossEntropyLoss
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from tqdm import tqdm
@@ -436,3 +437,29 @@ class ProbabilityPredictor():
         # mean_lls = torch.sum(masked_log_likelihoods, dim=-1) / torch.sum(response_attention_mask, dim=-1).clamp(min=1) # B-dim vector
         mean_lls = torch.sum(masked_log_likelihoods, dim=-1) / torch.count_nonzero(masked_log_likelihoods, dim=-1).clamp(min=1) # B-dim vector
         return mean_lls
+
+'''
+LLaVA utils
+'''
+
+def get_conversation_mode(model_path):
+    '''
+    model path is actually our Prompter.model_name
+    Copied from https://github.com/haotian-liu/LLaVA/blob/main/llava/eval/run_llava.py#L72-L83
+    '''
+    model_name = get_model_name_from_path(model_path)
+
+    if "llama-2" in model_name.lower():
+        conv_mode = "llava_llama_2"
+    elif "mistral" in model_name.lower():
+        conv_mode = "mistral_instruct"
+    elif "v1.6-34b" in model_name.lower():
+        conv_mode = "chatml_direct"
+    elif "v1" in model_name.lower():
+        conv_mode = "llava_v1"
+    elif "mpt" in model_name.lower():
+        conv_mode = "mpt"
+    else:
+        conv_mode = "llava_v0"
+    
+    return conv_mode
