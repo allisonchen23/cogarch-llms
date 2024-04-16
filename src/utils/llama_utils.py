@@ -26,6 +26,7 @@ from tqdm import tqdm
 
 sys.path.insert(0, 'src')
 from constants import CONTEXT_WINDOW_SIZE
+from utils import utils
 
 # import evaluate
 # from evaluate import logging
@@ -122,8 +123,11 @@ class ProbabilityPredictor():
     #         ),
     #         reference_urls=["https://huggingface.co/docs/transformers/perplexity"],
     #     )
-    def __init__(self):
+    def __init__(self,
+                 log_path):
         self.model = None
+        self.log_path = log_path
+
     def _load(self, model_id, device=None):
         if self.model is not None:
             print("Already loaded model")
@@ -199,6 +203,9 @@ class ProbabilityPredictor():
         encoded_texts = encodings["input_ids"]
         n_tokens = encoded_texts.shape[-1]
         attn_masks = encodings["attention_mask"]
+
+        # Log token length
+        utils.informal_log("Token length: {}".format(n_tokens), self.log_path)
 
         if not under_token_limit(n_tokens, self.model_id):
             raise ValueError("Input length {} exceeds {} token limit ({})".format(
@@ -327,6 +334,10 @@ class ProbabilityPredictor():
         input_tokens = encodings['input_ids']  # N x L_max
         n_tokens = input_tokens.shape[-1]
         input_attention_mask = encodings['attention_mask']  # N x L_max
+
+        # Log token length
+        utils.informal_log("Token length: {}".format(n_tokens), self.log_path)
+
 
         # Check that we do not exceed token limit
         if not under_token_limit(n_tokens, self.model_id):

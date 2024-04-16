@@ -115,7 +115,6 @@ def patch_dirty_outputs(output_df,
         need_manual_input = False
         if prediction not in class_set:
             # Replace all the 'It is not possible' and similars with 'None'
-            
             if _effectively_none(prediction):
                 output_df['prediction'] = output_df['prediction'].replace(
                     to_replace=prediction,
@@ -134,13 +133,21 @@ def patch_dirty_outputs(output_df,
             cleaned_prediction = cleaned_prediction.replace("'", "")
             cleaned_prediction = cleaned_prediction.replace("'", "")
             cleaned_prediction = cleaned_prediction.replace("\"", "")
+            cleaned_prediction = cleaned_prediction.replace("\\_", "_")
             cleaned_prediction = cleaned_prediction.replace("\_", "_")
+            cleaned_prediction = cleaned_prediction.replace('.', '')
 
+            # Sometimes LLaMA will give itself a new prompt..
+            if 'user:' in cleaned_prediction:
+                cleaned_prediction = cleaned_prediction.split('user:')[0]
+            # GPT output of 'Category: X'
+            elif ':' in cleaned_prediction:
+                cleaned_prediction = cleaned_prediction.split(': ')[-1]
+                
+            # Now check if predictions are in class sets
             if cleaned_prediction in class_set:
                 patches[prediction] = cleaned_prediction
-            # elif prediction.lower() in class_set:
-            #     patches[prediction] = prediction.lower()
-            elif ':' in prediction: # Account for GPT output of 'Category: X'
+            elif ':' in cleaned_prediction: # Account for GPT output of 'Category: X'
                 split_pred = cleaned_prediction.split(': ')[-1].lower()
                 if split_pred in class_set:
                     patches[prediction] = split_pred
@@ -149,16 +156,20 @@ def patch_dirty_outputs(output_df,
                 else:
                     need_manual_input = True
             elif cleaned_prediction[-1] == '.' and cleaned_prediction[:-1] in class_set:  # Account for output ending in '.'
-                if cleaned_prediction[:-1] in class_set:
-                    patches[prediction] = cleaned_prediction[:-1]
+                patches[prediction] = cleaned_prediction[:-1]
                 # else:
                 #     need_manual_input = True
             # elif prediction.replace("'", "").lower() in class_set: # Account for single quotes around answer
             #     patches[prediction] = prediction.replace("'", "").lower()
             # elif prediction.replace("\_", "_").lower() in class_set:
             #     patches[prediction] = prediction.replace("\_", "_").lower()
+            elif cleaned_prediction.startswith("the category label") and \
+                cleaned_prediction.split(" ")[-1] in class_set:
+                patches[prediction] = cleaned_prediction.split(" ")[-1]
+
             elif _mark_none(cleaned_prediction, class_list_flattened):
                 patches[prediction] = "None"
+
             else:
                 need_manual_input = True
             # elif prediction.split(': ')[-1].lower() in class_set: # Account for GPT output of 'Category: X'
@@ -601,13 +612,12 @@ def process(pickle_outputs_path,
 
 if __name__ == "__main__":
     data_dir = None 
-    n_analyze = 100
+    n_analyze = None
     drop_content_filtered = False
 
     pickle_outputs_paths = [
-        'debug/saved/0_shot/imagenet_captions/human_survey/c0_2-c1_9-c2_22-c3_86-12_19_2023/custom_test/description_column/86_classes/class_col_category3/subset_beach-clownfish-crab-lobster-sea_anemone-sea_lion-sea_urchin-starfish-stingray/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt/gpt-4-1106-preview/query_prompt/sample_k_seed_None/shuffle_train_seed_None/shuffle_train_labels_seed_None/shuffle_class_list_None/shuffle_tags_None/shuffle_test_seed_0/50_10_40/gpt_outputs.pickle'
+        'saved_val/1_shot/sensitivity/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/llama/lmsys-vicuna-13b-v1.5-16k/query_prompt/sample_k_seed_0/shuffle_train_seed_2/shuffle_train_labels_seed_None/shuffle_class_list_2/shuffle_tags_None/shuffle_test_seed_0/50_10_40/llama_outputs.pickle'
     ]
-    
 
     for path in pickle_outputs_paths:
         process(

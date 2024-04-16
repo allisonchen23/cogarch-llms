@@ -14,13 +14,13 @@ python run_few_shot.py \
 --mode prompt \
 --csv_path data/imagenet_captions/clean_filter_lang/hierarchy/86_classes/c0_2-c1_9-c2_22-c3_86-12_19_2023.csv \
 --k 0 \
---custom_test_path /n/fs/ac-alignment/lang-visual-survey2/resources/l3_test.csv \
+--custom_test_path /n/fs/ac-alignment/lang-visual-survey2/resources/l2_test.csv \
 --text_column description \
 --model_name gpt-4 \
 --experiment_id "imagenet_captions/human_survey" \
---class_name_column category3 \
+--class_name_column category2 \
 --mask_label_in_description \
---class_subset_path /n/fs/ac-alignment/lang-visual-survey2/copied_files/l3_classes.txt \
+--class_subset_path /n/fs/ac-alignment/lang-visual-survey2/copied_files/l2_classes.txt \
 --mask_label_in_description \
 --mask_string [OMIT] \
 --query_mode prompt \
