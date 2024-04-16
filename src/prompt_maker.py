@@ -42,6 +42,9 @@ class PromptEngineer():
         Returns: 
             strings, roles : list[str], list[str]
         '''
+
+        if response_template is None:
+            response_template = "{}"
         strings = []
         roles = []
         for _, row in train_samples_df.iterrows():
@@ -239,7 +242,9 @@ class PromptEngineer():
                         'Image: ', filename
                     ]]
                 else:
-                    test_prompt = train_strings + [description_template.format(test_sample[text_column])]
+                    test_prompt = train_strings + [
+                        description_template.format(test_sample[text_column])
+                        ]
                 
                 test_roles = train_roles + [test_role]
                 # Append to list of prompts per test sample
@@ -299,7 +304,8 @@ class PromptEngineer():
             instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
                 n_classes, class_list)
             if do_mask_label_in_description:
-                instructions += "Instances of the true category name in the description will be replaced with '[OMIT]'. "
+                instructions += "Instances of the true class name in the description will be replaced with '[OMIT]'. "
+                # instructions += "Instances of the true category name in the description will be replaced with '[OMIT]'. "
             if self.n_test_batch is not None:
                 instructions += "When given new descriptions, respond with only the most probable category label for each description exactly as it appeared in the list above. Each description will be numbered and your response should be formatted by the description's number, followed by a colon and space, then your response. Answer in order of the descriptions provided and separate responses by a new line. Do not include additional text. "
             else:
@@ -354,7 +360,7 @@ class PromptEngineer():
     def _make_llama_test_prompts(self,
                                train_strings,
                                train_roles,
-                               n_training,
+                            #    n_training,
                                test_samples_df,
                                text_column,
                                query_mode,
@@ -371,7 +377,7 @@ class PromptEngineer():
             test_roles : list[list[str]]
             test_sample_idxss : list[int]
         '''
-        test_role = 'user'
+        # test_role = 'user'
 
         test_prompts = []
         test_roless = []
@@ -437,7 +443,7 @@ class PromptEngineer():
             instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
                 n_classes, class_list)
             if do_mask_label_in_description:
-                instructions += "Instances of the true category name in the description will be replaced with '[OMIT]'. "
+                instructions += "Instances of the true category label in the description will be replaced with '[OMIT]'. "
             if self.n_test_batch is not None:
                 instructions += "When given new descriptions, respond with only the most probable category label for each description exactly as it appeared in the list above. Each description will be numbered and your response should be formatted by the description's number, followed by a colon and space, then your response. Answer in order of the descriptions provided and separate responses by a new line. Do not include additional text. "
             else:
@@ -452,7 +458,10 @@ class PromptEngineer():
                                      class_name_column,
                                      text_column,
                                      label_dictionary,
-                                     prompt_response=False):
+                                     description_template,
+                                     response_template,
+                                    #  prompt_response=False
+                                     ):
         '''
         Create conversation for training examples
 
@@ -468,11 +477,6 @@ class PromptEngineer():
             if self.use_images:
                 raise ValueError("Images not yet supported with LLaMA family")
             else:
-                description_template = "What is the category label for this description: '{}'?"
-                if prompt_response:
-                    response_template = "The most likely category label is {}"
-                else:
-                    response_template = None
                 strings, roles = self._make_text_train_samples(
                     train_samples_df=train_samples_df,
                     class_name_column=class_name_column,
@@ -492,8 +496,11 @@ class PromptEngineer():
                                test_samples_df,
                                text_column,
                                query_mode,
+                               description_template,
+                               response_template,
                                index_col_name='index',
-                               prompt_response=False):
+                            #    prompt_response=False
+                               ):
                             #    class_list=None):
         '''
 
@@ -502,7 +509,7 @@ class PromptEngineer():
             test_roles : list[list[str]]
             test_sample_idxss : list[int]
         '''
-        test_role = 'user'
+        # test_role = 'user'
 
         test_prompts = []
         test_roless = []
@@ -518,17 +525,25 @@ class PromptEngineer():
                     # ]]
                 else:
                     if query_mode == 'probability':
+                        # test_prompt = train_strings + [
+                        #     "What is the category label for this description: '{}'?".format(test_sample[text_column]), 
+                        #     "The most likely category label is " if prompt_response else "" 
+                        # ]
                         test_prompt = train_strings + [
-                            "What is the category label for this description: '{}'?".format(test_sample[text_column]), 
-                            "The most likely category label is " if prompt_response else "" 
+                            description_template.format(test_sample[text_column]),
+                            response_template.replace('{}', '') if type(response_template) == str else ""
                         ]
                     else:
+                        # test_prompt = train_strings + [
+                        #     # "What is the category of '{}'?".format(test_sample[text_column]),
+                        #     "What is the category label for this description: '{}'?".format(test_sample[text_column]), # Row 9 prompt
+                        #     # "The most probable category is" if prompt_response else None
+                        #     "The most likely category label is " if prompt_response else None # Row 9 prompt
+                        #     ]
                         test_prompt = train_strings + [
-                            # "What is the category of '{}'?".format(test_sample[text_column]),
-                            "What is the category label for this description: '{}'?".format(test_sample[text_column]), # Row 9 prompt
-                            # "The most probable category is" if prompt_response else None
-                            "The most likely category label is " if prompt_response else None # Row 9 prompt
-                            ]
+                            description_template.format(test_sample[text_column]),
+                            response_template.replace('{}', '') if type(response_template) == str else None
+                        ]
                         # test_prompt = train_strings + ["Description: {}".format(test_sample[text_column])] # Does worse than asking
                 
                 test_roles = train_roles + ['user', 'assistant']
@@ -636,7 +651,7 @@ class PromptEngineer():
             test_prompts, test_roless, test_sample_idxss = self._make_llama_test_prompts(
                 train_strings=strings, 
                 train_roles=roles,
-                n_training=n_training,
+                # n_training=n_training,
                 test_samples_df=test_samples_df,
                 text_column=text_column,
                 # prompt_response=prompt_response,
@@ -657,26 +672,37 @@ class PromptEngineer():
             )
             strings = [instructions_text]
             roles = ['system']
-            raise ValueError("Didn't updated code beyond here. STOP")
+
+            # Description and response templates
+            description_template = "What is the category label for this description: '{}'?"
+            if prompt_response:
+                response_template = "The most likely category label is {}"
+            else:
+                response_template = None
+
             if self.k > 0:
-                train_sample_strings, train_sample_roles = self._make_llama_training_samples(
+                train_sample_strings, train_sample_roles = self._make_mistral_training_samples(
                     train_samples_df=train_samples_df,
                     class_name_column=class_name_column,
                     text_column=text_column,
-                    label_dictionary=label_dictionary
+                    label_dictionary=label_dictionary,
+                    description_template=description_template,
+                    response_template=response_template
                 )
                 strings += train_sample_strings
                 roles += train_sample_roles
             # train_prompt = instructions_text + train_sample_string
 
-            test_prompts, test_roless, test_sample_idxss = self._make_llama_test_prompts(
+            test_prompts, test_roless, test_sample_idxss = self._make_mistral_test_prompts(
                 train_strings=strings, 
                 train_roles=roles,
-                n_training=n_training,
                 test_samples_df=test_samples_df,
                 text_column=text_column,
-                prompt_response=prompt_response,
-                query_mode=query_mode)
+                # prompt_response=prompt_response,
+                description_template=description_template,
+                response_template=response_template,
+                query_mode=query_mode,
+                index_col_name=index_col_name)
         else:
             raise ValueError("Model family {} not yet supported".format(self.model_family))
         return test_prompts, test_roless, test_sample_idxss

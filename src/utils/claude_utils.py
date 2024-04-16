@@ -7,7 +7,7 @@ from utils import utils
 from constants import TOKEN_COSTS
 
 def authenticate():
-    api_key_path = os.path.expanduser(os.path.join("~/.ssh", "anthropic"))
+    api_key_path = os.path.expanduser(os.path.join("~/.ssh", "anthropic-allison-org"))
     api_key = open(api_key_path).read().strip()
 
     client = anthropic.Anthropic(

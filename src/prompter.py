@@ -117,7 +117,9 @@ class Prompter():
                 self.model.generation_config.temperature = 0.0
                 self.model.generation_config.top_p = 1.0
             else:
-                self.model = llama_utils.ProbabilityPredictor()
+                self.model = llama_utils.ProbabilityPredictor(
+                    log_path=self.log_path
+                )
                 self.model.load(
                     model_id=self.model_name,
                     device=self.device,
@@ -256,13 +258,19 @@ class Prompter():
         #         sample_idx, step_idx + 1, self.n_test), self.log_path)
         #     return None
 
-        assert step_idx == self.counter - self.n_omitted
+        assert step_idx == self.counter + self.n_omitted
         # Get masked label
         try: 
             masked_test_label = label_dictionary[true_test_label]
         except:
             masked_test_label = None
 
+        # Skip if not part of class subset
+        if class_subset is not None and masked_test_label is None:
+            informal_log('\tLabel {} not part of class subset. Skipping'.format(true_test_label), 
+                         self.log_path)
+            self.n_omitted += 1
+            return None
         # Log step
         if step_idx % self.log_frequency == 0:
             informal_log('Sample {}/{}: Index {} ({} ({})): {}'.format(
@@ -272,11 +280,7 @@ class Prompter():
                 true_test_label, 
                 masked_test_label, 
                 test_description), self.log_path)
-        # Skip if not part of class subset
-        if class_subset is not None and masked_test_label is None:
-            informal_log('\tLabel {} not part of class subset. Skipping'.format(true_test_label), 
-                         self.log_path)
-            return None
+        
         
         if self.no_model:
             prediction = 'N/A'
@@ -568,13 +572,14 @@ class Prompter():
             system_message = ''
         
         # Remove None from last message and use "generation_prompt" instead
-        
         if test_sample_prompt[-1] == None:
             test_sample_prompt = test_sample_prompt[:-1]
             test_role_list = test_role_list[:-1]
             add_generation_prompt = True
         else:
             add_generation_prompt = False
+        
+        # Follow logic from https://github.com/chujiezheng/chat_templates/blob/main/chat_templates/mistral-instruct.jinja
         for idx, (role, content) in enumerate(zip(test_role_list, test_sample_prompt)):
             if idx == 0:
                 messages.append({
@@ -587,7 +592,6 @@ class Prompter():
                     'content': content
                 })
             
-
         message_string = self.tokenizer.apply_chat_template(
             messages,
             tokenize=False,
@@ -634,15 +638,18 @@ class Prompter():
         
         self.prompt_sizes.append(n_tokens)
 
-    
-        output_ids = self.model.generate(
-            **inputs,
-            do_sample=False,
-            max_new_tokens=250
-            # temperature=False,
-            # top_p=False,
-        )
-
+        try:
+            output_ids = self.model.generate(
+                **inputs,
+                do_sample=False,
+                max_new_tokens=self.max_tokens_response,
+                # temperature=False,
+                # top_p=False,
+            )
+        except Exception as e:
+            if "CUDA out of memory" in str(e):
+                informal_log("Token count: {}".format(n_tokens))
+            raise Exception(e)
 
         prediction = self.tokenizer.decode(
             output_ids[0][len(inputs['input_ids'][0]):],
@@ -741,7 +748,7 @@ class Prompter():
         '''
         Query LLaMA/Vicuna either using regular prompting or perplexity classification
         '''
-        assert step_idx == self.counter - self.n_omitted
+        assert step_idx == self.counter + self.n_omitted
 
         # Get masked label
         try: 
@@ -749,6 +756,11 @@ class Prompter():
         except:
             masked_test_label = None
 
+        # Skip if not part of class subset
+        if class_subset is not None and masked_test_label is None:
+            informal_log('\tLabel {} not part of class subset. Skipping'.format(true_test_label), 
+                         self.log_path)
+            return None
         # Log step
         if step_idx % self.log_frequency == 0:
             informal_log('Sample {}/{}: Index {} ({} ({})): {}'.format(
@@ -758,11 +770,7 @@ class Prompter():
                 true_test_label, 
                 masked_test_label, 
                 test_description), self.log_path)
-        # Skip if not part of class subset
-        if class_subset is not None and masked_test_label is None:
-            informal_log('\tLabel {} not part of class subset. Skipping'.format(true_test_label), 
-                         self.log_path)
-            return None
+        
     
         if self.no_model:
             prediction = 'N/A'
@@ -795,9 +803,9 @@ class Prompter():
                         )
                         success = True
                     except Exception as e:
-                        if batch_size > 1 and 'OutOfMemoryError' in str(e):
+                        if batch_size > 1 and ('OutOfMemoryError' in str(e) or 'CUDA' in str(e)):
                             batch_size /= 2
-                            informal_log("Ran out of memory, reducing batch_size to 1 and trying again", self.log_path)
+                            informal_log("Ran out of memory, reducing batch_size by half to {} and trying again",format(batch_size), self.log_path)
                         else:
                             informal_log(e, self.log_path)
                             raise Exception(e)
@@ -876,8 +884,7 @@ class Prompter():
                                     n_attempts,
                                     #   client,
                                     temperature,
-                                    sleep_buffer,
-                                    max_tokens=250):
+                                    sleep_buffer):
         '''
         
         '''
@@ -890,13 +897,20 @@ class Prompter():
             encoding_cache=base64_encoding_cache
         )
 
-        assert step_idx == self.counter - self.n_omitted
+        assert step_idx == self.counter + self.n_omitted
         # Get masked label
         try: 
             masked_test_label = label_dictionary[true_test_label]
         except:
             masked_test_label = None
 
+        # Skip if not part of class subset
+        if class_subset is not None and masked_test_label is None:
+            informal_log('\tLabel {} not part of class subset. Skipping'.format(true_test_label), 
+                         self.log_path)
+            self.n_omitted += 1
+            return None
+        
         # Log step
         if step_idx % self.log_frequency == 0:
             informal_log('Sample {}/{}: Index {} ({} ({})): {}'.format(
@@ -906,11 +920,7 @@ class Prompter():
                 true_test_label, 
                 masked_test_label, 
                 test_description), self.log_path)
-        # Skip if not part of class subset
-        if class_subset is not None and masked_test_label is None:
-            informal_log('\tLabel {} not part of class subset. Skipping'.format(true_test_label), 
-                         self.log_path)
-            return None
+        
         
         if self.no_model:
             prediction = 'N/A'
@@ -922,7 +932,7 @@ class Prompter():
                     model=self.model_name,
                     client=self.client,
                     temperature=temperature,
-                    max_tokens=max_tokens,
+                    max_tokens=self.max_tokens_response,
                     # Multi-attempt params
                     n_attempts=n_attempts,
                     retry_timeout=30,
@@ -987,8 +997,7 @@ class Prompter():
                                    n_attempts,
                                    temperature,
                                    sleep_buffer,
-                                   flag_filtered_content,
-                                   max_tokens):
+                                   flag_filtered_content):
         
         messages, system_prompt = self._claude_build_message(
             step_idx=step_idx,
@@ -1042,7 +1051,7 @@ class Prompter():
                     model=self.model_name,
                     client=self.client,
                     temperature=temperature,
-                    max_tokens=max_tokens,
+                    max_tokens=self.max_tokens_response,
                     # Multi attempt params
                     n_attempts=n_attempts,
                     retry_timeout=30,

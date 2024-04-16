@@ -678,9 +678,12 @@ def k_shot_prompting(model_name,
     # Drop omit_test_idxs from test_idxs. Only doing this after shuffling in order to maintain the test sample selection so that N=50 is a subset of N=100
     # Only drop if there are indices to drop
     if len(set(test_df[index_col_name]).intersection(set(omit_test_idxs))) > 0:
+        informal_log("There are {} rows to drop: {}".format(
+            len(set(test_df[index_col_name]).intersection(set(omit_test_idxs))),
+            set(test_df[index_col_name]).intersection(set(omit_test_idxs))), log_path)
         test_idxs = list(filter(lambda x: x not in omit_test_idxs, test_idxs))
-        test_df = test_df.drop(omit_test_idxs, axis=0)
-
+        test_df = test_df[~test_df[index_col_name].isin(omit_test_idxs)]
+        # test_df = test_df.drop(omit_test_idxs, axis=0)
 
     # Make GPT prompts for testing data
     # TODO: verify we want to load if it exists
@@ -738,17 +741,21 @@ def k_shot_prompting(model_name,
         write_file(sample_prompt, sample_test_prompt_path, overwrite=True)
     
     # Get max number of tokens for response
-    if model_name == 'gpt-4-vision-preview':
+    if model_name == 'gpt-4-vision-preview' or family_name == 'mistral':
         if n_test_batch is None:
             max_tokens_response = 10
         else:
             max_tokens_response = 10 * n_test_batch
+    elif family_name == 'llama':
+        max_tokens_response = 50
     elif family_name == 'claude' and n_test_batch is not None:
         max_tokens_response = 10 * n_test_batch
     else:
         max_tokens_response = None
 
     # Load dictionary to keep track of outputs
+    if n_test is None:
+        n_test = len(test_prompts)
     outputs_save_path = os.path.join(save_dir, '{}_outputs.pickle'.format(family_name))
     if os.path.exists(outputs_save_path):
         outputs_dictionary = read_pickle(outputs_save_path)
@@ -763,8 +770,7 @@ def k_shot_prompting(model_name,
         outputs_dictionary = {}
         n_tested = 0
 
-    if n_test is None:
-        n_test = len(test_prompts)
+    
     
     # if debug and n_test > 20:
     #     n_test = 20
