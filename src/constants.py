@@ -20,6 +20,7 @@ TOKEN_LIMITS = {
     'lmsys/vicuna-7b-v1.5': None,
     'lmsys/vicuna-13b-v1.5': None,
     'lmsys/vicuna-13b-v1.5-16k': None,
+    'liuhaotian/llava-v1.6-vicuna-13b': None,
     'mistralai/Mistral-7B-Instruct-v0.2': None,
 }
 
@@ -34,6 +35,7 @@ CONTEXT_WINDOW_SIZE = {
     'lmsys/vicuna-7b-v1.5': 4096,
     'lmsys/vicuna-13b-v1.5': 4096,
     'lmsys/vicuna-13b-v1.5-16k': 16000,
+    'liuhaotian/llava-v1.6-vicuna-13b': 4096,
     'mistralai/Mistral-7B-Instruct-v0.2': 32000,
 }
 
@@ -46,6 +48,7 @@ FAMILY_MAP = {
     'lmsys/vicuna-7b-v1.5': 'llama',
     'lmsys/vicuna-13b-v1.5': 'llama',
     'lmsys/vicuna-13b-v1.5-16k': 'llama',
+    'liuhaotian/llava-v1.6-vicuna-13b': 'llama',
     'liuhaotian/llava-1.5-7b': 'llama', # According to https://github.com/haotian-liu/LLaVA/blob/main/docs/MODEL_ZOO.md, base is Vicuna-1.5
     'claude-3-opus-20240229': 'claude',
     'claude-3-sonnet-20240229': 'claude',

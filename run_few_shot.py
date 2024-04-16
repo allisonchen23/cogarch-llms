@@ -140,8 +140,10 @@ if __name__ == "__main__":
     if family_name == 'gpt':
         assert args.model_name in GPT_DEPLOYMENTS[args.region], "Unrecognized model deployment, try one of {}".format(GPT_DEPLOYMENTS[args.region])
     if args.use_images:
-        assert args.model_name == 'gpt-4-vision-preview' or family_name == 'claude', \
-              "Cannot run vision capabilities if model != 'gpt-4-vision' or is not part of claude family"
+        assert args.model_name == 'gpt-4-vision-preview' \
+            or family_name == 'claude'\
+            or 'llava' in args.model_name, \
+              "Cannot run vision capabilities if model != 'gpt-4-vision', is not part of claude family, or is not LLaVA"
 
     flag_filtered_content = True
 
