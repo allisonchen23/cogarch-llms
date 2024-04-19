@@ -9,7 +9,7 @@ from llava.constants import (
     IMAGE_PLACEHOLDER,
 )
 from llava.model.builder import load_pretrained_model
-from llava.mm_utils import get_model_name_from_path, tokenizer_image_token
+from llava.mm_utils import get_model_name_from_path, tokenizer_image_token, process_images
 
 import numpy as np
 import os, sys
@@ -22,7 +22,7 @@ from transformers import AutoTokenizer, AutoConfig, AutoModelForCausalLM
 from constants import FAMILY_MAP, CONTEXT_WINDOW_SIZE
 from utils import gpt_utils, claude_utils, llama_utils
 from utils.model_utils import prepare_device
-from utils.utils import write_file, informal_log
+from utils.utils import write_file, informal_log, save_image
 from utils import llama_utils
 
 
@@ -548,13 +548,15 @@ class Prompter():
     def _llama_build_message(self, 
                             #  step_idx,
                              test_sample_prompt,
-                             test_role_list):
+                             test_role_list,
+                             image_encoding_cache):
         '''
         Arg(s):
             step_idx : int
             test_sample_prompt : list[str]
             test_role_list : list[str]
         '''
+        test_role_list = [role.upper() for role in test_role_list]
         if 'vicuna' in self.model_name:
             if test_role_list[0] == 'SYSTEM':
                 system_message = test_sample_prompt[0]
@@ -562,7 +564,7 @@ class Prompter():
             else:
                 system_message = ""
                 start_idx = 0
-            test_role_list = [role.upper() for role in test_role_list]
+            
             if 'llava' in self.model_name:
                 conversation_mode = llama_utils.get_conversation_mode(self.model_name)
                 conversation = llava_conv_templates[conversation_mode].copy()
@@ -572,23 +574,59 @@ class Prompter():
                 conversation.system_message = system_message
 
             has_image = False
-            for role, message in zip(test_role_list[start_idx:], test_sample_prompt[start_idx:]):
-                # Check if image place holder exists and replace with appropriate tokens
-                # https://github.com/haotian-liu/LLaVA/blob/main/llava/eval/run_llava.py#L61-L65
-                if message is not None and IMAGE_PLACEHOLDER in message:
-                    assert self.use_images, "Flag self.use_images is False but found image token in prompt"
-                    if not has_image:
-                        if self.model.config.mm_use_im_start_end:
-                            image_token_replacement = DEFAULT_IM_START_TOKEN + DEFAULT_IMAGE_TOKEN + DEFAULT_IM_END_TOKEN
-                            message = re.sub(IMAGE_PLACEHOLDER, image_token_replacement, message)
-                        else:
-                            message = re.sub(IMAGE_PLACEHOLDER, DEFAULT_IMAGE_TOKEN, message)
-                        has_image = True
-                    else:
-                        raise ValueError("LLaVA does not support multiple images")
-                conversation.append_message(role, message)
+            if self.use_images:
+                images_tensor = None
+                for role, message in zip(test_role_list[start_idx:], test_sample_prompt[start_idx:]):
+                    if type(message) == list:
+                        assert role == 'USER', "Cannot have images with ASSISTANT role"
+                        # Unpack tuple
+                        message, filename = message
+                        images = [image_encoding_cache[filename]]
+                        images_sizes = [image.size for image in images]
+                        # We only expect 1 image per prompt
+                        assert images_tensor is None
+                        images_tensor = process_images(
+                            images=images,
+                            image_processor=self.image_processor,
+                            model_cfg=self.model.config
+                        )
+                        # Token processing for text
+                        # Check if image place holder exists and replace with appropriate tokens
+                        # https://github.com/haotian-liu/LLaVA/blob/main/llava/eval/run_llava.py#L61-L65
+                        if message is not None and IMAGE_PLACEHOLDER in message:
+                            # assert self.use_images, "Flag self.use_images is False but found image token in prompt"
+                            if not has_image:
+                                if self.model.config.mm_use_im_start_end:
+                                    image_token_replacement = DEFAULT_IM_START_TOKEN + DEFAULT_IMAGE_TOKEN + DEFAULT_IM_END_TOKEN
+                                    message = re.sub(IMAGE_PLACEHOLDER, image_token_replacement, message)
+                                else:
+                                    message = re.sub(IMAGE_PLACEHOLDER, DEFAULT_IMAGE_TOKEN, message)
+                                has_image = True
+                    conversation.append_message(role, message)
+                assert images_tensor is not None, "use_images flag is true, but no images in prompt"
+                
+                message_string = conversation.get_prompt()
 
-            message_string = conversation.get_prompt()
+                return message_string, images_tensor, images_sizes
+
+            else:
+                for role, message in zip(test_role_list[start_idx:], test_sample_prompt[start_idx:]):
+                    # Check if image place holder exists and replace with appropriate tokens
+                    # https://github.com/haotian-liu/LLaVA/blob/main/llava/eval/run_llava.py#L61-L65
+                    # if message is not None and IMAGE_PLACEHOLDER in message:
+                    #     assert self.use_images, "Flag self.use_images is False but found image token in prompt"
+                    #     if not has_image:
+                    #         if self.model.config.mm_use_im_start_end:
+                    #             image_token_replacement = DEFAULT_IM_START_TOKEN + DEFAULT_IMAGE_TOKEN + DEFAULT_IM_END_TOKEN
+                    #             message = re.sub(IMAGE_PLACEHOLDER, image_token_replacement, message)
+                    #         else:
+                    #             message = re.sub(IMAGE_PLACEHOLDER, DEFAULT_IMAGE_TOKEN, message)
+                    #         has_image = True
+                    #     else:
+                    #         raise ValueError("LLaVA does not support multiple images")
+                    conversation.append_message(role, message)
+
+                message_string = conversation.get_prompt()
         else:
             raise ValueError("Model {} not yet supported".format(self.model_name))
         # if step_idx == 0:
@@ -647,7 +685,8 @@ class Prompter():
     def _llama_prompt_query(self,
                             step_idx,
                             test_sample_prompt,
-                            test_role_list):
+                            test_role_list,
+                            image_encoding_cache):
         '''
         Obtain predictions using ChatCompletion Querying methods
 
@@ -655,10 +694,15 @@ class Prompter():
             prediction : str
         '''
         if self.family_name == 'llama':
+
             message = self._llama_build_message( 
                 # step_idx=step_idx,
                 test_sample_prompt=test_sample_prompt,
-                test_role_list=test_role_list)
+                test_role_list=test_role_list,
+                image_encoding_cache=image_encoding_cache)
+            if self.use_images:
+                message, images_tensor, images_size = message
+                
         elif self.family_name == 'mistral':
             message = self._mistral_build_message(
                 test_sample_prompt=test_sample_prompt,
@@ -667,12 +711,15 @@ class Prompter():
         if step_idx == 0:
             sample_message_save_path = os.path.join(self.save_dir, 'sample_test_payload.json')
             write_file(message, sample_message_save_path)
+            if self.use_images:
+                sample_image_save_path = os.path.join(self.save_dir, 'sample_image.png')
+                save_image(images_tensor, sample_image_save_path)
         if 'llava' in self.model_name:
             input_ids = (tokenizer_image_token(
                 prompt=message,
                 tokenizer=self.tokenizer,
                 image_token_index=IMAGE_TOKEN_INDEX,
-                return_tensors='pt').unsqueeze(0).cuda()
+                return_tensors='pt').unsqueeze(0).to(self.device)
             )
             if self.use_images:
                 raise ValueError("Images not yet supported with LLaVA (it's IP)")
@@ -815,11 +862,13 @@ class Prompter():
                                   test_sample_prompt,
                                   test_role_list,
                                   test_description,
+                                  image_encoding_cache,
                                   # Label related
                                   true_test_label,
                                   label_dictionary,
                                   # Subset related
                                   class_subset
+                                  
                                   ):
         '''
         Query LLaMA/Vicuna either using regular prompting or perplexity classification
@@ -856,7 +905,8 @@ class Prompter():
                 prediction = self._llama_prompt_query(
                     step_idx=step_idx,
                     test_sample_prompt=test_sample_prompt,
-                    test_role_list=test_role_list)
+                    test_role_list=test_role_list,
+                    image_encoding_cache=image_encoding_cache)
                 probability_outputs = None
             elif self.query_mode == 'probability': 
                 class_list = list(sorted(label_dictionary.values()))

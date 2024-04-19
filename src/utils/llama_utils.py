@@ -20,7 +20,9 @@ import sys
 import datasets
 import numpy as np
 import torch
-from llava.mm_utils import get_model_name_from_path
+from llava.mm_utils import get_model_name_from_path, load_pretrained_model, tokenizer_image_token
+from llava.eval.run_llava import load_image
+from llava.constants import IMAGE_TOKEN_INDEX
 from torch.nn import CrossEntropyLoss
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from tqdm import tqdm
@@ -28,6 +30,7 @@ from tqdm import tqdm
 sys.path.insert(0, 'src')
 from constants import CONTEXT_WINDOW_SIZE
 from utils import utils
+from utils.data_utils import get_image_paths
 
 # import evaluate
 # from evaluate import logging
@@ -130,10 +133,13 @@ class ProbabilityPredictor():
         self.log_path = log_path
 
     def _load(self, model_id, device=None):
+        
         if self.model is not None:
             print("Already loaded model")
             return
         
+        self.model_id = model_id
+
         if device is not None:
             assert device in ["gpu", "cpu", "cuda"], "device should be either gpu or cpu."
             if device == "gpu":
@@ -143,8 +149,16 @@ class ProbabilityPredictor():
         else:
             self.device = "cuda" if torch.cuda.is_available() else "cpu"
 
-        self.model = AutoModelForCausalLM.from_pretrained(model_id, device_map='auto')
-        self.tokenizer = AutoTokenizer.from_pretrained(model_id)
+        if 'llava' in self.model_id:
+            self.tokenizer, self.model, self.image_processor, self.context_length = load_pretrained_model(
+                model_path=self.model_id,
+                model_base=None,
+                model_name=get_model_name_from_path(self.model_id),
+                device=self.device
+            )
+        else: # Vicuna
+            self.model = AutoModelForCausalLM.from_pretrained(model_id, device_map='auto')
+            self.tokenizer = AutoTokenizer.from_pretrained(model_id)
 
     def load(self, model_id, device=None):
         self.model_id = model_id
@@ -258,6 +272,9 @@ class ProbabilityPredictor():
                  batch_size: int = 16, 
                  add_start_token: bool = True, 
                  max_length=None):
+        if 'llava' in self.model:
+            raise ValueError("Perplexity not yet supported with LLaVA")
+        
         return self._compute(
             predictions=predictions,
             batch_size=batch_size,
@@ -309,43 +326,55 @@ class ProbabilityPredictor():
         # print(prompt)
         # print(prompt_with_responses)
         # Encode prompt without responses to get token length
-        prompt_encodings = self.tokenizer(
-            prompt,
-            add_special_tokens=False,
-            padding=True,
-            truncation=True if max_tokenized_len else False,
-            max_length=max_tokenized_len,
-            return_tensors="pt",
-            return_attention_mask=True,
-        ).to(self.device)
-        prompt_input_tokens = prompt_encodings['input_ids']  # 1 x L_prompt
-        prompt_attention_mask = prompt_encodings['attention_mask']  # 1 x L_prompt
-        
-        # Batch encode prompt WITH responses 
-        encodings = self.tokenizer(
-            prompt_with_responses,
-            add_special_tokens=False,
-            padding=True,
-            truncation=True if max_tokenized_len else False,
-            max_length=max_tokenized_len,
-            return_tensors="pt",
-            return_attention_mask=True,
-        ).to(self.device)
 
-        input_tokens = encodings['input_ids']  # N x L_max
-        n_tokens = input_tokens.shape[-1]
-        input_attention_mask = encodings['attention_mask']  # N x L_max
+        # Tokenize
+        if 'llava' in self.model_name:
+            prompt_input_tokens = (tokenizer_image_token(
+                prompt=prompt,
+                tokenizer=self.tokenizer,
+                image_token_index=IMAGE_TOKEN_INDEX,
+                return_tensors='pt').unsqueeze(0).to(self.device)
+            )
+            
+            input_tokens = (tokenizer_image_token(
+                prompt=prompt_with_responses,
+                tokenizer=self.tokenizer,
+                image_token_index=IMAGE_TOKEN_INDEX,
+                return_tensors='pt').unsqueeze(0).to(self.device)
+            )
+            if self.use_images:
+                raise ValueError("Images not yet supported with LLaVA (it's IP)")
+            else:
+                images = None
+                image_sizes = None
+        else:
+            prompt_encodings = self.tokenizer(
+                prompt,
+                add_special_tokens=False,
+                padding=True,
+                truncation=True if max_tokenized_len else False,
+                max_length=max_tokenized_len,
+                return_tensors="pt",
+                return_attention_mask=True,
+            ).to(self.device)
+            prompt_input_tokens = prompt_encodings['input_ids']  # 1 x L_prompt
+            prompt_attention_mask = prompt_encodings['attention_mask']  # 1 x L_prompt
+            
+            # Batch encode prompt WITH responses 
+            encodings = self.tokenizer(
+                prompt_with_responses,
+                add_special_tokens=False,
+                padding=True,
+                truncation=True if max_tokenized_len else False,
+                max_length=max_tokenized_len,
+                return_tensors="pt",
+                return_attention_mask=True,
+            ).to(self.device)
 
-        # Log token length
-        utils.informal_log("Token length: {}".format(n_tokens), self.log_path)
+            input_tokens = encodings['input_ids']  # N x L_max
+            
+            input_attention_mask = encodings['attention_mask']  # N x L_max
 
-
-        # Check that we do not exceed token limit
-        if not under_token_limit(n_tokens, self.model_id):
-            raise ValueError("Input length {} exceeds {} token limit ({})".format(
-                n_tokens, self.model_id, CONTEXT_WINDOW_SIZE[self.model_id]
-            ))
-        
         if add_start_token:
             # Add input token to prompt for consistency
             bos_tokens_tensor = torch.tensor([[self.tokenizer.bos_token_id]] * prompt_input_tokens.size(dim=0)).to(self.device)
@@ -358,6 +387,17 @@ class ProbabilityPredictor():
                 [torch.ones(bos_tokens_tensor.size(), dtype=torch.int64).to(self.device), input_attention_mask], dim=1
             )
 
+        n_tokens = input_tokens.shape[-1]
+        # Log token length
+        utils.informal_log("Token length: {}".format(n_tokens), self.log_path)
+
+
+        # Check that we do not exceed token limit
+        if not under_token_limit(n_tokens, self.model_id):
+            raise ValueError("Input length {} exceeds {} token limit ({})".format(
+                n_tokens, self.model_id, CONTEXT_WINDOW_SIZE[self.model_id]
+            ))
+        
         # Obtain mask for response
         n_tokens_prompt = prompt_input_tokens.shape[-1]  # length of prompt
         max_token_length = input_tokens.shape[-1]  # maximum length of prompt + responses
@@ -387,10 +427,13 @@ class ProbabilityPredictor():
             response_attn_mask_batch = response_attn_mask[start_index:end_index] # B x L_max-1
         
             # Forward tokens + attention mask through model
-            with torch.no_grad():
-                logits = self.model(
-                    input_tokens_batch, 
-                    attention_mask=input_attention_mask_batch).logits.float()  # B x L_max x V
+            with torch.inference_mode():
+                if 'llava' in self.model_id:
+                    raise ValueError("Need to know what the model's forward function looks like. Loop at repo")
+                else:
+                    logits = self.model(
+                        input_tokens_batch, 
+                        attention_mask=input_attention_mask_batch).logits.float()  # B x L_max x V
 
             # Cut off last token from logits
             logits = logits[:, :-1, :] # B x L_max-1 x V
@@ -463,3 +506,18 @@ def get_conversation_mode(model_path):
         conv_mode = "llava_v0"
     
     return conv_mode
+
+def load_cache(df,
+               start_row_idx,
+               n_rows,
+               filename_column='filename'):
+    '''
+    Fill in a cache indexed by ID to the image
+    '''
+    cache = {}
+    df = df.iloc[start_row_idx:start_row_idx + n_rows]
+    filenames = df[filename_column].to_list()
+    paths = get_image_paths(filenames)
+    for filename, path in tqdm(zip(filenames, paths)):
+        cache[filename] = load_image(path)
+    return cache

@@ -299,7 +299,15 @@ class PromptEngineer():
                                       prompt_response=False):
         # if self.k == 0:
         if self.use_images:
-            raise ValueError("Images with LLaMA not yet supported")
+            instructions = 'You will be shown images of one of the following {} categories: {}. '.format(
+                n_classes, class_list)
+            if self.n_test_batch is not None:
+                raise ValueError("Batching with LLaVA not yet supported")
+                
+            else:
+                instructions += "When given a new image, respond with the most probable category label exactly as it appeared in the list above. "
+                if not prompt_response: 
+                    instructions += "Do not include additional text. "
         else:
             instructions = 'You will be shown text descriptions corresponding to images of one of the following {} categories: {}. '.format(
                 n_classes, class_list)
@@ -386,7 +394,11 @@ class PromptEngineer():
             for _, test_sample in test_samples_df.iterrows():
 
                 if self.use_images:
-                    raise ValueError("Images not yet supported with LLaMA family")
+                    filename = test_sample['filename']
+                    test_prompt = train_strings + [
+                        [description_template, filename],
+                        response_template.replace('{}', '') if type(response_template) == str else ""
+                    ]
                     # filename = test_sample['filename']
                     # test_prompt = train_strings + [[
                     #     'Image: ', filename
@@ -630,7 +642,10 @@ class PromptEngineer():
             roles = ['system']
 
             # Description and response templates
-            description_template = "What is the category label for this description: '{}'?"
+            if self.use_images:
+                description_template = "What is the category label for this image?"
+            else:
+                description_template = "What is the category label for this description: '{}'?"
             if prompt_response:
                 response_template = "The most likely category label is {}"
             else:

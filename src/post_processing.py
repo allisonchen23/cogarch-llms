@@ -155,7 +155,7 @@ def patch_dirty_outputs(output_df,
                     patches[prediction] = split_pred[:-1]
                 else:
                     need_manual_input = True
-            elif cleaned_prediction[-1] == '.' and cleaned_prediction[:-1] in class_set:  # Account for output ending in '.'
+            elif len(cleaned_prediction) > 0 and cleaned_prediction[-1] == '.' and cleaned_prediction[:-1] in class_set:  # Account for output ending in '.'
                 patches[prediction] = cleaned_prediction[:-1]
                 # else:
                 #     need_manual_input = True
@@ -616,7 +616,7 @@ if __name__ == "__main__":
     drop_content_filtered = False
 
     pickle_outputs_paths = [
-        'saved_val/0_shot/sensitivity/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/llama/liuhaotian-llava-v1.6-vicuna-13b/query_prompt/sample_k_seed_None/shuffle_train_seed_None/shuffle_train_labels_seed_None/shuffle_class_list_None/shuffle_tags_None/shuffle_test_seed_0/50_10_40/llama_outputs.pickle'
+        'saved_val/3_shot/sensitivity/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/llama/liuhaotian-llava-v1.6-vicuna-13b-prompt_response/query_prompt/sample_k_seed_0/shuffle_train_seed_2/shuffle_train_labels_seed_None/shuffle_class_list_None/shuffle_tags_None/shuffle_test_seed_0/50_10_40/llama_outputs.pickle'
     ]
 
     for path in pickle_outputs_paths:

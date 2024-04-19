@@ -15,7 +15,7 @@ from tqdm import tqdm
 
 sys.path.insert(0, 'src')
 from utils.utils import ensure_dir, list_to_dict, read_file, read_lists, informal_log, read_pickle, write_file
-from utils import gpt_utils
+from utils import gpt_utils, llama_utils
 from utils.data_utils import filter_n_tags, get_data_split_dir, get_data_split, get_image_path, mask_label_in_description
 from constants import FAKE_CLASS_GPT_PATH, FAKE_CLASS_CUSTOM_PATH, TOKEN_LIMITS, FAMILY_MAP
 from prompt_maker import PromptEngineer
@@ -580,68 +580,6 @@ def k_shot_prompting(model_name,
         elif shuffle_train_seed < 0 and k > 0:
             k_shot_train_df = k_shot_train_df.sample(n=len(k_shot_train_df), replace=False, random_state=None)
 
-    '''
-    Load GPT-4V Encoding Caches
-    '''
-    if use_images:
-        encoding_cache_dir = os.path.join(data_split_dir, 'base64_caches')
-        ensure_dir(encoding_cache_dir)
-        train_encoding_cache_path = os.path.join(encoding_cache_dir, 'train_cache.pickle')
-
-        if use_val:
-            test_encoding_cache_path = os.path.join(encoding_cache_dir, 'val_cache.pickle')
-        else:
-            test_encoding_cache_path = os.path.join(encoding_cache_dir, 'test_cache.pickle') 
-
-        # Load caches or start from scratch
-        if os.path.exists(train_encoding_cache_path):
-            train_encoding_cache = read_file(train_encoding_cache_path)
-        else:
-            train_encoding_cache = {}
-        # Only select element from train encoding from k_shot_train_df
-        train_encoding_cache_subset = {}
-        train_filenames = k_shot_train_df['filename'].to_list()
-        updated_train_cache = False
-        # Verify train files are in cache 
-        for filename in train_filenames:
-            if filename in train_encoding_cache:
-                train_encoding_cache_subset[filename] = train_encoding_cache[filename]
-            else:
-                path = get_image_path(filename)
-                encoding = gpt_utils.encode_image(path)
-                train_encoding_cache[filename] = encoding
-                train_encoding_cache_subset[filename] = encoding
-                updated_train_cache = True
-        # Save updates to disk
-        if updated_train_cache:
-            write_file(train_encoding_cache, train_encoding_cache_path, overwrite=True)
-
-        # For this experiment, we only care about a subset of the training data
-        train_encoding_cache = train_encoding_cache_subset
-        
-        
-        if os.path.exists(test_encoding_cache_path):
-            test_encoding_cache = read_file(test_encoding_cache_path)
-        else:
-            test_encoding_cache = {}
-        # Ensure test filenames are in cache
-        test_filenames = test_df['filename'].to_list()
-        updated_test_cache = False
-        for filename in test_filenames:
-            if filename not in test_encoding_cache:
-                path = get_image_path(filename)
-                encoding = gpt_utils.encode_image(path)
-                test_encoding_cache[filename] = encoding
-                updated_test_cache = True
-        if updated_test_cache:
-            write_file(test_encoding_cache, test_encoding_cache_path, overwrite=True)
-        
-
-        # Merge caches
-        base64_encoding_cache = train_encoding_cache | test_encoding_cache
-    else:
-        base64_encoding_cache = None
-
 
     # Save train_df, test_df, and k_shot_train_df
     csv_save_dir = os.path.join(save_dir, 'csvs')
@@ -770,7 +708,77 @@ def k_shot_prompting(model_name,
         outputs_dictionary = {}
         n_tested = 0
 
-    
+    '''
+    Load Image Caches
+    '''
+    if use_images and family_name == 'gpt':
+        encoding_cache_dir = os.path.join(data_split_dir, 'base64_caches')
+        ensure_dir(encoding_cache_dir)
+        train_encoding_cache_path = os.path.join(encoding_cache_dir, 'train_cache.pickle')
+
+        if use_val:
+            test_encoding_cache_path = os.path.join(encoding_cache_dir, 'val_cache.pickle')
+        else:
+            test_encoding_cache_path = os.path.join(encoding_cache_dir, 'test_cache.pickle') 
+
+        # Load caches or start from scratch
+        if os.path.exists(train_encoding_cache_path):
+            train_encoding_cache = read_file(train_encoding_cache_path)
+        else:
+            train_encoding_cache = {}
+        # Only select element from train encoding from k_shot_train_df
+        train_encoding_cache_subset = {}
+        train_filenames = k_shot_train_df['filename'].to_list()
+        updated_train_cache = False
+        # Verify train files are in cache 
+        for filename in train_filenames:
+            if filename in train_encoding_cache:
+                train_encoding_cache_subset[filename] = train_encoding_cache[filename]
+            else:
+                path = get_image_path(filename)
+                encoding = gpt_utils.encode_image(path)
+                train_encoding_cache[filename] = encoding
+                train_encoding_cache_subset[filename] = encoding
+                updated_train_cache = True
+        # Save updates to disk
+        if updated_train_cache:
+            write_file(train_encoding_cache, train_encoding_cache_path, overwrite=True)
+
+        # For this experiment, we only care about a subset of the training data
+        train_encoding_cache = train_encoding_cache_subset
+        
+        
+        if os.path.exists(test_encoding_cache_path):
+            test_encoding_cache = read_file(test_encoding_cache_path)
+        else:
+            test_encoding_cache = {}
+        # Ensure test filenames are in cache
+        test_filenames = test_df['filename'].to_list()
+        updated_test_cache = False
+        for filename in test_filenames:
+            if filename not in test_encoding_cache:
+                path = get_image_path(filename)
+                encoding = gpt_utils.encode_image(path)
+                test_encoding_cache[filename] = encoding
+                updated_test_cache = True
+        if updated_test_cache:
+            write_file(test_encoding_cache, test_encoding_cache_path, overwrite=True)
+        
+
+        # Merge caches
+        image_encoding_cache = train_encoding_cache | test_encoding_cache
+    elif use_images and family_name == 'llama':
+        
+        cache_size = int(n_test * 1.1)
+        informal_log("Loading {} images into LLaVA image cache".format(cache_size))
+        image_encoding_cache = llama_utils.load_cache(
+            df=test_df,
+            start_row_idx=0,
+            n_rows=cache_size)
+        
+        n_cached_images = cache_size
+    else:
+        image_encoding_cache = None
     
     # if debug and n_test > 20:
     #     n_test = 20
@@ -786,7 +794,7 @@ def k_shot_prompting(model_name,
                 contents=test_sample_prompt,
                 roles=test_role_list,
                 high_image_res=high_image_res,
-                encoding_cache=base64_encoding_cache
+                encoding_cache=image_encoding_cache
             ) for test_sample_prompt, test_role_list in zip(sample_prompts, sample_roles)]
         else:
             sample_messages = [gpt_utils.build_messages(
@@ -875,7 +883,7 @@ def k_shot_prompting(model_name,
                     test_role_list=test_role_list,
                     test_description=test_description,
                     high_image_res=high_image_res,
-                    base64_encoding_cache=base64_encoding_cache,
+                    base64_encoding_cache=image_encoding_cache,
                     # Label related
                     true_test_label=true_test_label,
                     label_dictionary=label_dictionary,
@@ -895,7 +903,7 @@ def k_shot_prompting(model_name,
                     test_role_list=test_role_list,
                     test_description=test_description,
                     # use_images=use_images,
-                    base64_encoding_cache=base64_encoding_cache,
+                    base64_encoding_cache=image_encoding_cache,
                     # Label related
                     true_test_label=true_test_label,
                     label_dictionary=label_dictionary,
@@ -915,9 +923,10 @@ def k_shot_prompting(model_name,
                         test_sample_prompt=test_sample_prompt,
                         test_role_list=test_role_list,
                         test_description=test_description,
+                        image_encoding_cache=image_encoding_cache,
                         true_test_label=true_test_label,
                         label_dictionary=label_dictionary,
-                        class_subset=class_subset
+                        class_subset=class_subset,
                     )
                 except Exception as e:
                     informal_log(e, log_path)
@@ -953,7 +962,7 @@ def k_shot_prompting(model_name,
                     test_sample_prompt=test_sample_prompt,
                     test_role_list=test_role_list,
                     high_image_res=high_image_res,
-                    base64_encoding_cache=base64_encoding_cache,
+                    base64_encoding_cache=image_encoding_cache,
                     test_descriptions=test_descriptions,
                     # Label related
                     true_test_labels=true_test_labels,
@@ -971,7 +980,7 @@ def k_shot_prompting(model_name,
                     test_sample_prompt=test_sample_prompt,
                     test_role_list=test_role_list,
                     high_image_res=high_image_res,
-                    base64_encoding_cache=base64_encoding_cache,
+                    base64_encoding_cache=image_encoding_cache,
                     test_descriptions=test_descriptions,
                     # Label related
                     true_test_labels=true_test_labels,
