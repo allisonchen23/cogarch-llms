@@ -4,12 +4,14 @@ baselines/
 backlogs/
 data/
 debug/
+losl_images/
 scratch.**
 !src/baselines
 saved/
 saved_val/
 slurm_logs*/
 temp/
+temp.**
 visualizations/
 
 # Byte-compiled / optimized / DLL files
