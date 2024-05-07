@@ -489,7 +489,8 @@ def get_class_name_column(path):
 
 
 def get_image_path(file_name,
-                   data_dir='data/ILSVRC2012/train'):
+                   data_dir='data/ILSVRC2012/train',
+                   ensure_path=True):
     '''
     
     '''
@@ -497,15 +498,20 @@ def get_image_path(file_name,
     base = file_name.split('.')[0]
     synset = base.split('_')[0]
     path = os.path.join(data_dir, synset, file_name)
-    if os.path.exists(path):
+    if os.path.exists(path) or not ensure_path:
         return path
     else:
         raise ValueError("Could not find image at {}".format(path))
     
 def get_image_paths(file_names,
-                    data_dir='data/ILSVRC2012/train'):
+                    data_dir='data/ILSVRC2012/train',
+                    ensure_path=True):
     assert type(file_names) == list
-    return [get_image_path(f, data_dir=data_dir) for f in file_names]
+    return [get_image_path(
+                f, 
+                data_dir=data_dir, 
+                ensure_path=ensure_path) 
+        for f in file_names]
 
 def save_to_cpu(path, key='DCPMI'):
     if not torch.cuda.is_available():

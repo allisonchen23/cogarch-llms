@@ -714,6 +714,8 @@ class Prompter():
             if self.use_images:
                 sample_image_save_path = os.path.join(self.save_dir, 'sample_image.png')
                 save_image(images_tensor, sample_image_save_path)
+
+        # Tokenize inputs
         if 'llava' in self.model_name:
             input_ids = (tokenizer_image_token(
                 prompt=message,
