@@ -15,6 +15,7 @@ def get_class_names(df,
                     column_name,
                     extraction_fn=None,
                     return_unique=True):
+    print(df.columns)
     # col = df[column_name].to_list()
     if extraction_fn is None:
         class_names = df[column_name]
@@ -163,7 +164,7 @@ def get_data_split(csv_path,
         split_str +='{}_'.format(int(percent * 100))
     split_str = split_str[:-1]
 
-    
+
     train_save_path = os.path.join(restore_dir, split_str, 'train_split.csv')
     val_save_path = os.path.join(restore_dir, split_str, 'val_split.csv')
     test_save_path = os.path.join(restore_dir, split_str, 'test_split.csv')
@@ -231,7 +232,7 @@ def _get_contaminated_idxs(words, sample):
 def get_word_variety(word):
     '''
     Given a word (label) return variety including plurals, separate by underscores, plurals of each part
-    
+
     Arg(s):
         word : str
 
@@ -266,7 +267,7 @@ def get_word_variety(word):
                 root = Word(w[:-2])
                 words.append(root.lemmatize())
                 words.append(root.pluralize())
-    
+
     # Only save unique words
     words = list(set(words))
     return words
@@ -309,7 +310,7 @@ def mark_contaminated_tag(words, tag):
     '''
     # Process tag to replace underscores with spaces
     # tag = tag.replace('_', ' ')
-    tag = tag.split(' ')  
+    tag = tag.split(' ')
 
     contaminated_idxs = _get_contaminated_idxs(
         words=words,
@@ -366,7 +367,7 @@ def _replace_or_drop_word(word, description, mask_string, mode='replace'):
                 clean_description = ' '.join(clean_list)
         if clean_description != '':
             processed_descriptions.append(clean_description)
-    
+
     # Check that it is not a list of mask_string's. If it is, replace with empty string
     if mode == 'replace':
         processed_descriptions_unique = set(processed_descriptions)
@@ -394,7 +395,7 @@ def mask_label_in_description(sample_df,
             replacement string
 
     '''
-    
+
     if mask_string is not None:
         func = partial(_replace_or_drop_word, mode='replace', mask_string=mask_string)
     else:
@@ -421,7 +422,7 @@ def filter_n_tags(df,
         subset_n_tags_seed : int or None
         text_column : str
 
-    Returns: 
+    Returns:
         df : pd.DataFrame
     '''
 
@@ -434,7 +435,7 @@ def filter_n_tags(df,
         idxs = rng.choice(idxs, subset_n_tags, replace=False)
         idxs.sort()
         return np.array(x)[idxs]
-    
+
     if subset_n_tags is not None:
         assert subset_n_tags > 0 and subset_n_tags <= min_n_tags
         # assert subset_n_tags_seed is not None
@@ -453,7 +454,7 @@ def filter_n_tags(df,
 
     df = df.drop('temp', axis=1)
     return df
-    
+
 def get_train_csv_path(gpt_outputs_csv_path):
     '''
     Given the path to outputs CSV, recover path to training sample CSV
@@ -466,7 +467,7 @@ def get_train_csv_path(gpt_outputs_csv_path):
     '''
     train_csv_filename = re.compile('\d_shot_train_df.csv')
     train_csv_dir = os.path.join(os.path.dirname(gpt_outputs_csv_path), 'csvs')
-    
+
     found_train_csv_path = False
 
     # Walk through dir looking for CSV path
@@ -492,9 +493,9 @@ def get_image_path(file_name,
                    data_dir='data/ILSVRC2012/train',
                    ensure_path=True):
     '''
-    
+
     '''
-    
+
     base = file_name.split('.')[0]
     synset = base.split('_')[0]
     path = os.path.join(data_dir, synset, file_name)
@@ -502,21 +503,21 @@ def get_image_path(file_name,
         return path
     else:
         raise ValueError("Could not find image at {}".format(path))
-    
+
 def get_image_paths(file_names,
                     data_dir='data/ILSVRC2012/train',
                     ensure_path=True):
     assert type(file_names) == list
     return [get_image_path(
-                f, 
-                data_dir=data_dir, 
-                ensure_path=ensure_path) 
+                f,
+                data_dir=data_dir,
+                ensure_path=ensure_path)
         for f in file_names]
 
 def save_to_cpu(path, key='DCPMI'):
     if not torch.cuda.is_available():
         raise ValueError("Must run on device with GPU")
-    
+
     data = read_file(path)
     for item in data.values():
         item[key] = item[key].cpu()

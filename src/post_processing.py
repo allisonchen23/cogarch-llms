@@ -45,7 +45,7 @@ def _make_output_df(outputs_path,
         metadata['description'] = description
         metadata['test_split_idx'] = sample_idx
         df_data.append(metadata)
-    
+
     df = pd.DataFrame(df_data)
     if save_path is not None:
         write_file(df, save_path, overwrite=True)
@@ -74,7 +74,7 @@ def _mark_none(output, class_list_flattened):
         if word in output:
             mark_none = False
             break
-    
+
     return mark_none
 
 def patch_dirty_outputs(output_df,
@@ -110,7 +110,7 @@ def patch_dirty_outputs(output_df,
         words = class_name.split('_')
         class_list_flattened += words
 
-    
+
     for prediction in output_df['prediction'].to_list():
         need_manual_input = False
         if prediction not in class_set:
@@ -143,7 +143,7 @@ def patch_dirty_outputs(output_df,
             # GPT output of 'Category: X'
             elif ':' in cleaned_prediction:
                 cleaned_prediction = cleaned_prediction.split(': ')[-1]
-                
+
             # Now check if predictions are in class sets
             if cleaned_prediction in class_set:
                 patches[prediction] = cleaned_prediction
@@ -282,7 +282,7 @@ def calculate_metrics(labels,
     '''
     metric_dict = {}
     metric_dict['n_samples'] = len(labels)
-    
+
     if 'accuracy' in metric_names:
         accuracy = metrics.accuracy_score(labels, predictions)
         metric_dict['accuracy'] = accuracy
@@ -301,11 +301,11 @@ def word_is_in(word, description):
     # Make both lowercase
     word = word.lower()
     description = description.lower()
-    
+
     # If entire word in description, return True
     if word in description:
         return True
-    
+
     if '_' in word:
         words = word.split('_')
         # If words separated by spaces occurs in string, return True
@@ -315,7 +315,7 @@ def word_is_in(word, description):
         for word in words:
             if word in description:
                 return True
-    
+
     # Everything failed, return False
     return False
 
@@ -348,7 +348,7 @@ def add_hierarchy_labels(output_df,
             # output_df = output_df.merge(test_set_level_labels, left_on='test_split_idx', right_index=True)
 
     return output_df
-    
+
 def contamination_analysis(output_df,
                            word=None,
                            log_path=None):
@@ -382,7 +382,7 @@ def contamination_analysis(output_df,
         incorrect_df = output_df[output_df['label'] != output_df['prediction']]
     except:
         incorrect_df = output_df[output_df['real_label'] != output_df['real_prediction']]
-    num = len(incorrect_df[incorrect_df['class_in_description'] == True]) 
+    num = len(incorrect_df[incorrect_df['class_in_description'] == True])
     denom = len(incorrect_df)
     informal_log("{:.2f}% ({}/{}) of incorrectly classified descriptions have class label in description".format(
         100 * num / denom if denom != 0 else 0, num, denom), log_path)
@@ -418,7 +418,7 @@ def process(pickle_outputs_path,
             if file.endswith('outputs.pickle'):
                 pickle_outputs_path = os.path.join(pickle_outputs_path, file)
                 break
-        
+
 
     output_dir = os.path.dirname(pickle_outputs_path)
     if drop_content_filtered:
@@ -444,10 +444,10 @@ def process(pickle_outputs_path,
 
     informal_log("Results from outputs saved to {}".format(pickle_outputs_path), log_path)
     # Create output DF
-    
+
     output_df = _make_output_df(
         outputs_path=pickle_outputs_path)
-    
+
     # Patch outputs using patches.json
     output_df = patch_dirty_outputs(
         output_df=output_df,
@@ -466,12 +466,12 @@ def process(pickle_outputs_path,
         output_df=output_df,
         label_dictionary=label_dictionary
     )
-    
+
     # Add labels from varying hierarchies
-    try: 
+    try:
         test_split_csv_path = os.path.join(output_dir, 'csvs', 'test_split.csv')
         test_split_df = read_file(test_split_csv_path)
-    except: 
+    except:
         test_split_csv_path = os.path.join(output_dir, 'csvs', 'val_split.csv')
         test_split_df = read_file(test_split_csv_path)
     column_names = ['category{}'.format(i) for i in range(4)]
@@ -482,7 +482,7 @@ def process(pickle_outputs_path,
         test_split_df=test_split_df,
         column_names=column_names
     )
-    
+
     # Create output save paths
     # If only analyzing on the first n_analyze samples, obtain those samples here
     output_df_save_path = os.path.join(save_dir, os.path.basename(pickle_outputs_path).replace('.pickle', '.csv'))
@@ -492,7 +492,7 @@ def process(pickle_outputs_path,
         output_df = output_df.iloc[:n_analyze]
 
         output_df_save_path = os.path.join(
-            save_dir, 
+            save_dir,
             '{}_{}.csv'.format(os.path.basename(output_df_save_path).split('.')[0], n_analyze)
         )
         metrics_save_path = os.path.join(save_dir, 'metrics_{}.json'.format(n_analyze))
@@ -505,7 +505,7 @@ def process(pickle_outputs_path,
         class_set=set(label_dictionary.keys()),
         patches_path=patches_path)
         # gpt_response_type=gpt_response_type)
-    
+
     # Get true labels
     labels = output_df['real_label'].to_list()
     predictions = output_df['real_prediction'].to_list()
@@ -514,7 +514,7 @@ def process(pickle_outputs_path,
     #     # label_dictionary = read_file(label_dictionary_path)
     #     labels = [label_dictionary[label] for label in labels]
     #     predictions = [pred if pred not in label_dictionary else label_dictionary[pred] for pred in predictions]
-    
+
     n_samples = len(labels)
 
     # Confusion matrix
@@ -527,7 +527,7 @@ def process(pickle_outputs_path,
 
     n_cmat = np.sum(cmat)
     assert n_cmat == n_samples, "{}/{} samples accounted for in confusion matrix. Check patches.json".format(n_cmat, n_samples)
-    
+
     # Calculate metrics
     # if n_analyze is not None:
     #     metrics_save_path = os.path.join(save_dir, 'metrics_{}.json'.format(n_samples))
@@ -561,7 +561,7 @@ def process(pickle_outputs_path,
     for metric, value in metric_dict.items():
         informal_log("{}: {:.3f}".format(metric, value), log_path)
     # Read class list for labels, if any 'None's, add to class list
-    
+
     # if len(np.unique(labels)) != len(class_list) or len(np.unique(predictions)) != len(class_list):
     #     class_list.append('None')
 
@@ -569,17 +569,17 @@ def process(pickle_outputs_path,
     if n_analyze is not None:
         cmat_save_path = os.path.join(save_dir, 'cmat_{}.png'.format(
             n_analyze
-        ))    
+        ))
     else:
         cmat_save_path = os.path.join(save_dir, 'cmat.png')
-        
+
     cmat_array_save_path = cmat_save_path.replace('.png', '.pickle')
     # Save cmat array
     write_file(cmat, cmat_array_save_path, overwrite=True)
     # Save confusion matrix display
     try:
         disp = metrics.ConfusionMatrixDisplay(
-            cmat, 
+            cmat,
             display_labels=cmat_labels)
         if len(cmat_labels) > 50:
             h = len(cmat_labels) * 4.8 / 20
@@ -594,11 +594,11 @@ def process(pickle_outputs_path,
         fig, ax = plt.subplots(figsize=(w, h))
         disp.plot(ax=ax, xticks_rotation=80)
         plt.tight_layout()
-        
+
         plt.savefig(cmat_save_path)
     except Exception as e:
         informal_log("Unable to make confusion matrix: {}".format(e), log_path)
-        
+
     # If 'perplexity' is a column, save out the perplexities as an np.array
     if 'perplexity' in output_df.columns:
         perplexity_save_path = os.path.join(save_dir, 'perplexity.pickle')
@@ -606,17 +606,20 @@ def process(pickle_outputs_path,
             outputs_df=output_df
         )
         write_file(perplexities, perplexity_save_path, overwrite=True)
-        
+
     write_file(output_df, output_df_save_path, overwrite=True)
 
 
 if __name__ == "__main__":
-    data_dir = None 
+    data_dir = None
     n_analyze = None
     drop_content_filtered = False
 
     pickle_outputs_paths = [
-        'saved_val/3_shot/sensitivity/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/22_classes/class_col_category2/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/llama/liuhaotian-llava-v1.6-vicuna-13b-prompt_response/query_prompt/sample_k_seed_0/shuffle_train_seed_2/shuffle_train_labels_seed_None/shuffle_class_list_None/shuffle_tags_None/shuffle_test_seed_0/50_10_40/llama_outputs.pickle'
+        # No reasoning
+        # 'saved/3_shot/modern_llms/reasoning-none/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-6-luna/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/shuffle_test_seed_0/50_10_40/gpt_outputs.pickle'
+        # Medium reasoning
+        'saved/3_shot/modern_llms/reasoning-medium/c0_2-c1_9-c2_22-c3_86-12_19_2023/tags_column/86_classes/class_col_category3/subset_all/prompt_none/n_test_batch_None/min_tags_None/subset_n_tags_None_seed_None/fake_label_None/mask_label_[OMIT]/gpt-6-luna/sample_k_seed_0/shuffle_train_seed_0/shuffle_class_list_None/shuffle_tags_None/shuffle_test_seed_0/50_10_40/gpt_outputs.pickle'
     ]
 
     for path in pickle_outputs_paths:

@@ -42,29 +42,34 @@ def get_token_length(string,
                      ):
     '''
     Given a string (or list of strings) and which model will be requested, return length of tokenized string
-    
+
     Arg(s):
         string : str or list[str]
         model : str
             name of model
-    
+
     Returns:
         int : length of tokenized string(s)
     '''
-    encoding = tiktoken.encoding_for_model(model)
-    
+    try:
+        encoding = tiktoken.encoding_for_model(model)
+    except Exception as e:
+        if model == 'gpt-6-luna':
+            encoding = tiktoken.get_encoding("o200k_base")
+        else:
+            raise ValueError(e)
     if type(string) == list:
         token_lengths = 0
         for cur_string in string:
             cur_tokens = encoding.encode(cur_string)
             token_lengths += len(cur_tokens)
-        return token_lengths        
-    else: 
+        return token_lengths
+    else:
         tokens = encoding.encode(str(string))
-        
+
         return len(tokens)
-            
-            
+
+
 def count_prompts_tokens(contents,
                           model):
     '''
@@ -74,9 +79,9 @@ def count_prompts_tokens(contents,
         contents : list[str]
             list of strings of messages
 
-    Returns: 
+    Returns:
         int : number of tokens
-    '''       
+    '''
 
     n_tokens = 0
     for content in contents:
@@ -85,7 +90,7 @@ def count_prompts_tokens(contents,
     return n_tokens
 
 def count_messages_token(message,
-                         model, 
+                         model,
                         #  base64_encoding_cache,
                          high_image_res):
     '''
@@ -129,7 +134,7 @@ def build_messages(strings,
                    ):
     '''
     Given a list of strings, build up message request array
-    
+
     Arg(s):
         strings : list[str]
             list of messages to send
@@ -137,7 +142,7 @@ def build_messages(strings,
             type of GPT model to use, determines formatting of messages
         roles : list[str] or None
             role for each message, default is 'user'
-            
+
     Returns:
         messages : list[dict]
             list of messages in correct format for GPT
@@ -157,7 +162,7 @@ def build_messages(strings,
                 'role': role,
                 'content': string
             })
-        
+
     return messages
 
 def build_messages_4v(contents,
@@ -218,11 +223,11 @@ def submit_request(messages,
                    max_tokens=None):
     '''
     Given model, message, and other GPT parameters, submit a GPT request and return response object
-    
+
     Arg(s):
         messages : list[dict]
             list of dictionary items (like created by build_messages())
-        client : 
+        client :
             Return of authenticate()
         model : str
             type of model to use
@@ -253,7 +258,7 @@ def submit_request(messages,
             presence_penalty=presence_penalty,
             frequency_penalty=frequency_penalty,
             max_tokens=max_tokens)
-    
+
     return response
 
 def submit_request_multi_tries(n_attempts,
@@ -278,7 +283,7 @@ def submit_request_multi_tries(n_attempts,
         model : str
         azure : bool
     '''
-    
+
     successful_request = False
     attempt_ctr = 0
     exception = None
@@ -304,18 +309,18 @@ def submit_request_multi_tries(n_attempts,
     if not successful_request:
         raise ValueError("Aborting. {} failed GPT request attempts. Most recent error: '{}'".format(
             n_attempts, exception))
-    
 
-    
+
+
 def get_response_strings(response,
                          gpt_model):
     '''
     Given response object from GPT API, return content of each response choice
-    
+
     Arg(s):
         response : dict
             Returned response object from GPT
-        
+
     Returns:
         response_strings: list[str]
             list of response strings
@@ -327,15 +332,15 @@ def get_response_strings(response,
             response_strings.append(choice['text'])  # not updated after package update
         else:
             response_strings.append(choice.message.content)
-        
+
     return response_strings
-                   
+
 def get_embedding(string,
                   client,
                   embedding_model):
     '''
     Given string and model, return the embedding of the string
-    
+
     Arg(s):
         string : str or list[str]
             string we want to embed
