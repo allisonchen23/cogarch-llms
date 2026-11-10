@@ -10,7 +10,7 @@
 #SBATCH --mail-user=allisonchen@princeton.edu
 #SBATCH --mail-type=ALL
 
-python run_gpt_few_shot_ai_sandbox.py \
+conda run -n llm-fsl-env python run_gpt_few_shot_ai_sandbox.py \
 --mode prompt \
 --csv_path data/imagenet_captions/clean_filter_lang/hierarchy/86_classes/c0_2-c1_9-c2_22-c3_86-12_19_2023.csv \
 --k 3 \
