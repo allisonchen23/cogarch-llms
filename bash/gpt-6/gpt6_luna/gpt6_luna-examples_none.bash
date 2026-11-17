@@ -17,7 +17,7 @@ python run_gpt_few_shot_ai_sandbox.py \
 --text_column tags \
 --gpt_model gpt-6-luna \
 --reasoning_level medium \
---experiment_id "modern_llms/reasoning-medium" \
+--experiment_id "modern_llms/gpt-6-luna/examples-none" \
 --n_test 2500 \
 --class_name_column category3 \
 --random_sample_k_seed 0 \
